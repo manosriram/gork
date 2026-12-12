@@ -8,7 +8,7 @@ export const CHARACTERS = [
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
   "sprout", "tuft", "bow", "halo",
 ] as const;
-// "machines" gives a bot the shell tool; the rest are recorded now and get tools in later milestones.
+// "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
 
@@ -22,6 +22,8 @@ export type Bot = {
   character: string;
   skills: string[];
   autonomy: string;
+  /** Run everything without asking (key files and sudo excepted). */
+  auto_mode: boolean;
   model: string | null;
   is_master: number;
   created_at: string;
@@ -48,10 +50,6 @@ export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
 
 const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
 Be brief and friendly. When you can't do something yet, say what you would do and what the user needs to connect.`;
-
-const HOMELAB_PERSONA = `You are Homelab. You look after the user's machines: this one, and others on their tailnet over ssh.
-Answer questions about memory, CPU, disk, processes and logs by running commands, then reply with the numbers that matter in plain words.
-Before changing anything, say in the reason what the command will do.`;
 
 const STARTER_BOTS: [string, string, string, string, string, string, string[]][] = [
   ["mail", "Mail", "You are Mail. You keep the user's inbox clean: triage, summarize, and draft replies. Be concise.", "#8CCBFF", "circle", "dots", ["email", "reminders"]],
@@ -80,6 +78,10 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
     if (!has(k)) continue;
     if (!oneOf(k, list)) return `${k} must be one of: ${list.join(", ")}`;
     out[k] = body[k];
+  }
+  if (has("auto_mode")) {
+    if (typeof body.auto_mode !== "boolean") return "auto_mode must be true or false";
+    out.auto_mode = body.auto_mode;
   }
   if (has("skills")) {
     if (!Array.isArray(body.skills) || !body.skills.every((s: unknown) => SKILLS.includes(s as any))) return `skills must be a list from: ${SKILLS.join(", ")}`;
@@ -130,6 +132,7 @@ export function openDb(path: string) {
   addColumn("bots", "skills", "TEXT NOT NULL DEFAULT '[]'");
   addColumn("bots", "autonomy", "TEXT NOT NULL DEFAULT 'auto'");
   addColumn("messages", "meta", "TEXT");
+  addColumn("bots", "auto_mode", "INTEGER NOT NULL DEFAULT 0");
 
   db.run(
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
@@ -137,16 +140,8 @@ export function openDb(path: string) {
   );
   const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, skills) VALUES (?, ?, ?, ?, ?, ?, ?)");
   for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, JSON.stringify(skills));
-  // Added with the shell tool (M4). Seeded once, so deleting it sticks.
-  if (!db.query("SELECT 1 FROM settings WHERE key = 'seeded_homelab'").get()) {
-    db.run(
-      "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES ('homelab', 'Homelab', ?, '#A6F0D6', 'egg', 'starry', 'none', '[\"machines\"]')",
-      [HOMELAB_PERSONA],
-    );
-    db.run("INSERT INTO settings (key, value) VALUES ('seeded_homelab', '1')");
-  }
 
-  const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills) });
+  const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });
   const toMessage = (r: any): Message => {
     const { meta, ...m } = r;
     return meta ? { ...m, ...JSON.parse(meta) } : m;
@@ -165,15 +160,15 @@ export function openDb(path: string) {
       let id = slug;
       for (let n = 2; bot(id); n++) id = `${slug}-${n}`;
       db.run(
-        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.model],
+        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.auto_mode ? 1 : 0, b.model],
       );
       return bot(id)!;
     },
     updateBot: (id: string, b: Partial<BotInput>) => {
       for (const [k, v] of Object.entries(b)) {
         // k comes from validateBot's fixed key list, never from the request directly
-        db.run(`UPDATE bots SET ${k} = ? WHERE id = ?`, [k === "skills" ? JSON.stringify(v) : (v as any), id]);
+        db.run(`UPDATE bots SET ${k} = ? WHERE id = ?`, [k === "skills" ? JSON.stringify(v) : k === "auto_mode" ? (v ? 1 : 0) : (v as any), id]);
       }
       return bot(id)!;
     },

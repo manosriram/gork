@@ -104,8 +104,8 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "tickets pls" })).text();
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
-  // Gork gets delegate + task tools; the helper gets only task tools.
-  const all = "delegate,schedule_task,list_tasks,cancel_task";
+  // Gork gets delegate, shell and task tools; a helper without the Shell skill gets only task tools.
+  const all = "delegate,shell,schedule_task,list_tasks,cancel_task";
   expect(calls.map((c) => c.tools)).toEqual([all, "schedule_task,list_tasks,cancel_task", all]);
 
   const [, reply] = db.messages(convo.id);

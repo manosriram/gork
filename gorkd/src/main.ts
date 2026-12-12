@@ -64,7 +64,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (typeof v === "string") return bad(v);
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
-          const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "none", skills: [], autonomy: "auto", model: null };
+          const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "none", skills: [], autonomy: "auto", auto_mode: false, model: null };
           return json(db.createBot({ ...defaults, ...v } as BotInput), 201);
         },
       },

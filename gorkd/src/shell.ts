@@ -137,7 +137,7 @@ export const approvals = {
 // ---- The tool ----
 
 export const SHELL_GUIDE = `You can run shell commands on the user's machine (where gorkd runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
-Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something waits for the user to approve it, so give a clear reason.
+Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something may wait for the user to approve it, so give a clear reason.
 Prefer one command that answers the question. Never use sudo. On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
 
 export const shellTool: Tool = {
@@ -173,7 +173,9 @@ export async function runShellTool(bot: Bot, call: ToolCall, conversationId: num
   const timeout = Math.min(MAX_TIMEOUT, Math.max(1, Number(args.timeout_sec) || 60));
 
   const c: ShellCard = { id: call.id, command, reason, status: "running" };
-  if (bot.autonomy === "ask" || !isReadOnly(command)) {
+  // Auto mode skips approvals, except for key files: those would hand secrets to the model.
+  const ask = SECRET_PATHS.test(command) || (!bot.auto_mode && (bot.autonomy === "ask" || !isReadOnly(command)));
+  if (ask) {
     const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command, reason, conversation_id: conversationId });
     card({ ...c, status: "pending", approval: approval.id });
     if (!(await answer)) {
