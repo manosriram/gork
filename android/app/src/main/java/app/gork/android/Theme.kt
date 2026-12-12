@@ -10,6 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -33,12 +37,32 @@ private val Dark = darkColorScheme(
     tertiary = Color(0xFF69DB7C),
 )
 
+// Nunito: a rounded sans, Android's stand-in for the Mac app's SF Rounded (SIL OFL, res/font/nunito.ttf, one variable file).
+@OptIn(ExperimentalTextApi::class)
+private val Rounded = FontFamily(listOf(400, 500, 600, 700, 800).map { w ->
+    Font(R.font.nunito, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+})
+
 private val base = Typography()
-private val Type = base.copy(
-    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track: Double = 0.0) = copy(
+    fontFamily = Rounded, fontWeight = FontWeight(weight), letterSpacing = track.sp,
+    fontSize = size?.sp ?: fontSize, lineHeight = line?.sp ?: lineHeight,
+)
+// Sizes and weights follow the Mac app: bold, slightly tight titles; medium labels; relaxed body.
+private val Type = Typography(
+    displaySmall = base.displaySmall.r(800, track = -1.0),
+    headlineLarge = base.headlineLarge.r(800, track = -0.8),
+    headlineMedium = base.headlineMedium.r(800, 28, 34, -0.6),
+    headlineSmall = base.headlineSmall.r(700, track = -0.4),
+    titleLarge = base.titleLarge.r(700, 21, 27, -0.3),
+    titleMedium = base.titleMedium.r(700, 16, 22),
+    titleSmall = base.titleSmall.r(700),
+    bodyLarge = base.bodyLarge.r(500, 16, 23),
+    bodyMedium = base.bodyMedium.r(500, 14, 20),
+    bodySmall = base.bodySmall.r(500, 12, 17),
+    labelLarge = base.labelLarge.r(700, 14, 20),
+    labelMedium = base.labelMedium.r(600, 12, 16),
+    labelSmall = base.labelSmall.r(600, 11, 16),
 )
 
 @Composable

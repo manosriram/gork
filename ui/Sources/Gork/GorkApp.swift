@@ -95,6 +95,7 @@ final class RootModel: ObservableObject {
             if case .chat(let id) = route, bot(id) == nil { route = .home }
         } catch {
             self.error = error.localizedDescription
+            bots = [] // don't keep showing another server's bots
         }
     }
 
@@ -176,6 +177,7 @@ struct Shell: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.colorScheme) private var scheme
     @AppStorage("accent") private var accent = "indigo"
+    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
 
     var body: some View {
         let t = Theme(dark: scheme == .dark, accent: accent)
@@ -209,12 +211,17 @@ struct Shell: View {
             }
             .environment(\.theme, t)
         }
-        .task { await root.load() }
-        .task { await root.listen() }
+        // Loads at launch, and again shortly after the server address is edited (each keystroke restarts the wait).
+        .task(id: serverURL) {
+            if root.bots.isEmpty && root.error == nil { await root.load(); return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { await root.load() }
+        }
+        .task(id: serverURL) { await root.listen() } // restarts on the new server when the address changes
     }
 
     @ViewBuilder private var content: some View {
-        if root.bots.isEmpty {
+        if root.bots.isEmpty && root.route != .settings {
             if let error = root.error {
                 Unreachable(error: error)
             } else {

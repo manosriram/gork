@@ -60,7 +60,10 @@ struct SettingsPage: View {
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
             .frame(maxWidth: 1100, alignment: .leading)
         }
-        .task { await m.load() }
+        .task(id: serverURL) { // reload from the new server once the address stops changing
+            if m.settings != nil { try? await Task.sleep(for: .milliseconds(700)) }
+            if !Task.isCancelled { await m.load() }
+        }
     }
 
     private var brain: some View {
