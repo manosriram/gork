@@ -10,7 +10,7 @@ export const PROVIDERS: Provider[] = [
     name: "OpenCode Go",
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
     modelsUrl: "https://opencode.ai/zen/go/v1/models",
-    defaultModel: "glm-5.3",
+    defaultModel: "deepseek-v4.1-flash",
   },
 ];
 export const DEFAULT_PROVIDER = PROVIDERS[0].id;

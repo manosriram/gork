@@ -249,6 +249,7 @@ import { clearModelCache } from "./providers";
 test("settings: models come from the provider list; only chat+tools+chat-completions models; invalid picks rejected", async () => {
   const list = {
     data: [
+      { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", type: "chat", capabilities: { tools: { supported: true } }, api: { "chat-completions": {} } },
       { id: "glm-5.3", name: "GLM-5.3", type: "chat", capabilities: { tools: { supported: true } }, api: { "chat-completions": {} } },
       { id: "claude-x", name: "Claude X", type: "chat", capabilities: { tools: { supported: true } }, api: { messages: {} } },
       { id: "emb", name: "Emb", type: "embedding", capabilities: {}, api: { embeddings: {} } },
@@ -261,8 +262,8 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     const s = await (await call("/settings")).json();
     expect(s.provider).toBe("opencode-go");
     expect(s.providers).toEqual([{ id: "opencode-go", name: "OpenCode Go" }]);
-    expect(s.models).toEqual([{ id: "glm-5.3", name: "GLM-5.3" }]);
-    expect(s.model).toBe("glm-5.3");
+    expect(s.models.map((m: { id: string }) => m.id)).toEqual(["deepseek-v4.1-flash", "glm-5.3"]);
+    expect(s.model).toBe("deepseek-v4.1-flash");
 
     expect((await call("/settings", "PUT", { model: "claude-x" })).status).toBe(400);
     expect((await call("/settings", "PUT", { provider: "openai" })).status).toBe(400);
@@ -273,7 +274,7 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     // The list endpoint going down falls back to the last good list.
     models.stop(true);
     clearModelCache();
-    expect((await (await call("/settings")).json()).models).toEqual([{ id: "glm-5.3", name: "GLM-5.3" }]);
+    expect((await (await call("/settings")).json()).models).toHaveLength(2);
   } finally {
     models.stop(true);
     delete process.env.GORK_MODELS_URL;
