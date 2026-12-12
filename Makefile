@@ -39,9 +39,20 @@ build:
 	cd gorkd && bun run build
 	$(MAKE) app RELEASE=1
 
-# Android app: build the APK, or build and install it on a phone connected with adb (USB or wireless debugging).
-apk:
-	cd android && ./gradlew -q assembleDebug && echo "android/app/build/outputs/apk/debug/app-debug.apk"
+# Android app: a signed, minified release APK at android/build/gork.apk (send it to the phone with Taildrop).
+KEY := $(HOME)/.gork/android-release.jks
+KEYPROPS := $(HOME)/.gork/android-release.properties
+apk: $(KEYPROPS)
+	cd android && ./gradlew -q assembleRelease
+	mkdir -p android/build && cp android/app/build/outputs/apk/release/app-release.apk android/build/gork.apk
+	@echo "android/build/gork.apk"
+
+# One-time release key, kept out of the repo. Back it up: updates must be signed with the same key.
+$(KEYPROPS):
+	mkdir -p $(HOME)/.gork
+	umask 077; pw=$$(openssl rand -hex 24); \
+	keytool -genkeypair -keystore $(KEY) -storepass $$pw -keypass $$pw -alias gork -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Gork" >/dev/null 2>&1 && \
+	printf 'storeFile=%s\npassword=%s\n' "$(KEY)" "$$pw" > $(KEYPROPS)
 
 phone: apk
-	$(HOME)/Library/Android/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+	$(HOME)/Library/Android/sdk/platform-tools/adb install -r android/build/gork.apk
