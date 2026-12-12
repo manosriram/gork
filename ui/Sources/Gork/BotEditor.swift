@@ -203,6 +203,17 @@ struct BotEditor: View {
             } else {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.system(size: 12)).foregroundStyle(t.muted)
             }
+            SectionLabel("Auto mode").padding(.top, 4)
+            HStack(alignment: .top, spacing: 10) {
+                Text("Run commands without asking me first. Reading key files (.ssh, .env…) still asks; sudo is never used.")
+                    .font(.system(size: 12)).foregroundStyle(t.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(.switch).labelsHidden()
+            }
+            .padding(12)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Color(hex: "#E8590C").opacity(0.5) : t.line))
             if let error = m.error {
                 Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }

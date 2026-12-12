@@ -199,7 +199,17 @@ struct ChatView: View {
         HStack(spacing: 12) {
             AvatarView(bot: bot, size: 34, working: root.working.contains(bot.id))
             VStack(alignment: .leading, spacing: 1) {
-                Text(bot.name).font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 6) {
+                    Text(bot.name).font(.system(size: 15, weight: .semibold))
+                    if root.bot(bot.id)?.auto_mode == true {
+                        Label("Auto", systemImage: "bolt.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Color(hex: "#E8590C").opacity(0.12), in: Capsule())
+                            .foregroundStyle(Color(hex: "#D9480F"))
+                            .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
+                    }
+                }
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(1)
             }
             Spacer(minLength: 16)

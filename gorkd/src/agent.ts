@@ -12,8 +12,10 @@ and only ask a question when you truly can't proceed without the answer.`;
 const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the user what you did and where things stand.";
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
-const DELEGATE_GUIDE = `You can hand tasks to specialist bots with the delegate tool when their skills fit.
-They can't see this conversation, so give them every detail they need. Afterwards, tell the user the outcome in a sentence or two.`;
+const DELEGATE_GUIDE = `Do things yourself whenever you can, including quick shell commands and reminders.
+Hand a task to one of the bots listed in the delegate tool only when its skills clearly fit better (for example a multi-step job in its area).
+Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
+A bot you delegate to can't see this conversation, so give it every detail it needs. Afterwards, tell the user the outcome in a sentence or two.`;
 
 export type Send = (event: object) => void;
 type TurnOpts = {
@@ -202,7 +204,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   return { result: d.result, delegation: d };
 }
 
-const hasShell = (bot: Bot) => bot.skills.includes("machines");
+const hasShell = (bot: Bot) => !!bot.is_master || bot.skills.includes("machines");
 
 /** Stable per conversation and unique per install (conversation ids alone repeat across machines). */
 function sessionId(db: Db, conversationId: number) {

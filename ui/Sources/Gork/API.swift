@@ -10,6 +10,7 @@ struct Bot: Codable, Identifiable, Hashable {
     let character: String
     let skills: [String]
     let autonomy: String
+    let auto_mode: Bool
     let model: String?
     let is_master: Int
     var isMaster: Bool { is_master == 1 }
@@ -25,20 +26,21 @@ struct BotDraft: Encodable {
     var character = "none"
     var skills: [String] = []
     var autonomy = "auto"
+    var autoMode = false
     var model: String? = nil
 
     init() {}
     init(_ b: Bot) {
         name = b.name; persona = b.persona; tone = b.tone; shape = b.shape; mood = b.mood
-        character = b.character; skills = b.skills; autonomy = b.autonomy; model = b.model
+        character = b.character; skills = b.skills; autonomy = b.autonomy; autoMode = b.auto_mode; model = b.model
     }
 
-    enum CodingKeys: String, CodingKey { case name, persona, tone, shape, mood, character, skills, autonomy, model }
+    enum CodingKeys: String, CodingKey { case name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name); try c.encode(persona, forKey: .persona); try c.encode(tone, forKey: .tone)
         try c.encode(shape, forKey: .shape); try c.encode(mood, forKey: .mood); try c.encode(character, forKey: .character)
-        try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy)
+        try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy); try c.encode(autoMode, forKey: .auto_mode)
         try c.encode(model, forKey: .model) // explicit null clears a per-bot model override
     }
 }

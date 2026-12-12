@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { runTurn } from "./agent";
-import { openDb } from "./db";
+import { openDb, validateBot } from "./db";
 import type { ChatFn } from "./llm";
 import { approvals, isReadOnly, runShell } from "./shell";
 import { events, type GorkEvent } from "./tasks";
@@ -78,22 +78,79 @@ const shellModel = (command: string): ChatFn =>
   };
 const cfgFor = async () => ({ baseUrl: "", apiKey: "", model: "" });
 
-test("only bots with the machines skill get the shell tool; Homelab is seeded once", () => {
-  const path = `${Bun.spawnSync(["mktemp", "-d"]).stdout.toString().trim()}/gork.db`;
-  const db = openDb(path);
-  expect(db.bot("homelab")!.skills).toEqual(["machines"]);
-  expect(db.bot("mail")!.skills).not.toContain("machines");
-  db.deleteBot("homelab");
-  db.raw.close();
-  expect(openDb(path).bot("homelab")).toBeNull(); // deleting it sticks
+/** A fresh db with one helper bot that has the Shell skill. */
+const withShellBot = (extra: Record<string, unknown> = {}) => {
+  const db = openDb(":memory:");
+  const bot = db.createBot({ name: "Box", persona: "You run commands.", tone: "#A6F0D6", shape: "egg", mood: "starry", character: "none", skills: ["machines"], autonomy: "balanced", auto_mode: false, model: null, ...extra } as any);
+  return { db, bot };
+};
+
+test("no bots are created behind the user's back; Gork and Shell-skill bots get the shell tool, others don't", async () => {
+  const db = openDb(":memory:");
+  expect(db.bots().map((b) => b.id).sort()).toEqual(["concierge", "gork", "mail", "planner"]);
+  const tools: Record<string, string[]> = {};
+  const chat: ChatFn = async function* (_c, _m, t) {
+    tools.last = (t ?? []).map((x) => x.function.name);
+    yield { text: "ok" };
+  };
+  for (const id of ["gork", "mail"]) {
+    const convo = db.createConversation(id);
+    db.addMessage(convo.id, "user", "hi");
+    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+    tools[id] = tools.last;
+  }
+  expect(tools.gork).toContain("shell");
+  expect(tools.mail).not.toContain("shell");
+  expect(db.bots()).toHaveLength(4);
+});
+
+test("Gork is told to do small things itself and to use only the bots that exist", async () => {
+  const db = openDb(":memory:");
+  let system = "";
+  const chat: ChatFn = async function* (_c, messages) {
+    system = String(messages[0].content);
+    yield { text: "ok" };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "hi");
+  await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(system).toContain("Do things yourself");
+  expect(system).toContain("never invent, create or suggest new bots");
+});
+
+test("auto mode runs changing commands without asking, but key files still need a yes", async () => {
+  const dir = Bun.spawnSync(["mktemp", "-d"]).stdout.toString().trim();
+  const { db, bot } = withShellBot({ auto_mode: true });
+  expect(bot.auto_mode).toBe(true);
+  const convo = db.createConversation(bot.id);
+  db.addMessage(convo.id, "user", "make a file");
+  const { message } = await runTurn({ db, chat: shellModel(`touch ${dir}/auto`), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  expect(message!.shell![0].status).toBe("done");
+  expect(await Bun.file(`${dir}/auto`).exists()).toBe(true);
+
+  const c2 = db.createConversation(bot.id);
+  db.addMessage(c2.id, "user", "show my key");
+  const turn = runTurn({ db, chat: shellModel("cat ~/.ssh/id_ed25519.pub"), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  while (!approvals.list().length) await Bun.sleep(5);
+  approvals.answer(approvals.list()[0].id, false);
+  expect((await turn).message!.shell![0].status).toBe("denied");
+  Bun.spawnSync(["rm", "-rf", dir]);
+});
+
+test("auto_mode is validated and saved", () => {
+  const { db, bot } = withShellBot();
+  expect(bot.auto_mode).toBe(false);
+  expect(validateBot({ auto_mode: "yes" }, true)).toBe("auto_mode must be true or false");
+  expect(db.updateBot(bot.id, validateBot({ auto_mode: true }, true) as any).auto_mode).toBe(true);
+  expect(db.updateBot("gork", { auto_mode: true }).auto_mode).toBe(true);
 });
 
 test("a read-only command runs straight away and its card is saved on the reply", async () => {
-  const db = openDb(":memory:");
-  const convo = db.createConversation("homelab");
+  const { db, bot } = withShellBot();
+  const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "say hi");
   const sent: any[] = [];
-  const { message } = await runTurn({ db, chat: shellModel("echo hi"), cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: (e) => sent.push(e) });
+  const { message } = await runTurn({ db, chat: shellModel("echo hi"), cfgFor, bot, conversationId: convo.id, send: (e) => sent.push(e) });
   expect(message!.content).toBe("Result: exit code: 0\nhi");
   expect(message!.shell).toEqual([{ id: "s1", command: "echo hi", reason: "Testing", status: "done", exit_code: 0, output: "hi" }]);
   expect(sent.filter((e) => e.shell).map((e) => e.shell.status)).toEqual(["running", "done"]);
@@ -103,17 +160,17 @@ test("a read-only command runs straight away and its card is saved on the reply"
 test("a command that changes things waits for approval: approve runs it, deny doesn't", async () => {
   const dir = Bun.spawnSync(["mktemp", "-d"]).stdout.toString().trim();
   for (const approve of [true, false]) {
-    const db = openDb(":memory:");
-    const convo = db.createConversation("homelab");
+    const { db, bot } = withShellBot();
+    const convo = db.createConversation(bot.id);
     db.addMessage(convo.id, "user", "make a file");
     const seen: GorkEvent[] = [];
     const off = events.on((e) => seen.push(e));
     const file = `${dir}/made-${approve}`;
-    const turn = runTurn({ db, chat: shellModel(`touch ${file}`), cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {} });
+    const turn = runTurn({ db, chat: shellModel(`touch ${file}`), cfgFor, bot, conversationId: convo.id, send: () => {} });
 
     while (!approvals.list().length) await Bun.sleep(5);
     const [a] = approvals.list();
-    expect(a).toMatchObject({ bot_id: "homelab", command: `touch ${file}`, reason: "Testing", conversation_id: convo.id });
+    expect(a).toMatchObject({ bot_id: bot.id, command: `touch ${file}`, reason: "Testing", conversation_id: convo.id });
     expect(await Bun.file(file).exists()).toBe(false); // nothing runs before the answer
     expect(approvals.answer(a.id, approve)).toBe(true);
     expect(approvals.answer(a.id, approve)).toBe(false); // already answered
@@ -128,10 +185,10 @@ test("a command that changes things waits for approval: approve runs it, deny do
 });
 
 test("sudo is refused without asking", async () => {
-  const db = openDb(":memory:");
-  const convo = db.createConversation("homelab");
+  const { db, bot } = withShellBot();
+  const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "update");
-  const { message } = await runTurn({ db, chat: shellModel("sudo softwareupdate -i -a"), cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {} });
+  const { message } = await runTurn({ db, chat: shellModel("sudo softwareupdate -i -a"), cfgFor, bot, conversationId: convo.id, send: () => {} });
   expect(message!.content).toContain("can't use sudo");
   expect(approvals.list()).toEqual([]);
 });
