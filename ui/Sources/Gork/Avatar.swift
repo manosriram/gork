@@ -76,8 +76,10 @@ enum AvatarArt {
     static let ink = Color(white: 0.11)
     static let shade = Color.black.opacity(0.16)
 
-    static let shapes = ["circle", "squircle", "blob", "flower"]
-    static let moods = ["happy", "dots", "wink", "cool"]
+    static let shapes = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"]
+    static let moods = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"]
+    /// Soft extras that sit on a body of any shape (unlike the older characters, which bring their own head).
+    static let softExtras: Set<String> = ["sprout", "tuft", "bow", "halo"]
     static let tones = ["#FF9F5A", "#FFD166", "#B6E58A", "#8CCBFF", "#C9B8FF", "#FFB8D6", "#FF8787", "#A6F0D6", "#E0B48A", "#E9ECEF"]
     static let characters: [(id: String, label: String)] = [
         ("none", "Plain"), ("cat", "Cat"), ("bear", "Bear"), ("bunny", "Bunny"), ("frog", "Frog"),
@@ -105,25 +107,66 @@ enum AvatarArt {
         }
         drawBack(back, ch, tone)
 
-        c.fill(headPath(head, shape: shape, character: ch), with: .color(tone))
-        c.fill(Path(roundedRect: CGRect(x: head.minX + head.width * 0.2, y: head.maxY - head.height * 0.07, width: head.width * 0.6, height: head.height * 0.05), cornerRadius: 2), with: .color(.black.opacity(0.05)))
+        let b = body(head, shape: shape, character: ch)
+        c.fill(b.path, with: .color(tone))
+        c.fill(Path(roundedRect: CGRect(x: b.center.x - b.width * 0.3, y: head.maxY - head.height * 0.07, width: b.width * 0.6, height: head.height * 0.05), cornerRadius: 2), with: .color(.black.opacity(0.05)))
 
         // Face, blinking while working.
         let face = ownFace[ch] ?? mood
         let p = faceScale[face] ?? 0.7
         var f = c
-        f.translateBy(x: head.midX, y: head.midY)
+        f.translateBy(x: b.center.x, y: b.center.y)
         if let t {
             let ph = t.truncatingRemainder(dividingBy: 3) / 3
             let blink = ph > 0.88 && ph < 0.98 ? max(0.1, abs(ph - 0.93) / 0.05) : 1
             f.scaleBy(x: 1, y: blink)
         }
-        let k = head.width * p / 40
+        let k = b.width * p / 40
         f.scaleBy(x: k, y: k)
         f.translateBy(x: -20, y: -20)
         drawFace(f, face)
 
         drawFront(c, ch, tone)
+    }
+
+    /// The body: its outline, where the face sits, and the width the face scales to.
+    private static func body(_ r: CGRect, shape: String, character: String) -> (path: Path, center: CGPoint, width: CGFloat) {
+        let (x, y, w, h) = (r.minX, r.minY, r.width, r.height)
+        let mid = CGPoint(x: r.midX, y: r.midY)
+        let custom = character == "none" || softExtras.contains(character)
+        guard custom else { return (headPath(r, shape: shape, character: character), mid, w) }
+        switch shape {
+        case "pebble": // wide and low
+            let b = CGRect(x: x, y: y + h * 0.12, width: w, height: h * 0.88)
+            return (Path(ellipseIn: b), CGPoint(x: b.midX, y: b.midY + h * 0.02), w * 0.98)
+        case "bean": // soft capsule lying down
+            let b = CGRect(x: x, y: y + h * 0.16, width: w, height: h * 0.8)
+            return (Path(roundedRect: b, cornerRadius: b.height * 0.46, style: .continuous), CGPoint(x: b.midX, y: b.midY), w * 0.98)
+        case "egg": // narrower at the top
+            var p = Path()
+            let cx = r.midX
+            p.move(to: CGPoint(x: cx, y: y))
+            p.addCurve(to: CGPoint(x: x + w * 0.91, y: y + h * 0.6), control1: CGPoint(x: cx + w * 0.3, y: y), control2: CGPoint(x: x + w * 0.91, y: y + h * 0.3))
+            p.addCurve(to: CGPoint(x: cx, y: y + h), control1: CGPoint(x: x + w * 0.91, y: y + h * 0.86), control2: CGPoint(x: cx + w * 0.25, y: y + h))
+            p.addCurve(to: CGPoint(x: x + w * 0.09, y: y + h * 0.6), control1: CGPoint(x: cx - w * 0.25, y: y + h), control2: CGPoint(x: x + w * 0.09, y: y + h * 0.86))
+            p.addCurve(to: CGPoint(x: cx, y: y), control1: CGPoint(x: x + w * 0.09, y: y + h * 0.3), control2: CGPoint(x: cx - w * 0.3, y: y))
+            p.closeSubpath()
+            return (p, CGPoint(x: cx, y: y + h * 0.6), w * 0.84)
+        case "dome": // gumdrop: round top, wide soft base
+            let b = CGRect(x: x, y: y + h * 0.04, width: w, height: h * 0.96)
+            let p = UnevenRoundedRectangle(topLeadingRadius: w * 0.5, bottomLeadingRadius: w * 0.2, bottomTrailingRadius: w * 0.2, topTrailingRadius: w * 0.5, style: .continuous).path(in: b)
+            return (p, CGPoint(x: b.midX, y: y + h * 0.6), w * 0.96)
+        case "cloud": // puffy top, soft flat base
+            var p = Path(roundedRect: CGRect(x: x, y: y + h * 0.4, width: w, height: h * 0.58), cornerRadius: h * 0.26, style: .continuous)
+            p.addEllipse(in: CGRect(x: x + w * 0.04, y: y + h * 0.22, width: w * 0.5, height: h * 0.5))
+            p.addEllipse(in: CGRect(x: x + w * 0.32, y: y + h * 0.06, width: w * 0.6, height: h * 0.6))
+            return (p, CGPoint(x: r.midX, y: y + h * 0.64), w * 0.9)
+        case "tall": // capsule standing up
+            let b = CGRect(x: x + w * 0.13, y: y, width: w * 0.74, height: h)
+            return (Path(roundedRect: b, cornerRadius: b.width * 0.46, style: .continuous), CGPoint(x: b.midX, y: y + h * 0.46), w * 0.9)
+        default:
+            return (headPath(r, shape: shape, character: "none"), mid, w)
+        }
     }
 
     private static func headPath(_ r: CGRect, shape: String, character: String) -> Path {
@@ -133,7 +176,7 @@ enum AvatarArt {
         case "boxy": return Path(roundedRect: r, cornerRadius: w * 0.2, style: .continuous)
         case "puff": return Path(roundedRect: r, cornerRadius: w * 0.28, style: .continuous)
         case "shroom": return Path(roundedRect: r, cornerRadius: w * 0.46, style: .continuous)
-        case "none": break
+        case "none", "sprout", "tuft", "bow", "halo": break
         default: return Path(ellipseIn: r)
         }
         switch shape {
@@ -245,6 +288,26 @@ enum AvatarArt {
             fill(c, ellipse(13, 18, 5, 7, -25), ink); fill(c, ellipse(27, 18, 5, 7, 25), ink)
             fill(c, circle(12, 15.5, 1.5), .white); fill(c, circle(26, 15.5, 1.5), .white)
             stroke(c, svg("M18 30 Q20 31.5 22 30"), ink, 2.2)
+        case "smile": // dot eyes, open laugh
+            fill(c, circle(14, 16, 3.2), ink); fill(c, circle(26, 16, 3.2), ink)
+            fill(c, svg("M13 22.5 Q20 22 27 22.5 Q26.5 31 20 31 Q13.5 31 13 22.5 Z"), ink)
+            fill(c, ellipse(20, 28.4, 3.6, 1.9), pink)
+        case "starry": // big shiny eyes
+            fill(c, circle(13.5, 17.5, 4.6), ink); fill(c, circle(26.5, 17.5, 4.6), ink)
+            fill(c, circle(15, 15.8, 1.6), .white); fill(c, circle(28, 15.8, 1.6), .white)
+            fill(c, circle(12.2, 19.4, 0.8), .white); fill(c, circle(25.2, 19.4, 0.8), .white)
+            stroke(c, svg("M17 25.5 Q20 28.5 23 25.5"), ink, 2.4)
+            fill(c, ellipse(7.5, 24, 3, 1.8), pink.opacity(0.75)); fill(c, ellipse(32.5, 24, 3, 1.8), pink.opacity(0.75))
+        case "content": // eyes closed, at ease
+            stroke(c, svg("M10.5 17.5 L17.5 17.5"), ink, 2.6); stroke(c, svg("M22.5 17.5 L29.5 17.5"), ink, 2.6)
+            stroke(c, svg("M15 24 Q20 29 25 24"), ink, 2.6)
+        case "shy": // happy eyes and rosy cheeks
+            stroke(c, svg("M11 18 Q14 14 17 18"), ink, 2.6); stroke(c, svg("M23 18 Q26 14 29 18"), ink, 2.6)
+            stroke(c, svg("M17.5 24.5 Q20 27 22.5 24.5"), ink, 2.4)
+            fill(c, ellipse(9, 23, 3.4, 2), pink.opacity(0.8)); fill(c, ellipse(31, 23, 3.4, 2), pink.opacity(0.8))
+        case "surprised":
+            fill(c, circle(14, 16.5, 3.2), ink); fill(c, circle(26, 16.5, 3.2), ink)
+            fill(c, ellipse(20, 26.5, 2.8, 3.2), ink)
         default: // happy
             stroke(c, svg("M11 18 Q14 14 17 18"), ink, 2.6); stroke(c, svg("M23 18 Q26 14 29 18"), ink, 2.6)
             stroke(c, svg("M14 25 Q20 31 26 25"), ink, 2.6)
@@ -253,6 +316,15 @@ enum AvatarArt {
 
     private static func drawBack(_ c: GraphicsContext, _ ch: String, _ tone: Color) {
         switch ch {
+        case "sprout":
+            stroke(c, svg("M25 12 Q25 8 25.5 5.5"), Color(hex: "#2F9E44"), 2.2)
+            fill(c, ellipse(20.6, 5, 5, 2.8, -28), Color(hex: "#51CF66")); fill(c, ellipse(30.4, 4.6, 5, 2.8, 24), Color(hex: "#69DB7C"))
+        case "tuft":
+            for (x, y, r) in [(18.5, 12.5, 5.6), (25, 9, 6.6), (31.5, 12.5, 5.6)] as [(CGFloat, CGFloat, CGFloat)] {
+                fill(c, circle(x, y, r), tone); fill(c, circle(x, y, r), .black.opacity(0.09))
+            }
+        case "halo":
+            stroke(c, ellipse(25, 4.8, 11.5, 3.2), Color(hex: "#FCC419"), 2.8)
         case "cat":
             fill(c, svg("M7 26 L9 3 L24 13 Z"), tone); fill(c, svg("M43 26 L41 3 L26 13 Z"), tone)
             fill(c, svg("M11 18 L12 9 L18 13 Z"), shade); fill(c, svg("M39 18 L38 9 L32 13 Z"), shade)
@@ -306,6 +378,10 @@ enum AvatarArt {
 
     private static func drawFront(_ c: GraphicsContext, _ ch: String, _ tone: Color) {
         switch ch {
+        case "bow":
+            let bow = Color(hex: "#FF6B9A")
+            fill(c, ellipse(33.2, 10, 5.4, 3.9, -18), bow); fill(c, ellipse(43.8, 10, 5.4, 3.9, 18), bow)
+            fill(c, circle(38.5, 10.6, 2.8), Color(hex: "#E8457A"))
         case "frog":
             for x in [15.0, 35.0] {
                 fill(c, circle(x, 11, 7.5), tone); fill(c, circle(x, 11, 4.6), .white); fill(c, circle(x + 1, 12, 2.4), ink)
@@ -368,17 +444,14 @@ extension AvatarArt {
         return [
             ("Classics", [p("Gork", "Blob", "#FF9F5A", "none", "blob"), p("Mail", "Circle", "#8CCBFF", "none", "circle", "dots"),
                           p("Planner", "Squircle", "#B6E58A", "none", "squircle", "wink"), p("Concierge", "Flower", "#FFB8D6", "none", "flower", "cool")]),
-            ("Critters", [p("Whiskers", "Cat", "#FFD166", "cat"), p("Bruno", "Bear", "#E0B48A", "bear", "circle", "dots"),
-                          p("Hops", "Bunny", "#FFB8D6", "bunny", "circle", "wink"), p("Ribbit", "Frog", "#9FE08A", "frog")]),
-            ("Robots", [p("Bolt", "Antenna bot", "#C9B8FF", "antenna", "squircle", "dots"), p("Scout", "Visor bot", "#8CCBFF", "visor"),
-                        p("Chip", "Box bot", "#B8C4D6", "boxy")]),
-            ("Monsters", [p("Blink", "Cyclops", "#B6E58A", "cyclops", "blob"), p("Grumble", "Horned", "#FF9F8A", "horns", "blob"),
-                          p("Zork", "Alien", "#A6F0D6", "alien")]),
-            ("Snacks", [p("Berry", "Strawberry", "#FF8787", "berry"), p("Morel", "Mushroom", "#FFE8CC", "shroom"), p("Puff", "Cupcake", "#FFD8A8", "puff")]),
-            ("Ocean", [p("Lotl", "Axolotl", "#FFC9DE", "axolotl"), p("Finn", "Fish", "#FFB66B", "fish", "circle", "dots"), p("Bubbles", "Whale", "#8CCBFF", "whale")]),
-            ("Magic", [p("Merlin", "Wizard", "#FFE3B3", "wizard", "circle", "wink"), p("Twinkle", "Unicorn", "#F3F0FF", "unicorn"),
-                       p("Halo", "Angel", "#E7F5FF", "angel", "circle", "dots")]),
-            ("Sky", [p("Sunny", "Sun", "#FFD43B", "sunny"), p("Nimbus", "Cloud", "#E9ECEF", "nimbus", "circle", "dots"), p("Snooze", "Moon", "#FFF3BF", "moon")]),
+            ("Softies", [p("Mochi", "Pebble", "#FFC9DE", "none", "pebble", "blush"), p("Bean", "Bean", "#FFD166", "none", "bean", "smile"),
+                         p("Pip", "Egg", "#A6F0D6", "none", "egg", "starry"), p("Dumpling", "Gumdrop", "#FFE3B3", "none", "dome", "content")]),
+            ("Cozy", [p("Nap", "Cloud", "#D0EBFF", "none", "cloud", "sleepy"), p("Toast", "Squircle", "#F4C58B", "none", "squircle", "shy"),
+                      p("Plum", "Circle", "#C9B8FF", "none", "circle", "surprised"), p("Marsh", "Tall", "#E9ECEF", "none", "tall", "content")]),
+            ("Sprouts", [p("Sprig", "Sprout", "#FFE8CC", "sprout", "circle", "happy"), p("Basil", "Sprout", "#D3F9D8", "sprout", "egg", "dots"),
+                         p("Peach", "Sprout", "#FFC9A8", "sprout", "pebble", "blush"), p("Tuft", "Tuft", "#FF9F8A", "tuft", "blob", "wink")]),
+            ("Party", [p("Bowie", "Bow", "#FFB8D6", "bow", "circle", "starry"), p("Halo", "Halo", "#C5F6FA", "halo", "blob", "content"),
+                       p("Pom", "Tuft", "#8CCBFF", "tuft", "tall", "smile"), p("Jelly", "Gumdrop", "#FF8787", "none", "dome", "shy")]),
         ]
     }()
     static var presets: [AvatarPreset] { presetSets.flatMap(\.items) }
