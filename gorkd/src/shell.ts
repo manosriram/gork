@@ -5,7 +5,7 @@ import { events } from "./tasks";
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email"; // an email action instead of a command; `command` holds the message summary
+  kind?: "email" | "calendar"; // an email/calendar action instead of a command; `command` holds its summary
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";
@@ -19,7 +19,7 @@ export type Approval = {
   bot_name: string;
   command: string;
   reason: string;
-  kind?: "email";
+  kind?: "email" | "calendar";
   conversation_id: number;
   created_at: number;
 };

@@ -119,6 +119,7 @@ final class RootModel: ObservableObject {
             Notifier.shared.post(approval: a)
             return
         }
+        if e.type == "google_changed" { googleTick += 1; return }
         if e.type == "approval_done", let id = e.id {
             approvals.removeAll { $0.id == id }
             return
@@ -146,6 +147,7 @@ final class RootModel: ObservableObject {
 
     /// Set to ask "Delete X?" (one alert for the sidebar and the Bots page).
     @Published var confirmDelete: Bot?
+    @Published var googleTick = 0 // bumped when a Google account connects or needs reconnecting
 
     func delete(_ bot: Bot) async {
         do {

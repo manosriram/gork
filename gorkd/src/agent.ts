@@ -1,5 +1,6 @@
 import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
@@ -57,9 +58,9 @@ const now = () => {
 };
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
-export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string): ChatMessage[] {
+export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string): ChatMessage[] {
   const shell = hasShell(bot) ? SHELL_GUIDE : undefined;
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, mail, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, mail, calendar, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
       ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
@@ -84,8 +85,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const { db, bot } = o;
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
-  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...taskTools(bot, allBots)];
-  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined);
+  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...taskTools(bot, allBots)];
+  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined);
 
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
@@ -143,6 +144,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           if (r.card) shellCards.push(r.card);
         } else if (MAIL_TOOL_NAMES.has(call.name) && hasEmail(bot)) {
           const r = await runMailTool(db, bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          if (r.card) shellCards.push(r.card);
+        } else if (CALENDAR_TOOL_NAMES.has(call.name) && hasCalendar(bot)) {
+          const r = await runCalendarTool(db, bot, call, o.conversationId, (c) => o.send({ shell: c }));
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push(r.card);
@@ -287,6 +293,18 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       const verb = ({ read: "Marking as read", unread: "Marking as unread", archive: "Archiving", trash: "Moving to Trash" } as Record<string, string>)[a.action] ?? "Updating";
       return r(`${verb}: ${n} message${n === 1 ? "" : "s"}`);
     }
+    case "calendar_events": {
+      const n = result?.split("\n").filter((l) => l.startsWith("[")).length;
+      return r(`${result ? "Checked" : "Checking"} your calendar${a.query ? ` for “${short(a.query, 40)}”` : ""}`, n === undefined ? undefined : `${n} event${n === 1 ? "" : "s"}`);
+    }
+    case "calendar_busy":
+      return r(`${result ? "Found" : "Finding"} free time`);
+    case "calendar_create":
+      return r(`${denied ? "Didn't add" : result ? "Added" : "Adding"} “${short(a.title ?? "event", 50)}”`, a.start ? short(a.start, 20) : undefined);
+    case "calendar_update":
+      return r(`${result ? "Changed" : "Changing"} an event${a.title ? ` (“${short(a.title, 40)}”)` : ""}`);
+    case "calendar_delete":
+      return r(`${denied ? "Didn't delete" : result ? "Deleted" : "Deleting"} an event`);
     case "schedule_task":
       return r(`Scheduling “${short(a.title ?? "a task", 50)}”`);
     case "list_tasks":

@@ -469,7 +469,7 @@ struct ShellCardView: View {
     let card: ShellCard
     @State private var showOutput = false
 
-    private var email: Bool { card.kind == "email" }
+    private var email: Bool { card.kind != nil } // email or calendar action rather than a command
     private var status: (String, Color) {
         switch card.status {
         case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
@@ -486,7 +486,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: email ? "envelope" : "terminal")
+                Image(systemName: card.kind == "calendar" ? "calendar" : email ? "envelope" : "terminal")
                     .font(.ui(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
