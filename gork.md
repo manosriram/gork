@@ -15,7 +15,7 @@ Personal agent harness, à la Grok bot. One master bot routes work to skill bots
 
 **Verdict on Swift:** keep it. Alternative considered: Tauri 2 (one UI for mac + Android). Rejected because the Android app needs native Kotlin anyway for SMS/OTP/system access, and SwiftUI gives a better mac experience. Since the client is thin (daemon does everything), writing two native UIs is cheap.
 
-**Verdict on backend:** Bun over Rust. The work is I/O-bound (waiting on models, sites, email), so Rust's speed buys nothing; TypeScript's integrations and fast iteration do. If `gorkd-agent` ever needs to be tiny (e.g. on a Pi), rewrite just that part in Rust.
+**Verdict on backend:** Bun over Rust. The work is I/O-bound (waiting on models, sites, email), so Rust's speed buys nothing; TypeScript's integrations and fast iteration do.
 
 ## 2. Architecture
 
@@ -24,12 +24,12 @@ Personal agent harness, à la Grok bot. One master bot routes work to skill bots
  Android app (later) ─┼── HTTP/WS over ─── gorkd ─┤   reminders, shell (per machine),
                       │    tailscale        │    └─ payments vault
                       │                     ├─ Scheduler (recurring tasks)
- Other machines ──────┘  (gorkd-agent)      ├─ Model router (opencode-go, OpenAI-compatible)
+ Other machines ──────┘  (via ssh)          ├─ Model router (opencode-go, OpenAI-compatible)
                                             └─ SQLite
 ```
 
 - **gorkd**: single binary (`bun build --compile`). Runs on your main machine (or a homelab box).
-- **gorkd-agent**: same binary in `--agent` mode on other machines; exposes shell/files/browser tools to the master. That's the "Machines" feature.
+- **Other machines**: no agent. The `shell` tool runs on the gorkd machine; other machines on the tailnet are reached with `ssh`.
 
 ## 3. Bots
 
@@ -58,7 +58,6 @@ conversations(id, bot_id, title, created_at)
 messages(id, conversation_id, role, content, tool_calls_json, created_at)
 tasks(id, bot_id, prompt, schedule_cron, next_run_at, enabled, created_at)
 task_runs(id, task_id, started_at, finished_at, status, summary, conversation_id)
-machines(id, name, tailscale_host, status, last_seen_at)
 cards(id, label, last4, brand, ciphertext, nonce)       -- AES-256-GCM
 approvals(id, bot_id, kind, payload_json, status, created_at, decided_at)
 activity(id, bot_id, kind, summary, created_at)
@@ -75,7 +74,7 @@ settings(key, value)
 | **Browser** | Playwright + real Chrome (`launchPersistentContext`), headed when you want to watch. Captchas hand off to you ("Take over"). Tools: `navigate`, `snapshot` (accessibility tree, not screenshots — faster & cheaper), `click`, `type`, `screenshot` (fallback). Live view streamed to the app. |
 | **Payments** | Cards encrypted with AES-256-GCM (WebCrypto, built into Bun); key in macOS Keychain when gorkd runs on a Mac, a `0600` key file on Linux (Android Keystore later). Bot calls `request_payment(card, amount, merchant)` → approval → card decrypted only into the browser fill, never into the LLM context. |
 | **OTP (Android, later)** | SMS read + notification listener → OTP forwarded to gorkd, auto-filled. No prompt. |
-| **Machines** | Add by tailscale hostname; gorkd pings `gorkd-agent`. Bots pick a machine per tool call. |
+| **Shell** | `shell` tool on the gorkd machine; `ssh` for other tailnet machines. Read-only commands run directly, others need approval. |
 | **Themes** | Light / Dark / System + 4 accent colors. SwiftUI environment-based. |
 | **Avatars** | Generated per bot: shape + color + face set (SVG, deterministic from seed). Re-roll button. |
 | **Models** | Settings: pick a provider (only OpenCode Go for now) and a model from its live list (`/zen/go/v1/models`, cached 1h, last good list kept in the db); each bot can override the model. Only chat models with tools on the chat-completions API are offered, since that's what gorkd speaks (plain `fetch` + SSE, no SDK). Switching models warns that chats are re-sent as fresh context. API key stored with `Bun.secrets` (OS keychain), or `GORK_API_KEY` env on headless machines. |
@@ -93,11 +92,12 @@ settings(key, value)
 2. **M2 – Skill bots**: create/edit bots, avatars, delegation, direct chat. ✅
 3. **M3 – Tasks**: scheduler, recurring tasks, reminders, run history, notifications. ✅
    Every bot gets `schedule_task` / `list_tasks` / `cancel_task`. A task is `remind` (just notify, no model call) or `run` (a bot does it in a fresh chat). Schedules are 5-field cron (`Bun.cron.parse`, local time) or a one-time `at`. The scheduler sets a task's next run time before running it, so a task never fires twice; runs missed while gorkd was off collapse into one; failed runs retry after 2, 10 and 30 minutes; runs cut off by a crash are re-run. The app follows `/api/events` and posts Mac notifications (needs the `make app` bundle).
-4. **M4 – Email + Calendar** tools.
-5. **M5 – Browser** tool + live view.
-6. **M6 – Payments** vault + approvals.
-7. **M7 – Machines** (gorkd-agent).
-8. **M8 – Android** (parked).
+4. **M4 – Shell + approvals**: a `shell` tool on the machine gorkd runs on, for bots with the `machines` skill. Other machines are reached with plain `ssh <tailnet host> …`, so there's no per-machine agent. Read-only commands (`df`, `ps`, `top -l 1`, `vm_stat`, `ls`, `cat`, `git status`…) run directly; anything else waits for an approval card in the app. Every command has a timeout and an output cap, runs as the user, never `sudo`. The approval flow built here is reused by email, browser and payments.
+5. **M5 – Email + Calendar** tools.
+6. **M6 – Browser** tool + live view.
+7. **M7 – Payments** vault (approvals from M4).
+8. **M8 – Remote access**: gorkd on the tailnet + caller auth (needed for Android).
+9. **M9 – Android** (parked).
 
 ## 9. Screens (mac)
 
