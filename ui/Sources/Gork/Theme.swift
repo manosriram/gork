@@ -194,6 +194,7 @@ struct Dropdown: View {
         } label: {
             HStack {
                 Text(options.first { $0.0 == selected }?.1 ?? placeholder)
+                    .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
                 Spacer()
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.muted)

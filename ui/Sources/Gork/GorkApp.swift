@@ -24,11 +24,11 @@ struct GorkApp: App {
     }
 }
 
-// ponytail: ObservableObject instead of @State/@Observable, because those are macros whose plugin ships only with
-// full Xcode. Switch back if Xcode becomes a requirement anyway (signing, notifications).
+// ponytail: ObservableObject instead of @Observable: written before Xcode was installed (the macro plugin ships only
+// with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, bots, chat(String), settings }
+    enum Route: Hashable { case home, bots, tasks, chat(String), settings }
 
     @Published var bots: [Bot] = []
     @Published var route: Route = .home
@@ -38,6 +38,8 @@ final class RootModel: ObservableObject {
     @Published var pendingConversation: Int?
     /// Bots currently busy, so their avatars animate everywhere.
     @Published var working: Set<String> = []
+    /// Bumped whenever tasks change or run, so the Tasks page and Today panel reload.
+    @Published var taskTick = 0
 
     struct EditorTarget: Identifiable {
         let bot: Bot? // nil = new bot
@@ -48,6 +50,7 @@ final class RootModel: ObservableObject {
         // Dev shortcut: `Gork -route bots|settings` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
+        case "tasks": route = .tasks
         case "settings": route = .settings
         default: break
         }
@@ -77,6 +80,37 @@ final class RootModel: ObservableObject {
         guard let b = bot(id) else { return }
         pendingConversation = conversation
         route(to: b)
+    }
+
+    /// Follows gorkd's event stream for as long as the app runs, reconnecting with backoff.
+    func listen() async {
+        Notifier.shared.onOpen = { [weak self] bot, conversation in
+            guard let self else { return }
+            if let bot, let conversation { open(bot: bot, conversation: conversation) } else { route = .tasks }
+        }
+        var delay = 1.0
+        while !Task.isCancelled {
+            do {
+                taskTick += 1 // catch up on anything missed while disconnected
+                for try await e in API.events() {
+                    delay = 1
+                    handle(e)
+                }
+            } catch {}
+            try? await Task.sleep(for: .seconds(delay))
+            delay = min(delay * 2, 30)
+        }
+    }
+
+    private func handle(_ e: GorkEvent) {
+        taskTick += 1
+        guard e.type == "task_run", let task = e.task, let run = e.run else { return }
+        if run.status == "running" {
+            if task.action == "run" { working.insert(task.bot_id) }
+        } else {
+            working.remove(task.bot_id)
+            Notifier.shared.post(task: task, run: run, botName: bot(task.bot_id)?.name ?? task.bot_id)
+        }
     }
 
     func delete(_ bot: Bot) async {
@@ -117,6 +151,7 @@ struct Shell: View {
             .environment(\.theme, t)
         }
         .task { await root.load() }
+        .task { await root.listen() }
     }
 
     @ViewBuilder private var content: some View {
@@ -129,7 +164,14 @@ struct Shell: View {
         } else {
             switch root.route {
             case .home:
-                if let gork = root.master { ChatView(bot: gork).id(gork.id) }
+                if let gork = root.master {
+                    HStack(spacing: 0) {
+                        ChatView(bot: gork).id(gork.id)
+                        TodayPanel()
+                    }
+                }
+            case .tasks:
+                TasksPage()
             case .chat(let id):
                 if let bot = root.bot(id) { ChatView(bot: bot).id(bot.id) }
             case .bots:
@@ -150,7 +192,7 @@ private struct Unreachable: View {
         VStack(spacing: 14) {
             Image(systemName: "bolt.horizontal.circle").font(.system(size: 40)).foregroundStyle(t.muted)
             Text("Can't reach gorkd").font(.system(size: 20, weight: .bold))
-            Text(error).font(.system(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420)
+            Text(error).font(.system(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
                 Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
@@ -171,11 +213,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Text("g")
-                    .font(.system(size: 15, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .background(t.accent, in: RoundedRectangle(cornerRadius: 9))
-                    .foregroundStyle(t.onAccent)
+                GorkLogo(size: 28)
                 Text("gork").font(.system(size: 17, weight: .bold)).tracking(-0.3)
             }
             .padding(.horizontal, 8)
@@ -184,6 +222,7 @@ private struct Sidebar: View {
             VStack(spacing: 2) {
                 navRow("Home", icon: "house", on: root.route == .home) { root.route = .home }
                 navRow("Bots", icon: "square.grid.2x2", on: root.route == .bots) { root.route = .bots }
+                navRow("Tasks", icon: "checklist", on: root.route == .tasks) { root.route = .tasks }
                 navRow("Settings", icon: "gearshape", on: root.route == .settings) { root.route = .settings }
             }
 
@@ -282,7 +321,16 @@ private struct Sidebar: View {
 /// Once launching finishes, become a normal app (Dock icon, menu bar) and bring the window to the front.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // `Gork -exportIconset <dir>`: write the app icon PNGs and quit (used by `make app`).
+        if let dir = UserDefaults.standard.string(forKey: "exportIconset") {
+            do { try GorkLogo.exportIconset(to: URL(fileURLWithPath: dir)) } catch { print(error); exit(1) }
+            exit(0)
+        }
+        // Set the icon at runtime too: when the binary is started directly (as `make run` does) rather than through
+        // Finder or `open`, macOS doesn't always pick up the bundle's .icns, and the app switcher shows a blank icon.
+        NSApp.applicationIconImage = GorkLogo.iconImage()
         NSApp.setActivationPolicy(.regular)
+        Notifier.shared.setUp()
         NSApp.activate(ignoringOtherApps: true)
         NSApp.windows.first?.makeKeyAndOrderFront(nil)
     }

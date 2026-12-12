@@ -52,10 +52,10 @@ test("parseSse assembles tool calls split over chunks", async () => {
 });
 
 // Fake model: Gork delegates once, then summarizes; every other bot answers with its name.
-let calls: { system: string; tools: boolean }[] = [];
+let calls: { system: string; tools: string }[] = [];
 const fakeChat: ChatFn = async function* (_cfg, messages, tools) {
   const system = (messages[0] as { content: string }).content;
-  calls.push({ system, tools: !!tools?.length });
+  calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(",") });
   if (system.startsWith("You are Gork")) {
     if (messages.at(-1)!.role === "tool") {
       yield { text: "Concierge says: " + (messages.at(-1) as { content: string }).content };
@@ -90,7 +90,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: false }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "schedule_task,list_tasks,cancel_task" }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -104,7 +104,9 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "tickets pls" })).text();
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
-  expect(calls.map((c) => c.tools)).toEqual([true, false, true]);
+  // Gork gets delegate + task tools; the helper gets only task tools.
+  const all = "delegate,schedule_task,list_tasks,cancel_task";
+  expect(calls.map((c) => c.tools)).toEqual([all, "schedule_task,list_tasks,cancel_task", all]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nConcierge says: You are Concierge done");

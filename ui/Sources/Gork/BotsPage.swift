@@ -17,9 +17,20 @@ struct BotsPage: View {
                     Button { root.editor = .init(bot: nil) } label: { Label("New bot", systemImage: "plus") }
                         .buttonStyle(PrimaryButton(height: 40))
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 3), spacing: 18) {
-                    ForEach(root.bots) { BotCard(bot: $0) }
-                    newCard
+                // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
+                let cells = root.bots.map(Optional.some) + [nil] // nil = the "Create a bot" card
+                Grid(horizontalSpacing: 18, verticalSpacing: 18) {
+                    ForEach(Array(stride(from: 0, to: cells.count, by: 3)), id: \.self) { start in
+                        GridRow {
+                            ForEach(start..<start + 3, id: \.self) { i in
+                                if i < cells.count {
+                                    if let bot = cells[i] { BotCard(bot: bot) } else { newCard }
+                                } else {
+                                    Color.clear.gridCellUnsizedAxes(.vertical)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
@@ -39,7 +50,9 @@ struct BotsPage: View {
                 Text("A travel planner, a bill tracker, a news digest — anything you repeat.")
                     .font(.system(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
             }
-            .frame(maxWidth: .infinity, minHeight: 236)
+            .padding(22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(t.card.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
@@ -88,7 +101,7 @@ private struct BotCard: View {
                     .font(.system(size: 13)).foregroundStyle(t.muted)
             }
             .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(t.card, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(t.line))
             .shadow(color: .black.opacity(t.isDark ? 0 : 0.03), radius: 8, y: 2)

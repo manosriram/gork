@@ -12,6 +12,7 @@ final class ChatModel: ObservableObject {
     @Published var streaming = ""
     @Published var live: [LiveDelegation] = []
     @Published var liveText: [String: String] = [:]
+    @Published var liveTasks: [TaskCard] = []
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
@@ -60,6 +61,7 @@ final class ChatModel: ObservableObject {
                 for d in live { root?.working.remove(d.bot) }
                 live = []
                 liveText = [:]
+                liveTasks = []
                 root?.working.remove(bot.id)
             }
             do {
@@ -77,9 +79,11 @@ final class ChatModel: ObservableObject {
                     }
                     if let d = event.delegateDelta { liveText[d.id, default: ""] += d.delta }
                     if let r = event.rewind { streaming = r }
+                    if let card = event.task { liveTasks.append(card) }
                     if let m = event.done {
                         messages.append(m)
                         live = []
+                        liveTasks = []
                         streaming = ""
                     }
                     if let e = event.error { error = e }
@@ -131,18 +135,20 @@ struct ChatView: View {
                             EmptyChat(bot: bot)
                         }
                         ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [])
+                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [])
                         }
                         if model.sending {
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, detail: model.liveText[d.id] ?? "", status: d.status, conversation: d.conversation_id)
                                     .padding(.leading, 40)
                             }
+                            ForEach(model.liveTasks) { TaskChip(card: $0).padding(.leading, 40) }
                             MessageRow(bot: bot, role: "assistant", text: model.streaming.isEmpty ? "…" : model.streaming, working: true)
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .font(.system(size: 13))
+                                .textSelection(.enabled)
                                 .foregroundStyle(Color(hex: "#E8590C"))
                                 .padding(.leading, 40)
                         }
@@ -241,6 +247,7 @@ private struct MessageRow: View {
     let role: String
     let text: String
     var delegations: [Delegation] = []
+    var tasks: [TaskCard] = []
     var working = false
 
     var body: some View {
@@ -269,6 +276,7 @@ private struct MessageRow: View {
                     ForEach(delegations) { d in
                         HandoffCard(botId: d.bot, task: d.task, detail: d.result, status: "done", conversation: d.conversation_id)
                     }
+                    ForEach(tasks) { TaskChip(card: $0) }
                 }
                 Spacer(minLength: 80)
             }
@@ -288,17 +296,18 @@ private struct HandoffCard: View {
 
     var body: some View {
         let bot = root.bot(botId)
-        Button { root.open(bot: botId, conversation: conversation) } label: {
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     if let bot { AvatarView(bot: bot, size: 24, working: status == "working") }
                     Text("\(bot?.name ?? botId) · \(task)")
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(status == "working" ? "Watch" : "Open")
+                    Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
+                        .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
+                        .help("Open \(bot?.name ?? botId)'s side of this")
                 }
                 HStack(alignment: .top, spacing: 8) {
                     switch status {
@@ -309,23 +318,21 @@ private struct HandoffCard: View {
                     Text(detail.isEmpty ? "Working on it…" : detail)
                         .font(.system(size: 13))
                         .foregroundStyle(t.muted)
-                        .lineLimit(3)
+                        .lineLimit(status == "working" ? 3 : nil)
                         .multilineTextAlignment(.leading)
+                        .textSelection(.enabled)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: 540, alignment: .leading)
             .background(t.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .help("Open \(bot?.name ?? botId)'s side of this")
     }
 }
 
 private struct Composer: View {
     @Environment(\.theme) private var t
+    @FocusState private var focused: Bool
     let placeholder: String
     let text: Binding<String>
     let busy: Bool
@@ -339,7 +346,12 @@ private struct Composer: View {
                 .foregroundStyle(t.ink)
                 .lineLimit(1...8)
                 .padding(.vertical, 10)
+                .focused($focused)
                 .onSubmit(send)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
+                .onHover { inside in inside ? NSCursor.iBeam.push() : NSCursor.pop() }
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))
@@ -356,5 +368,36 @@ private struct Composer: View {
         .background(t.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(t.line))
         .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
+    }
+}
+
+/// "Pay rent · Repeats monthly…" card shown when a bot schedules something. Opens the Tasks page.
+private struct TaskChip: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let card: TaskCard
+
+    var body: some View {
+        Button { root.route = .tasks } label: {
+            HStack(spacing: 12) {
+                Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(t.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.title).font(.system(size: 13, weight: .semibold))
+                    Text(card.when).font(.system(size: 12)).foregroundStyle(t.muted)
+                }
+                Spacer(minLength: 12)
+                Text("View").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: 380, alignment: .leading)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 }

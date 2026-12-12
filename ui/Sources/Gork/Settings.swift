@@ -46,15 +46,12 @@ struct SettingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Settings").font(.system(size: 28, weight: .bold)).tracking(-0.6)
+                brain
                 HStack(alignment: .top, spacing: 18) {
-                    VStack(spacing: 18) {
-                        brain
-                        server
-                    }
-                    VStack(spacing: 18) {
-                        look
-                    }
+                    look
+                    server
                 }
+                .fixedSize(horizontal: false, vertical: true) // both cards take the taller one's height
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
             .frame(maxWidth: 1100, alignment: .leading)
@@ -65,32 +62,35 @@ struct SettingsPage: View {
     private var brain: some View {
         section("Brain", "The AI model your bots think with.") {
             if let st = m.settings {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
                     labeled("Provider") {
                         Dropdown(options: st.providers.map { ($0.id, $0.name) }, selected: st.provider) { id in
                             Task { await m.update(["provider": id], done: "Saved") }
                         }
                     }
+                    .frame(maxWidth: 220)
                     labeled("Default model") {
                         Dropdown(options: st.models.map { ($0.id, $0.name) }, selected: st.model, placeholder: "No models available") { id in
                             if id != st.model { m.pendingModel = st.models.first { $0.id == id } }
                         }
                     }
-                }
-                labeled("API key") {
-                    HStack(spacing: 10) {
-                        FieldBox {
-                            SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
-                                .onSubmit { Task { await m.saveKey() } }
+                    .frame(maxWidth: 280)
+                    labeled("API key") {
+                        HStack(spacing: 10) {
+                            FieldBox {
+                                SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
+                                    .onSubmit { Task { await m.saveKey() } }
+                            }
+                            Button("Save key") { Task { await m.saveKey() } }
+                                .buttonStyle(PrimaryButton(height: 40))
+                                .disabled(m.apiKey.isEmpty)
                         }
-                        Button("Save key") { Task { await m.saveKey() } }
-                            .buttonStyle(PrimaryButton(height: 40))
-                            .disabled(m.apiKey.isEmpty)
                     }
                 }
             }
             Text(m.status ?? "Each bot can use a different model in its own settings.")
                 .font(.system(size: 12)).foregroundStyle(t.muted)
+                .textSelection(.enabled)
         }
         .alert(
             "Switch to \(m.pendingModel?.name ?? "")?",
@@ -150,7 +150,7 @@ struct SettingsPage: View {
             }
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(t)
     }
 

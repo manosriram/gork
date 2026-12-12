@@ -1,0 +1,329 @@
+import type { Bot, Db, TaskCard } from "./db";
+import type { Tool, ToolCall } from "./llm";
+
+export type Task = {
+  id: number;
+  bot_id: string;
+  title: string;
+  prompt: string;
+  action: "remind" | "run";
+  cron: string | null;
+  run_at: number | null;
+  next_run_at: number | null;
+  enabled: number;
+  created_at: number;
+};
+export type TaskRun = {
+  id: number;
+  task_id: number;
+  started_at: number;
+  finished_at: number | null;
+  status: "running" | "ok" | "error";
+  summary: string;
+  conversation_id: number | null;
+};
+
+// ---- Events: the app listens on /api/events to refresh and to show notifications ----
+
+export type GorkEvent =
+  | { type: "tasks_changed" }
+  | { type: "task_run"; task: Task; run: TaskRun };
+const listeners = new Set<(e: GorkEvent) => void>();
+export const events = {
+  emit: (e: GorkEvent) => listeners.forEach((l) => l(e)),
+  on: (l: (e: GorkEvent) => void) => (listeners.add(l), () => listeners.delete(l)),
+};
+
+// ---- Schedules ----
+
+/** Next time a cron fires after `from`, in this machine's local time. Throws on a bad expression. */
+export const nextCron = (cron: string, from = new Date()) => (Bun.cron.parse(cron, from) as Date).getTime();
+
+/** Parses a one-time `at`: "2026-12-19T09:00" is local time; an offset or Z is respected. */
+export function parseAt(at: string): number | string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)) return `"${at}" isn't a time like 2026-12-19T09:00`;
+  const t = new Date(at).getTime();
+  if (Number.isNaN(t)) return `"${at}" isn't a valid time`;
+  if (t < Date.now() - 60_000) return `${fmtTime(t)} has already passed`;
+  return t;
+}
+
+const time = (h: number, m: number) => new Date(2000, 0, 1, h, m).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+/** "Sat 19 Dec · 9:00 AM", with the year only when it isn't this year. */
+export const fmtTime = (ms: number) => {
+  const d = new Date(ms);
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
+  return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year} · ${time(d.getHours(), d.getMinutes())}`;
+};
+const DAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ordinal = (n: number) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
+
+/** Plain-English schedule, e.g. "Every day · 8:00 AM", "Mondays · 9:00 AM", "Monthly · 1st · 9:00 AM". */
+export function describe(t: Pick<Task, "cron" | "run_at">): string {
+  if (!t.cron) return t.run_at ? `Once · ${fmtTime(t.run_at)}` : "Not scheduled";
+  const [min, hour, dom, mon, dow] = t.cron.split(/\s+/);
+  const num = (s: string) => (/^\d+$/.test(s) ? Number(s) : null);
+  const m = num(min), h = num(hour);
+  if (m !== null && h !== null) {
+    const at = time(h, m);
+    if (dom === "*" && mon === "*") {
+      if (dow === "*") return `Every day · ${at}`;
+      if (dow === "1-5") return `Weekdays · ${at}`;
+      if (dow === "0,6" || dow === "6,0") return `Weekends · ${at}`;
+      if (/^[0-7](,[0-7])*$/.test(dow)) {
+        const days = dow.split(",").map((d) => DAYS[Number(d) % 7]);
+        return `${days.length === 1 ? days[0] : days.map((d) => d.slice(0, 3)).join(", ")} · ${at}`;
+      }
+    }
+    if (num(dom) !== null && dow === "*") {
+      if (mon === "*") return `Monthly · ${ordinal(num(dom)!)} · ${at}`;
+      if (num(mon) !== null) return `Yearly · ${num(dom)} ${MONTHS[num(mon)! - 1]} · ${at}`;
+    }
+  }
+  if (hour === "*" && dom === "*" && mon === "*" && dow === "*") {
+    if (m !== null) return `Every hour · :${String(m).padStart(2, "0")}`;
+    const step = min.match(/^\*\/(\d+)$/);
+    if (step) return `Every ${step[1]} minutes`;
+  }
+  const hStep = hour.match(/^\*\/(\d+)$/);
+  if (m !== null && hStep && dom === "*" && mon === "*" && dow === "*") return `Every ${hStep[1]} hours`;
+  return `Custom (${t.cron})`;
+}
+
+/** Validates a schedule change; returns an error or the columns to store. */
+export function checkSchedule(s: { cron?: unknown; at?: unknown }): string | { cron: string | null; run_at: number | null; next_run_at: number } {
+  const hasCron = typeof s.cron === "string" && s.cron.trim() !== "";
+  const hasAt = typeof s.at === "string" && s.at.trim() !== "";
+  if (hasCron === hasAt) return "Give exactly one of cron (repeating) or at (one time)";
+  if (hasCron) {
+    const cron = (s.cron as string).trim().replace(/\s+/g, " ");
+    try {
+      return { cron, run_at: null, next_run_at: nextCron(cron) };
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+  const at = parseAt((s.at as string).trim());
+  return typeof at === "string" ? at : { cron: null, run_at: at, next_run_at: at };
+}
+
+// ---- Storage ----
+
+export function taskStore(db: Db) {
+  const q = db.raw;
+  const task = (id: number) => q.query("SELECT * FROM tasks WHERE id = ?").get(id) as Task | null;
+  const lastRun = (id: number) => q.query("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1").get(id) as TaskRun | null;
+  return {
+    task,
+    lastRun,
+    tasks: () => q.query("SELECT * FROM tasks ORDER BY enabled DESC, COALESCE(next_run_at, 9e15), id").all() as Task[],
+    /** Tasks as the app shows them. */
+    view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), running: running.has(t.id) }),
+    create: (t: Omit<Task, "id" | "enabled" | "created_at">) => {
+      const row = q
+        .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
+        .get(t.bot_id, t.title, t.prompt, t.action, t.cron, t.run_at, t.next_run_at, Date.now()) as Task;
+      events.emit({ type: "tasks_changed" });
+      return row;
+    },
+    update: (id: number, fields: Partial<Pick<Task, "title" | "prompt" | "cron" | "run_at" | "next_run_at" | "enabled">>) => {
+      for (const [k, v] of Object.entries(fields)) q.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, [v as any, id]); // keys are fixed by the type
+      events.emit({ type: "tasks_changed" });
+      return task(id)!;
+    },
+    remove: (id: number) => {
+      const gone = q.run("DELETE FROM tasks WHERE id = ?", [id]).changes > 0;
+      if (gone) events.emit({ type: "tasks_changed" });
+      return gone;
+    },
+    runs: (id: number, limit = 50) => q.query("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(id, limit) as TaskRun[],
+    runsSince: (ms: number) =>
+      q.query("SELECT r.*, t.title, t.bot_id, t.action FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.started_at >= ? ORDER BY r.id DESC").all(ms),
+  };
+}
+
+// ---- Tools bots use to schedule things ----
+
+export const TASKS_GUIDE = `When the user wants something later or on repeat ("remind me…", "every Monday…", "tomorrow at 9…"), use schedule_task.
+Use action "remind" for a plain reminder and "run" when a bot should actually do work at that time. Times are the user's local time.
+To change a task, cancel it and schedule a new one. After scheduling, confirm in one short sentence.`;
+
+export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
+  const botIds = bot.is_master ? bots.map((b) => b.id) : [bot.id];
+  return [
+    {
+      type: "function",
+      function: {
+        name: "schedule_task",
+        description: "Schedule a reminder or a task, once or on repeat.",
+        parameters: {
+          type: "object",
+          properties: {
+            title: { type: "string", description: 'Short name, e.g. "Pay rent" or "Morning inbox digest"' },
+            action: { type: "string", enum: ["remind", "run"], description: "remind: notify the user with `details`. run: a bot does `details` and reports back." },
+            details: { type: "string", description: "The reminder text, or full instructions for the bot (it won't see this chat)" },
+            cron: { type: "string", description: 'For repeating: 5-field cron in local time, e.g. "0 9 1 * *" = 9:00 on the 1st of every month' },
+            at: { type: "string", description: 'For one time: local date-time like "2026-12-19T09:00"' },
+            bot: { type: "string", enum: botIds, description: `Which bot runs it (default: ${bot.id})` },
+          },
+          required: ["title", "action", "details"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: { name: "list_tasks", description: "List scheduled reminders and tasks with their ids.", parameters: { type: "object", properties: {} } },
+    },
+    {
+      type: "function",
+      function: {
+        name: "cancel_task",
+        description: "Cancel (delete) a scheduled reminder or task.",
+        parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] },
+      },
+    },
+  ];
+}
+
+export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task"]);
+
+/** Runs a task tool call. Returns the text the model sees and, for new tasks, a card for the chat. */
+export function runTaskTool(db: Db, bot: Bot, call: ToolCall): { result: string; card?: TaskCard } {
+  const store = taskStore(db);
+  let args: Record<string, unknown>;
+  try {
+    args = JSON.parse(call.arguments || "{}");
+  } catch {
+    return { result: "Error: arguments were not valid JSON" };
+  }
+  if (call.name === "list_tasks") {
+    const all = store.tasks();
+    if (!all.length) return { result: "No tasks scheduled." };
+    return {
+      result: all
+        .map((t) => `#${t.id} "${t.title}" (${t.action}, ${t.bot_id}) · ${describe(t)}${t.enabled ? "" : " · paused"}${t.next_run_at ? ` · next ${fmtTime(t.next_run_at)}` : " · done"}`)
+        .join("\n"),
+    };
+  }
+  if (call.name === "cancel_task") {
+    const t = store.task(Number(args.id));
+    if (!t) return { result: `Error: no task #${args.id}` };
+    store.remove(t.id);
+    return { result: `Cancelled #${t.id} "${t.title}".` };
+  }
+  // schedule_task
+  const title = typeof args.title === "string" ? args.title.trim().slice(0, 80) : "";
+  const details = typeof args.details === "string" ? args.details.trim() : "";
+  if (!title || !details) return { result: "Error: title and details are required" };
+  if (args.action !== "remind" && args.action !== "run") return { result: 'Error: action must be "remind" or "run"' };
+  const owner = args.bot === undefined ? bot.id : String(args.bot);
+  if (!bot.is_master && owner !== bot.id) return { result: "Error: you can only schedule tasks for yourself" };
+  if (!db.bot(owner)) return { result: `Error: no bot "${owner}"` };
+  const sched = checkSchedule(args);
+  if (typeof sched === "string") return { result: `Error: ${sched}` };
+  const t = store.create({ bot_id: owner, title, prompt: details, action: args.action, ...sched });
+  const when = describe(t);
+  return {
+    result: `Scheduled #${t.id} "${t.title}": ${when}. Next: ${fmtTime(t.next_run_at!)}.`,
+    card: { id: t.id, title: t.title, action: t.action, when },
+  };
+}
+
+// ---- Scheduler ----
+
+const running = new Set<number>(); // task ids being run right now
+const RETRY_MINUTES = [2, 10, 30]; // a failed run is retried this many times before waiting for its next regular time
+
+/** Runs a bot on `prompt` in a fresh conversation; returns its reply (or error). Injected by main.ts. */
+export type RunBot = (bot: Bot, conversationId: number) => Promise<{ text: string; error?: string }>;
+
+export function createScheduler(db: Db, runBot: RunBot) {
+  const store = taskStore(db);
+
+  async function execute(t: Task): Promise<TaskRun | null> {
+    if (running.has(t.id)) return null;
+    running.add(t.id);
+    const q = db.raw;
+    const bot = db.bot(t.bot_id);
+    let run = q.query("INSERT INTO task_runs (task_id, started_at, status) VALUES (?, ?, 'running') RETURNING *").get(t.id, Date.now()) as TaskRun;
+    events.emit({ type: "task_run", task: t, run });
+    let status: TaskRun["status"] = "ok";
+    let summary = t.prompt;
+    let conversationId: number | null = null;
+    try {
+      if (t.action === "run") {
+        if (!bot) throw new Error("Its bot was deleted");
+        const convo = db.createConversation(bot.id, t.title);
+        conversationId = convo.id;
+        db.addMessage(convo.id, "user", `Scheduled task "${t.title}":\n${t.prompt}`);
+        const out = await runBot(bot, convo.id);
+        summary = out.text || out.error || "Finished without a reply.";
+        if (out.error) status = "error";
+      }
+    } catch (e) {
+      status = "error";
+      summary = (e as Error).message;
+    } finally {
+      running.delete(t.id);
+    }
+    run = q
+      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ? WHERE id = ? RETURNING *")
+      .get(Date.now(), status, summary.slice(0, 2000), conversationId, run.id) as TaskRun;
+    if (status === "error") scheduleRetry(t);
+    events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
+    events.emit({ type: "tasks_changed" });
+    return run;
+  }
+
+  function scheduleRetry(t: Task) {
+    const recent = store.runs(t.id, RETRY_MINUTES.length + 1);
+    const failures = recent.findIndex((r) => r.status !== "error");
+    const streak = failures === -1 ? recent.length : failures;
+    if (streak > RETRY_MINUTES.length) return; // gave up: wait for the next regular time
+    const retryAt = Date.now() + RETRY_MINUTES[streak - 1] * 60_000;
+    const current = store.task(t.id);
+    if (current?.enabled) store.update(t.id, { next_run_at: Math.min(current.next_run_at ?? Infinity, retryAt) });
+  }
+
+  /** Runs everything due. Each due task's next time is set before it runs, so a slow run never fires twice. */
+  async function tick(now = Date.now()) {
+    const due = db.raw.query("SELECT * FROM tasks WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?").all(now) as Task[];
+    const runs: Promise<unknown>[] = [];
+    for (const t of due) {
+      if (running.has(t.id)) continue;
+      let next: number | null = null;
+      if (t.cron) {
+        try {
+          next = nextCron(t.cron, new Date(Math.max(now, t.next_run_at!))); // missed runs while offline collapse into one
+        } catch {}
+      }
+      store.update(t.id, { next_run_at: next });
+      runs.push(execute(t));
+    }
+    await Promise.all(runs);
+  }
+
+  /** Runs left 'running' by a crash or restart are marked failed and retried. */
+  function recover() {
+    const stale = db.raw.query("SELECT * FROM task_runs WHERE status = 'running'").all() as TaskRun[];
+    for (const r of stale) {
+      db.raw.run("UPDATE task_runs SET status = 'error', finished_at = ?, summary = 'Interrupted: gorkd stopped during this run. Retrying.' WHERE id = ?", [Date.now(), r.id]);
+      const t = store.task(r.task_id);
+      if (t?.enabled) store.update(t.id, { next_run_at: Date.now() });
+    }
+  }
+
+  let timer: ReturnType<typeof setInterval> | undefined;
+  return {
+    tick,
+    execute,
+    start(everyMs = 15_000) {
+      recover();
+      void tick();
+      timer = setInterval(() => void tick(), everyMs);
+      timer.unref?.(); // never keeps the process alive on its own
+    },
+    stop: () => clearInterval(timer),
+  };
+}
