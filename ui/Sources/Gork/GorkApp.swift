@@ -11,7 +11,9 @@ struct GorkApp: App {
         WindowGroup("Gork") {
             Shell()
                 .environmentObject(root)
-                .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+                // NSApp.appearance, not preferredColorScheme: going back to nil there doesn't restore System.
+                .onAppear(perform: applyAppearance)
+                .onChange(of: appearance) { applyAppearance() }
                 .frame(minWidth: 960, minHeight: 620)
         }
         .windowStyle(.hiddenTitleBar)
@@ -21,6 +23,10 @@ struct GorkApp: App {
                 Button("Settings…") { root.route = .settings }.keyboardShortcut(",")
             }
         }
+    }
+
+    private func applyAppearance() {
+        NSApp.appearance = appearance == "light" ? NSAppearance(named: .aqua) : appearance == "dark" ? NSAppearance(named: .darkAqua) : nil
     }
 }
 
@@ -138,6 +144,9 @@ final class RootModel: ObservableObject {
         }
     }
 
+    /// Set to ask "Delete X?" (one alert for the sidebar and the Bots page).
+    @Published var confirmDelete: Bot?
+
     func delete(_ bot: Bot) async {
         do {
             let _: [String: Bool] = try await API.send("DELETE", "api/bots/\(bot.id)")
@@ -165,6 +174,16 @@ struct Shell: View {
         .tint(t.accent)
         .environment(\.theme, t)
         .ignoresSafeArea()
+        .alert(
+            "Delete \(root.confirmDelete?.name ?? "")?",
+            isPresented: Binding(get: { root.confirmDelete != nil }, set: { if !$0 { root.confirmDelete = nil } }),
+            presenting: root.confirmDelete
+        ) { bot in
+            Button("Delete", role: .destructive) { Task { await root.delete(bot) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its chats and tasks are deleted too. This can't be undone.")
+        }
         .sheet(item: $root.editor) { target in
             BotEditor(bot: target.bot) { saved in
                 root.editor = nil
@@ -215,9 +234,9 @@ private struct Unreachable: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "bolt.horizontal.circle").font(.system(size: 40)).foregroundStyle(t.muted)
-            Text("Can't reach gorkd").font(.system(size: 20, weight: .bold))
-            Text(error).font(.system(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
+            Image(systemName: "bolt.horizontal.circle").font(.ui(size: 40)).foregroundStyle(t.muted)
+            Text("Can't reach gorkd").font(.ui(size: 20, weight: .bold))
+            Text(error).font(.ui(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
                 Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
@@ -239,7 +258,7 @@ private struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 GorkLogo(size: 28)
-                Text("gork").font(.system(size: 17, weight: .bold)).tracking(-0.3)
+                Text("gork").font(.ui(size: 17, weight: .bold)).tracking(-0.3)
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 18)
@@ -294,14 +313,14 @@ private struct Sidebar: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Edit…") { root.editor = .init(bot: bot) }
-            Button("Delete", role: .destructive) { Task { await root.delete(bot) } }
+            Button("Delete…", role: .destructive) { root.confirmDelete = bot }
         }
     }
 
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             row(on: on) {
-                Image(systemName: icon).font(.system(size: 14)).frame(width: 22)
+                Image(systemName: icon).font(.ui(size: 14)).frame(width: 22)
                 Text(title)
                 Spacer(minLength: 0)
             }
@@ -311,13 +330,14 @@ private struct Sidebar: View {
 
     private func row<C: View>(on: Bool, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 10) { content() }
-            .font(.system(size: 14, weight: on ? .semibold : .medium))
+            .font(.ui(size: 14, weight: on ? .semibold : .medium))
             .foregroundStyle(on ? t.ink : t.muted)
             .padding(.horizontal, 10)
             .frame(height: 36)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
+            .pointerCursor()
     }
 
     private var statusCard: some View {
@@ -327,10 +347,10 @@ private struct Sidebar: View {
             HStack(spacing: 8) {
                 Circle().fill(ok ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).frame(width: 8, height: 8)
                 Text(!ok ? "Can't reach gorkd" : busy ? "\(root.working.count) bot\(root.working.count == 1 ? "" : "s") working" : "All bots ready")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.ui(size: 13, weight: .semibold))
             }
             Text("Connected to \(URL(string: serverURL)?.host() ?? serverURL)")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(t.muted)
                 .lineLimit(1)
         }

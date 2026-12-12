@@ -45,7 +45,7 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Settings").font(.system(size: 28, weight: .bold)).tracking(-0.6)
+                Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
                 brain
                 HStack(alignment: .top, spacing: 18) {
                     look
@@ -89,7 +89,7 @@ struct SettingsPage: View {
                 }
             }
             Text(m.status ?? "Each bot can use a different model in its own settings.")
-                .font(.system(size: 12)).foregroundStyle(t.muted)
+                .font(.ui(size: 12)).foregroundStyle(t.muted)
                 .textSelection(.enabled)
         }
         .alert(
@@ -117,7 +117,7 @@ struct SettingsPage: View {
                     Button { appearance = id } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             ThemeSwatch(mode: id, accent: t.accent)
-                            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(t.ink)
+                            Text(label).font(.ui(size: 13, weight: .medium)).foregroundStyle(t.ink)
                         }
                         .padding(8)
                         .background(t.card, in: RoundedRectangle(cornerRadius: 12))
@@ -128,7 +128,7 @@ struct SettingsPage: View {
                 }
             }
             HStack(spacing: 10) {
-                Text("Accent").font(.system(size: 13)).foregroundStyle(t.muted).frame(width: 56, alignment: .leading)
+                Text("Accent").font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 56, alignment: .leading)
                 ForEach(Theme.accents, id: \.id) { a in
                     Button { accent = a.id } label: {
                         Circle().fill(Color(hex: t.isDark ? a.dark : a.light)).frame(width: 26, height: 26)
@@ -145,8 +145,8 @@ struct SettingsPage: View {
     private func section<C: View>(_ title: String, _ sub: String?, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .semibold))
-                if let sub { Text(sub).font(.system(size: 13)).foregroundStyle(t.muted) }
+                Text(title).font(.ui(size: 16, weight: .semibold))
+                if let sub { Text(sub).font(.ui(size: 13)).foregroundStyle(t.muted) }
             }
             content()
         }
@@ -156,7 +156,7 @@ struct SettingsPage: View {
 
     private func labeled<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+            Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
             content()
         }
     }

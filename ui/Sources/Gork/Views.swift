@@ -154,7 +154,7 @@ struct ChatView: View {
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
-                                .font(.system(size: 13))
+                                .font(.ui(size: 13))
                                 .textSelection(.enabled)
                                 .foregroundStyle(Color(hex: "#E8590C"))
                                 .padding(.leading, 40)
@@ -200,22 +200,27 @@ struct ChatView: View {
             AvatarView(bot: bot, size: 34, working: root.working.contains(bot.id))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(bot.name).font(.system(size: 15, weight: .semibold))
+                    Text(bot.name).font(.ui(size: 16, weight: .bold))
                     if root.bot(bot.id)?.auto_mode == true {
-                        Label("Auto", systemImage: "bolt.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color(hex: "#E8590C").opacity(0.12), in: Capsule())
-                            .foregroundStyle(Color(hex: "#D9480F"))
-                            .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
+                        HStack(spacing: 3) {
+                            Image(systemName: "bolt.fill").font(.ui(size: 8.5, weight: .bold))
+                            Text("Auto").font(.ui(size: 10.5, weight: .semibold))
+                        }
+                        .frame(height: 18)
+                        .padding(.horizontal, 7)
+                        .background(Color(hex: "#E8590C").opacity(0.12), in: Capsule())
+                        .foregroundStyle(Color(hex: "#D9480F"))
+                        .fixedSize()
+                        .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
                     }
                 }
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+                .frame(height: 20)
+                Text(subtitle).font(.ui(size: 12.5, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
             }
             Spacer(minLength: 16)
             if model.current != nil {
                 Text(model.title)
-                    .font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+                    .font(.ui(size: 13, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
                     .frame(maxWidth: 220, alignment: .trailing)
             }
             Menu {
@@ -248,9 +253,9 @@ private struct EmptyChat: View {
     var body: some View {
         VStack(spacing: 14) {
             AvatarView(bot: bot, size: 92)
-            Text("Hi, I'm \(bot.name).").font(.system(size: 26, weight: .bold)).tracking(-0.5)
+            Text("Hi, I'm \(bot.name).").font(.ui(size: 26, weight: .bold)).tracking(-0.5)
             Text(bot.isMaster ? "Tell me what you need in plain words. I'll bring in the right helper." : "Tell me what you need in plain words.")
-                .font(.system(size: 15))
+                .font(.ui(size: 15))
                 .foregroundStyle(t.muted)
         }
         .frame(maxWidth: .infinity)
@@ -273,7 +278,7 @@ private struct MessageRow: View {
             HStack {
                 Spacer(minLength: 160)
                 Text(text)
-                    .font(.system(size: 14))
+                    .font(.ui(size: 14))
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .padding(.horizontal, 15).padding(.vertical, 11)
@@ -285,11 +290,7 @@ private struct MessageRow: View {
                 AvatarView(bot: bot, size: 28, working: working)
                 VStack(alignment: .leading, spacing: 10) {
                     if !text.isEmpty {
-                        Text(LocalizedStringKey(text)) // renders inline markdown
-                            .font(.system(size: 14))
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
-                            .padding(.top, 4)
+                        MarkdownText(text: text).padding(.top, 4)
                     }
                     ForEach(delegations) { d in
                         HandoffCard(botId: d.bot, task: d.task, detail: d.result, status: "done", conversation: d.conversation_id)
@@ -319,23 +320,23 @@ private struct HandoffCard: View {
                 HStack(spacing: 10) {
                     if let bot { AvatarView(bot: bot, size: 24, working: status == "working") }
                     Text("\(bot?.name ?? botId) · \(task)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.ui(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
                         .help("Open \(bot?.name ?? botId)'s side of this")
                 }
                 HStack(alignment: .top, spacing: 8) {
                     switch status {
                     case "working": Circle().fill(Color(hex: "#E8590C")).frame(width: 8, height: 8).padding(.top, 5)
-                    case "error": Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Color(hex: "#E8590C")).padding(.top, 2)
-                    default: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color(hex: "#2F9E44")).padding(.top, 2)
+                    case "error": Image(systemName: "exclamationmark.triangle.fill").font(.ui(size: 11)).foregroundStyle(Color(hex: "#E8590C")).padding(.top, 2)
+                    default: Image(systemName: "checkmark").font(.ui(size: 11, weight: .bold)).foregroundStyle(Color(hex: "#2F9E44")).padding(.top, 2)
                     }
                     Text(detail.isEmpty ? "Working on it…" : detail)
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .foregroundStyle(t.muted)
                         .lineLimit(status == "working" ? 3 : nil)
                         .multilineTextAlignment(.leading)
@@ -361,7 +362,7 @@ private struct Composer: View {
         HStack(alignment: .bottom, spacing: 10) {
             TextField("", text: text, prompt: Text(placeholder).foregroundStyle(t.muted), axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 15))
+                .font(.ui(size: 15))
                 .foregroundStyle(t.ink)
                 .lineLimit(1...8)
                 .padding(.vertical, 10)
@@ -373,7 +374,7 @@ private struct Composer: View {
                 .onHover { inside in inside ? NSCursor.iBeam.push() : NSCursor.pop() }
             Button(action: send) {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.ui(size: 15, weight: .bold))
                     .frame(width: 40, height: 40)
                     .background(t.accent, in: RoundedRectangle(cornerRadius: 12))
                     .foregroundStyle(t.onAccent)
@@ -400,16 +401,16 @@ private struct TaskChip: View {
         Button { root.route = .tasks } label: {
             HStack(spacing: 12) {
                 Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.ui(size: 14, weight: .semibold))
                     .frame(width: 34, height: 34)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title).font(.system(size: 13, weight: .semibold))
-                    Text(card.when).font(.system(size: 12)).foregroundStyle(t.muted)
+                    Text(card.title).font(.ui(size: 13, weight: .semibold))
+                    Text(card.when).font(.ui(size: 12)).foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 12)
-                Text("View").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                Text("View").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: 380, alignment: .leading)
@@ -442,20 +443,20 @@ struct ShellCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "terminal")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.ui(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.system(size: 13, weight: .semibold))
-                    Text(status.0).font(.system(size: 12)).foregroundStyle(status.1)
+                    Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.ui(size: 13, weight: .semibold))
+                    Text(status.0).font(.ui(size: 12)).foregroundStyle(status.1)
                 }
                 Spacer(minLength: 8)
                 if card.status == "running" { ProgressView().controlSize(.small) }
                 if card.status == "done", let out = card.output, !out.isEmpty {
                     Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
                 }
             }
