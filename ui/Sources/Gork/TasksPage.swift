@@ -453,8 +453,8 @@ struct TodayPanel: View {
                                 Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason)
                                     .font(.ui(size: 13, weight: .semibold)).lineLimit(3)
                             }
-                            CommandText(command: a.command, email: a.kind == "email")
-                            ApprovalButtons(id: a.id, email: a.kind == "email")
+                            CommandText(command: a.command, email: a.kind != nil)
+                            ApprovalButtons(id: a.id, email: a.kind != nil)
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { root.open(bot: a.bot_id, conversation: a.conversation_id) }

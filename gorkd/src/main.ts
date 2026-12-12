@@ -5,6 +5,7 @@ import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount } from "./mail";
 import { approvals } from "./shell";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
@@ -249,6 +250,50 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/mail/accounts/:id": {
         DELETE: async (req) => ((await removeMailAccount(db, decodeURIComponent(req.params.id))) ? json({ ok: true }) : bad("No such account", 404)),
+      },
+
+      "/api/google": {
+        GET: async () => {
+          const c = await googleClient().catch(() => null);
+          return json({ client_id: c?.id ?? null, accounts: googleAccounts(db) });
+        },
+      },
+
+      "/api/google/client": {
+        PUT: async (req) => {
+          const err = await setGoogleClient(((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>);
+          return err ? bad(err) : json({ ok: true });
+        },
+      },
+
+      "/api/google/connect": {
+        // Returns Google's sign-in URL for the app to open; Google redirects back to /api/google/callback here.
+        POST: async (req) => {
+          try {
+            return json({ url: await startGoogleSignIn(`${new URL(req.url).origin}/api/google/callback`) });
+          } catch (e) {
+            return bad((e as Error).message);
+          }
+        },
+      },
+
+      "/api/google/callback": {
+        GET: async (req) => {
+          const q = new URL(req.url).searchParams;
+          const page = (title: string, text: string) =>
+            new Response(`<!doctype html><meta charset=utf-8><title>Gork</title><body style="font:16px -apple-system,system-ui;display:grid;place-items:center;height:90vh;text-align:center"><div><h2>${title}</h2><p>${Bun.escapeHTML(text)}</p></div>`, { headers: { "content-type": "text/html" } });
+          if (q.get("error")) return page("Not connected", q.get("error") === "access_denied" ? "You cancelled the Google sign-in." : q.get("error")!);
+          try {
+            const email = await finishGoogleSignIn(db, q.get("state") ?? "", q.get("code") ?? "");
+            return page("Connected ✓", `${email} is connected to Gork. You can close this tab.`);
+          } catch (e) {
+            return page("Not connected", (e as Error).message);
+          }
+        },
+      },
+
+      "/api/google/accounts/:email": {
+        DELETE: async (req) => ((await removeGoogleAccount(db, decodeURIComponent(req.params.email).toLowerCase())) ? json({ ok: true }) : bad("No such account", 404)),
       },
 
       "/api/approvals": {
