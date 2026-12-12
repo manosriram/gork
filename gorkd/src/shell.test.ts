@@ -104,7 +104,7 @@ test("no bots are created behind the user's back; Gork and Shell-skill bots get 
   expect(db.bots()).toHaveLength(4);
 });
 
-test("Gork is told to do small things itself and to use only the bots that exist", async () => {
+test("Gork is told to use the bots that have the skill, and only the bots that exist", async () => {
   const db = openDb(":memory:");
   let system = "";
   const chat: ChatFn = async function* (_c, messages) {
@@ -114,7 +114,7 @@ test("Gork is told to do small things itself and to use only the bots that exist
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "hi");
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
-  expect(system).toContain("Do things yourself");
+  expect(system).toContain("delegate the task to that bot instead of doing it yourself");
   expect(system).toContain("never invent, create or suggest new bots");
 });
 

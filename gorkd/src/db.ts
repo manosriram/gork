@@ -36,7 +36,7 @@ export type TaskCard = { id: number; title: string; action: string; when: string
 /** One thing a bot did during a reply, shown live and then folded under the reply. */
 export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
 export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean };
-export type Conversation = { id: number; bot_id: string; title: string; created_at: string };
+export type Conversation = { id: number; bot_id: string; title: string; created_at: string; summary: string | null; summary_upto: number };
 export type Message = {
   id: number;
   conversation_id: number;
@@ -137,6 +137,8 @@ export function openDb(path: string) {
   addColumn("bots", "autonomy", "TEXT NOT NULL DEFAULT 'auto'");
   addColumn("messages", "meta", "TEXT");
   addColumn("bots", "auto_mode", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("conversations", "summary", "TEXT"); // running summary of messages up to summary_upto
+  addColumn("conversations", "summary_upto", "INTEGER NOT NULL DEFAULT 0");
 
   db.run(
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
@@ -182,6 +184,8 @@ export function openDb(path: string) {
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat") =>
       db.query("INSERT INTO conversations (bot_id, title) VALUES (?, ?) RETURNING *").get(botId, title) as Conversation,
+    setSummary: (id: number, summary: string, upto: number) =>
+      db.run("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?", [summary, upto, id]),
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
     messages: (conversationId: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),

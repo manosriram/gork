@@ -16,9 +16,10 @@ and only ask a question when you truly can't proceed without the answer.`;
 const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the user what you did and where things stand.";
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
-const DELEGATE_GUIDE = `Do things yourself whenever you can, including quick shell commands and reminders.
-Hand a task to one of the bots listed in the delegate tool only when its skills clearly fit better (for example a multi-step job in its area).
-Check first that the bot has every skill the task needs (browser for websites and bookings, email, calendar, machines for commands). A bot without them can't do it: do it yourself instead.
+const DELEGATE_GUIDE = `The user set up the bots listed in the delegate tool for their areas, so use them.
+When a task needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands) and a listed bot has that skill, delegate the task to that bot instead of doing it yourself, even if you could.
+When several bots have it, pick the one whose description fits the task best.
+Do it yourself only when no listed bot has the skill the task needs, or the task needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
 A bot you delegate to can't see this conversation, so give it every detail it needs. Afterwards, tell the user the outcome in a sentence or two.`;
 
@@ -89,6 +90,43 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
   return out;
 }
 
+// The model sees the last KEEP messages in full; once FOLD more pile up, the older ones are folded into a running summary.
+export const KEEP = 40, FOLD = 10;
+const SUMMARY_PROMPT = `You keep a running summary of a chat between a user and their assistant.
+Merge the summary so far with the new messages into one updated summary, at most 250 words.
+Keep what later messages may rely on: the user's requests and preferences, decisions, names, dates, numbers, links, results of actions taken, and anything still open. Drop chit-chat. Reply with the summary only.`;
+
+async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: string; recent: Message[] }> {
+  const conv = o.db.conversation(o.conversationId)!;
+  const recent = o.db.messages(o.conversationId).filter((m) => m.id > conv.summary_upto);
+  const prev = conv.summary ?? undefined;
+  if (recent.length < KEEP + FOLD) return { summary: prev, recent };
+  let cut = recent.length - KEEP;
+  while (cut < recent.length && recent[cut].role !== "user") cut++; // keep whole exchanges
+  if (cut >= recent.length - 1) return { summary: prev, recent };
+  const old = recent.slice(0, cut);
+  const transcript = old
+    .map((m) => {
+      const calls = [...(m.delegations ?? []).map((d) => `delegate to ${d.bot}: ${d.result}`), ...(m.calls ?? []).map((c) => `${c.name} → ${c.result}`)];
+      return [`${m.role}: ${m.content}`, ...calls.map((c) => `  [${c.slice(0, 300)}]`)].join("\n");
+    })
+    .join("\n");
+  try {
+    let summary = "";
+    const ask: ChatMessage[] = [
+      { role: "system", content: SUMMARY_PROMPT },
+      { role: "user", content: `${prev ? `Summary so far:\n${prev}\n\n` : ""}New messages:\n${transcript}` },
+    ];
+    for await (const e of o.chat(cfg, ask, undefined, o.signal)) if ("text" in e) summary += e.text;
+    if (!summary.trim()) throw new Error("empty summary");
+    o.db.setSummary(o.conversationId, summary.trim(), old[old.length - 1].id);
+    return { summary: summary.trim(), recent: recent.slice(cut) };
+  } catch (e) {
+    if (o.signal?.aborted) throw e;
+    return { summary: prev, recent }; // try again next turn; nothing is lost meanwhile
+  }
+}
+
 /** Runs one bot reply for the conversation's latest user message. Streams events via send; saves and returns the reply. */
 export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   const { db, bot } = o;
@@ -96,7 +134,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
   const searchKey = !!(await webSecrets.get());
   const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...taskTools(bot, allBots)];
-  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey)]);
+  const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
@@ -123,6 +161,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   o.signal?.addEventListener("abort", onAbort);
   try {
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
+    const { summary, recent } = await compact(o, cfg);
+    const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), earlier].filter((x): x is string => !!x)));
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
