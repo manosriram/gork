@@ -1,0 +1,7 @@
+<resources>
+    <string name="widget_ask">Ask Gork from your home screen, or start a reminder.</string>
+    <string name="widget_needs">What a bot is waiting on you to approve.</string>
+    <string name="widget_next">Reminders and scheduled bot runs, soonest first.</string>
+    <string name="widget_bots">Your bots, one tap from a chat.</string>
+    <string name="widget_today">Your day: what needs you, what\'s next, what got done.</string>
+</resources>

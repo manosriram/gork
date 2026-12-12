@@ -57,6 +57,7 @@ class EventService : Service() {
 
     private fun handle(e: JSONObject) {
         val nm = getSystemService(NotificationManager::class.java)
+        if (e.optString("type") in setOf("approval", "approval_done", "task_run", "tasks_changed")) GorkWidgets.refresh(this)
         when (e.optString("type")) {
             "phone_request" -> scope.launch {
                 val id = e.getString("id")

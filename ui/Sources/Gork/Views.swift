@@ -183,12 +183,13 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(t.line).frame(height: 1)
+            // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
+            if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil {
+                EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
+            } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        if model.messages.isEmpty && !model.sending {
-                            EmptyChat(bot: bot)
-                        }
                         ForEach(model.messages) { m in
                             MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
                         }
@@ -224,6 +225,7 @@ struct ChatView: View {
                 .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
             }
             VStack(alignment: .leading, spacing: 10) {
                 if bot.isMaster && model.messages.isEmpty && !model.sending {
@@ -334,7 +336,7 @@ private struct EmptyChat: View {
                 .foregroundStyle(t.muted)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 90)
+        .padding(.top, 72)
     }
 }
 
