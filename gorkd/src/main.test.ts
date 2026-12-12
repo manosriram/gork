@@ -242,3 +242,69 @@ test("the bot keeps working and saves its reply after the app disconnects", asyn
     srv.stop(true);
   }
 });
+
+// ---- Provider + model list ----
+import { clearModelCache } from "./providers";
+
+test("settings: models come from the provider list; only chat+tools+chat-completions models; invalid picks rejected", async () => {
+  const list = {
+    data: [
+      { id: "glm-5.3", name: "GLM-5.3", type: "chat", capabilities: { tools: { supported: true } }, api: { "chat-completions": {} } },
+      { id: "claude-x", name: "Claude X", type: "chat", capabilities: { tools: { supported: true } }, api: { messages: {} } },
+      { id: "emb", name: "Emb", type: "embedding", capabilities: {}, api: { embeddings: {} } },
+    ],
+  };
+  const models = Bun.serve({ port: 0, fetch: () => Response.json(list) });
+  process.env.GORK_MODELS_URL = models.url.href;
+  clearModelCache();
+  try {
+    const s = await (await call("/settings")).json();
+    expect(s.provider).toBe("opencode-go");
+    expect(s.providers).toEqual([{ id: "opencode-go", name: "OpenCode Go" }]);
+    expect(s.models).toEqual([{ id: "glm-5.3", name: "GLM-5.3" }]);
+    expect(s.model).toBe("glm-5.3");
+
+    expect((await call("/settings", "PUT", { model: "claude-x" })).status).toBe(400);
+    expect((await call("/settings", "PUT", { provider: "openai" })).status).toBe(400);
+    expect((await call("/settings", "PUT", { model: "glm-5.3" })).status).toBe(200);
+    expect((await call("/bots/mail", "PUT", { model: "emb" })).status).toBe(400);
+    expect((await call("/bots/mail", "PUT", { model: "glm-5.3" })).status).toBe(200);
+
+    // The list endpoint going down falls back to the last good list.
+    models.stop(true);
+    clearModelCache();
+    expect((await (await call("/settings")).json()).models).toEqual([{ id: "glm-5.3", name: "GLM-5.3" }]);
+  } finally {
+    models.stop(true);
+    delete process.env.GORK_MODELS_URL;
+    clearModelCache();
+  }
+});
+
+test("each conversation sends its own stable x-opencode-session and a gork user agent", async () => {
+  const seen: { session: string | null; ua: string | null }[] = [];
+  const srv = Bun.serve({
+    port: 0,
+    fetch: (req) => {
+      seen.push({ session: req.headers.get("x-opencode-session"), ua: req.headers.get("user-agent") });
+      return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
+    },
+  });
+  try {
+    const tdb = openDb(":memory:");
+    const run = async (convId: number) => {
+      tdb.addMessage(convId, "user", "hi");
+      await runTurn({ db: tdb, chat: streamChat, cfgFor: async () => ({ baseUrl: srv.url.href, apiKey: "k", model: "m" }), bot: tdb.bot("mail")!, conversationId: convId, send: () => {} });
+    };
+    const a = tdb.createConversation("mail").id, b = tdb.createConversation("mail").id;
+    await run(a);
+    await run(a);
+    await run(b);
+    expect(seen[0].session).toMatch(/^gork-[0-9a-f-]{36}-\d+$/);
+    expect(seen[1].session).toBe(seen[0].session);
+    expect(seen[2].session).not.toBe(seen[0].session);
+    expect(seen[0].ua).toBe("gork/0.1");
+  } finally {
+    srv.stop(true);
+  }
+});

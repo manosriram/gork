@@ -64,16 +64,18 @@ struct PrimaryButton: ButtonStyle {
 struct SecondaryButton: ButtonStyle {
     @Environment(\.theme) private var t
     var height: CGFloat = 38
+    var danger = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let red = Color(hex: "#E03131")
         configuration.label
             .lineLimit(1)
             .font(.system(size: 13, weight: .medium))
             .padding(.horizontal, 14)
             .frame(height: height)
-            .background(configuration.isPressed ? t.soft : t.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
-            .foregroundStyle(t.ink)
+            .background(configuration.isPressed ? (danger ? red.opacity(0.1) : t.soft) : t.card, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(danger ? red.opacity(0.45) : t.line))
+            .foregroundStyle(danger ? red : t.ink)
             .contentShape(Rectangle())
     }
 }
@@ -171,5 +173,40 @@ extension View {
         self.padding(padding)
             .background(t.card, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(t.line))
+    }
+}
+
+/// A dropdown that looks like FieldBox. `options` are (value, label); the selected label is shown.
+struct Dropdown: View {
+    @Environment(\.theme) private var t
+    let options: [(String, String)]
+    let selected: String
+    var placeholder = "Choose…"
+    let onPick: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.0) { value, label in
+                Button { onPick(value) } label: {
+                    if value == selected { Label(label, systemImage: "checkmark") } else { Text(label) }
+                }
+            }
+        } label: {
+            HStack {
+                Text(options.first { $0.0 == selected }?.1 ?? placeholder)
+                    .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.muted)
+            }
+            .font(.system(size: 14))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 }

@@ -78,7 +78,7 @@ settings(key, value)
 | **Machines** | Add by tailscale hostname; gorkd pings `gorkd-agent`. Bots pick a machine per tool call. |
 | **Themes** | Light / Dark / System + 4 accent colors. SwiftUI environment-based. |
 | **Avatars** | Generated per bot: shape + color + face set (SVG, deterministic from seed). Re-roll button. |
-| **Models** | Settings: provider base URL + API key + model per bot. Default: opencode-go. OpenAI-compatible client (plain `fetch` + SSE parsing, no SDK), so any provider works. API key stored with `Bun.secrets` (OS keychain), or `GORK_API_KEY` env on headless machines. |
+| **Models** | Settings: pick a provider (only OpenCode Go for now) and a model from its live list (`/zen/go/v1/models`, cached 1h, last good list kept in the db); each bot can override the model. Only chat models with tools on the chat-completions API are offered, since that's what gorkd speaks (plain `fetch` + SSE, no SDK). Switching models warns that chats are re-sent as fresh context. API key stored with `Bun.secrets` (OS keychain), or `GORK_API_KEY` env on headless machines. |
 
 ## 7. Security notes
 

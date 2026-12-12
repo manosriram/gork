@@ -8,6 +8,7 @@ final class BotEditorModel: ObservableObject {
     @Published var saving = false
     @Published var error: String?
     @Published var confirmDelete = false
+    @Published var settings: ModelSettings?
 
     init(bot: Bot?) {
         original = bot
@@ -18,6 +19,17 @@ final class BotEditorModel: ObservableObject {
     }
 
     var isNew: Bool { original == nil }
+
+    func loadModels() async {
+        settings = try? await API.get("api/settings")
+    }
+
+    /// Set when an existing bot is being moved to a different model.
+    var switchWarning: String? {
+        guard let original, (original.model ?? "") != modelOverride, let st = settings else { return nil }
+        let id = modelOverride.isEmpty ? st.model : modelOverride
+        return modelSwitchWarning(st.models.first { $0.id == id }?.name ?? id)
+    }
     var canSave: Bool {
         !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && !draft.persona.trimmingCharacters(in: .whitespaces).isEmpty && !saving
     }
@@ -138,9 +150,6 @@ struct BotEditor: View {
                         Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.hint ?? "")
                             .font(.system(size: 13)).foregroundStyle(t.muted)
                     }
-                    if let error = m.error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Color(hex: "#E8590C"))
-                    }
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,6 +160,7 @@ struct BotEditor: View {
         }
         .foregroundStyle(t.ink)
         .frame(width: 920, height: 660)
+        .task { await m.loadModels() }
     }
 
     private var side: some View {
@@ -172,20 +182,36 @@ struct BotEditor: View {
             .card(t)
 
             SectionLabel("Brain").padding(.top, 4)
-            FieldBox { TextField("", text: $m.modelOverride, prompt: Text("Same as default model").foregroundStyle(t.muted)) }
-            Text("Leave empty to use the model from Settings.").font(.system(size: 12)).foregroundStyle(t.muted)
+            if let st = m.settings {
+                let defaultName = st.models.first { $0.id == st.model }?.name ?? st.model
+                Dropdown(
+                    options: [("", "Same as Settings (\(defaultName))")] + st.models.map { ($0.id, $0.name) },
+                    selected: m.modelOverride
+                ) { m.modelOverride = $0 }
+            }
+            if let warning = m.switchWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12)).foregroundStyle(Color(hex: "#D9480F"))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Pick a model just for this bot, or keep the one from Settings.").font(.system(size: 12)).foregroundStyle(t.muted)
+            }
+            if let error = m.error {
+                Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true)
+            }
 
             Spacer()
             if let original = m.original, !original.isMaster {
-                Button("Delete bot", role: .destructive) { m.confirmDelete = true }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(hex: "#E03131"))
-                    .confirmationDialog("Delete \(original.name)? Its chats are deleted too.", isPresented: $m.confirmDelete) {
-                        Button("Delete", role: .destructive) {
-                            Task { if await m.delete() { done(nil) } }
-                        }
-                    }
+                Button { m.confirmDelete = true } label: {
+                    Label("Delete bot", systemImage: "trash").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButton(height: 40, danger: true))
+                .alert("Delete \(original.name)?", isPresented: $m.confirmDelete) {
+                    Button("Delete", role: .destructive) { Task { if await m.delete() { done(nil) } } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Its chats are deleted too. This can't be undone.")
+                }
             }
             HStack(spacing: 10) {
                 Button { done(nil) } label: { Text("Cancel").frame(maxWidth: .infinity) }

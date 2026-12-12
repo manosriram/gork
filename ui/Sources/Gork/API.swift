@@ -74,10 +74,23 @@ struct Message: Codable, Identifiable, Hashable {
     var delegations: [Delegation]? = nil
 }
 
+struct ModelOption: Codable, Hashable {
+    let id: String
+    let name: String
+}
+
 struct ModelSettings: Codable {
-    var baseUrl: String
+    var provider: String
+    var providers: [ModelOption]
     var model: String
+    var models: [ModelOption]
+    var modelsError: String?
     var hasApiKey: Bool
+}
+
+/// Shown whenever a model is switched: chats aren't lost, but their history is sent again to the new model.
+func modelSwitchWarning(_ name: String) -> String {
+    "Existing chats will be sent to \(name) as fresh context the next time they continue, which can use more tokens."
 }
 
 /// One `data:` event from POST /api/conversations/:id/messages.

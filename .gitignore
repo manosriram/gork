@@ -9,3 +9,6 @@ gorkd/node_modules/
 *.db-shm
 *.db-wal
 .env
+
+# personal notes
+ToFix.md

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
+import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 
-const DEFAULTS = { baseUrl: "https://opencode.ai/inference/openai/v1", model: "glm-5.3" };
 const SECRET = { service: "gork", name: "model-api-key" };
 
 async function getApiKey(): Promise<string | null> {
@@ -20,11 +20,19 @@ async function getApiKey(): Promise<string | null> {
 async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig> {
   const apiKey = await getApiKey();
   if (!apiKey) throw new Error("No API key set. Add one in Settings.");
-  return {
-    baseUrl: db.getSetting("baseUrl") ?? DEFAULTS.baseUrl,
-    model: botModel ?? db.getSetting("model") ?? DEFAULTS.model,
-    apiKey,
-  };
+  const p = provider(db.getSetting("provider"));
+  return { baseUrl: baseUrl(p), model: botModel ?? db.getSetting("model") ?? p.defaultModel, apiKey };
+}
+
+/** Returns an error message if `model` isn't offered by the current provider. */
+async function checkModel(db: Db, model: string): Promise<string | null> {
+  const p = provider(db.getSetting("provider"));
+  try {
+    const models = await listModels(db, p);
+    return models.some((m) => m.id === model) ? null : `${p.name} doesn't offer "${model}". Pick one from the list.`;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
@@ -45,6 +53,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           const v = validateBot(await req.json().catch(() => null), false);
           if (typeof v === "string") return bad(v);
+          const modelErr = v.model ? await checkModel(db, v.model) : null;
+          if (modelErr) return bad(modelErr);
           const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "none", skills: [], autonomy: "auto", model: null };
           return json(db.createBot({ ...defaults, ...v } as BotInput), 201);
         },
@@ -59,6 +69,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!db.bot(req.params.id)) return bad("Unknown bot", 404);
           const v = validateBot(await req.json().catch(() => null), true);
           if (typeof v === "string") return bad(v);
+          const modelErr = v.model ? await checkModel(db, v.model) : null;
+          if (modelErr) return bad(modelErr);
           return json(db.updateBot(req.params.id, v));
         },
         DELETE: (req) => {
@@ -135,21 +147,36 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       "/api/settings": {
-        GET: async () =>
-          json({
-            baseUrl: db.getSetting("baseUrl") ?? DEFAULTS.baseUrl,
-            model: db.getSetting("model") ?? DEFAULTS.model,
+        GET: async () => {
+          const p = provider(db.getSetting("provider"));
+          let models: { id: string; name: string }[] = [];
+          let modelsError: string | undefined;
+          try {
+            models = await listModels(db, p);
+          } catch (e) {
+            modelsError = (e as Error).message;
+          }
+          return json({
+            provider: p.id,
+            providers: PROVIDERS.map(({ id, name }) => ({ id, name })),
+            model: db.getSetting("model") ?? p.defaultModel,
+            models,
+            modelsError,
             hasApiKey: !!(await getApiKey()),
-          }),
+          });
+        },
         PUT: async (req) => {
           const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
           if (!body) return bad("JSON body required");
-          for (const key of ["baseUrl", "model"] as const) {
-            const v = body[key];
-            if (v === undefined) continue;
-            if (typeof v !== "string" || !v.trim()) return bad(`${key} must be a non-empty string`);
-            if (key === "baseUrl" && !/^https?:\/\//.test(v)) return bad("baseUrl must start with http:// or https://");
-            db.setSetting(key, v.trim());
+          if (body.provider !== undefined) {
+            if (!PROVIDERS.some((p) => p.id === body.provider)) return bad(`provider must be one of: ${PROVIDERS.map((p) => p.id).join(", ")}`);
+            db.setSetting("provider", body.provider as string);
+          }
+          if (body.model !== undefined) {
+            if (typeof body.model !== "string" || !body.model) return bad("model must be a model id");
+            const err = await checkModel(db, body.model);
+            if (err) return bad(err);
+            db.setSetting("model", body.model);
           }
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {

@@ -4,35 +4,34 @@ import SwiftUI
 
 @MainActor
 final class SettingsModel: ObservableObject {
-    @Published var baseUrl = ""
-    @Published var model = ""
+    @Published var settings: ModelSettings?
     @Published var apiKey = ""
-    @Published var hasApiKey = false
+    @Published var pendingModel: ModelOption? // waiting for the user to confirm the switch
     @Published var status: String?
 
     func load() async {
         do {
-            let s: ModelSettings = try await API.get("api/settings")
-            baseUrl = s.baseUrl
-            model = s.model
-            hasApiKey = s.hasApiKey
-            status = nil
+            settings = try await API.get("api/settings")
+            status = settings?.modelsError
         } catch {
             status = "Can't reach gorkd: \(error.localizedDescription)"
         }
     }
 
-    func save() async {
-        var body = ["baseUrl": baseUrl, "model": model]
-        if !apiKey.isEmpty { body["apiKey"] = apiKey }
+    func update(_ body: [String: String], done: String) async {
         do {
             let _: [String: Bool] = try await API.send("PUT", "api/settings", body: body)
-            apiKey = ""
             await load()
-            status = "Saved"
+            status = done
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    func saveKey() async {
+        guard !apiKey.isEmpty else { return }
+        await update(["apiKey": apiKey], done: "API key saved")
+        if status == "API key saved" { apiKey = "" }
     }
 }
 
@@ -65,19 +64,43 @@ struct SettingsPage: View {
 
     private var brain: some View {
         section("Brain", "The AI model your bots think with.") {
-            labeled("Provider URL") { FieldBox { TextField("", text: $m.baseUrl) } }
-            HStack(spacing: 10) {
-                labeled("Default model") { FieldBox { TextField("", text: $m.model) } }
+            if let st = m.settings {
+                HStack(alignment: .top, spacing: 10) {
+                    labeled("Provider") {
+                        Dropdown(options: st.providers.map { ($0.id, $0.name) }, selected: st.provider) { id in
+                            Task { await m.update(["provider": id], done: "Saved") }
+                        }
+                    }
+                    labeled("Default model") {
+                        Dropdown(options: st.models.map { ($0.id, $0.name) }, selected: st.model, placeholder: "No models available") { id in
+                            if id != st.model { m.pendingModel = st.models.first { $0.id == id } }
+                        }
+                    }
+                }
                 labeled("API key") {
-                    FieldBox { SecureField("", text: $m.apiKey, prompt: Text(m.hasApiKey ? "Saved — type to replace" : "Paste your key").foregroundStyle(t.muted)) }
+                    HStack(spacing: 10) {
+                        FieldBox {
+                            SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
+                                .onSubmit { Task { await m.saveKey() } }
+                        }
+                        Button("Save key") { Task { await m.saveKey() } }
+                            .buttonStyle(PrimaryButton(height: 40))
+                            .disabled(m.apiKey.isEmpty)
+                    }
                 }
             }
-            HStack {
-                Text(m.status ?? "Each bot can use a different model in its own settings.")
-                    .font(.system(size: 12)).foregroundStyle(t.muted)
-                Spacer()
-                Button("Save") { Task { await m.save() } }.buttonStyle(PrimaryButton(height: 34))
-            }
+            Text(m.status ?? "Each bot can use a different model in its own settings.")
+                .font(.system(size: 12)).foregroundStyle(t.muted)
+        }
+        .alert(
+            "Switch to \(m.pendingModel?.name ?? "")?",
+            isPresented: Binding(get: { m.pendingModel != nil }, set: { if !$0 { m.pendingModel = nil } }),
+            presenting: m.pendingModel
+        ) { model in
+            Button("Switch") { Task { await m.update(["model": model.id], done: "Now using \(model.name)") } }
+            Button("Cancel", role: .cancel) {}
+        } message: { model in
+            Text(modelSwitchWarning(model.name))
         }
     }
 

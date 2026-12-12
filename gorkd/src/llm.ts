@@ -6,7 +6,8 @@ export type ChatMessage =
   | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type Tool = { type: "function"; function: { name: string; description: string; parameters: object } };
-export type ModelConfig = { baseUrl: string; apiKey: string; model: string };
+/** `session` is a stable id per conversation; OpenCode Go requires it (x-opencode-session) for routing and caching. */
+export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string };
 export type ChatEvent = { text: string } | { toolCalls: ToolCall[] };
 export type ChatFn = (cfg: ModelConfig, messages: ChatMessage[], tools?: Tool[], signal?: AbortSignal) => AsyncGenerator<ChatEvent>;
 
@@ -33,7 +34,12 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
     try {
       res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${cfg.apiKey}`,
+          "user-agent": "gork/0.1",
+          ...(cfg.session ? { "x-opencode-session": cfg.session } : {}),
+        },
         body: JSON.stringify({ model: cfg.model, messages, stream: true, ...(tools?.length ? { tools } : {}) }),
         signal,
       });
