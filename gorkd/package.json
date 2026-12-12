@@ -11,7 +11,8 @@
   "dependencies": {
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.4",
-    "nodemailer": "^10.6.6"
+    "nodemailer": "^10.6.6",
+    "playwright-core": "^1.66.0"
   },
   "devDependencies": {
     "@types/mailparser": "^3.9.0",

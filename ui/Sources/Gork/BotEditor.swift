@@ -149,7 +149,7 @@ struct BotEditor: View {
                                         .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.plain).pointerCursor()
                             }
                         }
                         .padding(4)
@@ -271,7 +271,7 @@ struct BotEditor: View {
                                     .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 14))
                                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 2 : 1))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.plain).pointerCursor()
                             .help("\(preset.name) · \(preset.kind)")
                             .accessibilityLabel("\(preset.name), \(preset.kind)")
                         }

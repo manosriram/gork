@@ -48,6 +48,19 @@ final class RootModel: ObservableObject {
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
     @Published var approvals: [Approval] = []
+    /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
+    @Published var helperLive: [Int: HelperLive] = [:]
+    struct HelperLive: Equatable { var task: String; var text = ""; var steps: [Step] = [] }
+
+    /// One chat model per bot, kept while the app runs, so a reply in progress survives switching screens.
+    private var chats: [String: ChatModel] = [:]
+    func chat(for bot: Bot) -> ChatModel {
+        if let m = chats[bot.id] { return m }
+        let m = ChatModel(bot: bot)
+        m.root = self
+        chats[bot.id] = m
+        return m
+    }
 
     struct EditorTarget: Identifiable {
         let bot: Bot? // nil = new bot
@@ -212,14 +225,14 @@ struct Shell: View {
             case .home:
                 if let gork = root.master {
                     HStack(spacing: 0) {
-                        ChatView(bot: gork).id(gork.id)
+                        ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id)
                         TodayPanel()
                     }
                 }
             case .tasks:
                 TasksPage()
             case .chat(let id):
-                if let bot = root.bot(id) { ChatView(bot: bot).id(bot.id) }
+                if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
             case .bots:
                 BotsPage()
             case .settings:
@@ -285,7 +298,7 @@ private struct Sidebar: View {
                             Text("New bot")
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).pointerCursor()
                 }
             }
             .scrollIndicators(.never)
@@ -312,7 +325,7 @@ private struct Sidebar: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .contextMenu {
             Button("Edit…") { root.editor = .init(bot: bot) }
             Button("Delete…", role: .destructive) { root.confirmDelete = bot }
@@ -327,7 +340,7 @@ private struct Sidebar: View {
                 Spacer(minLength: 0)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
     }
 
     private func row<C: View>(on: Bool, @ViewBuilder _ content: () -> C) -> some View {

@@ -1,6 +1,6 @@
 import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
-import { approvals, type ShellCard } from "./shell";
+import { askApproval as ask, type ShellCard } from "./shell";
 import { events } from "./tasks";
 
 // ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools ----
@@ -156,6 +156,7 @@ export function calendarGuide(db: Db) {
   const list = googleAccounts(db);
   if (!list.length) return "No calendar is connected yet. If the user asks about their calendar, tell them to connect Google in Settings › Google.";
   return `Google Calendar accounts (pass the email as "account"): ${list.map((a) => a.email).join(", ")}.
+"Calendar" (or "calender") always means the user's Google Calendar, never the macOS Calendar app or any other.
 Whenever the user mentions their calendar, events, meetings, appointments or schedule, use the calendar_* tools yourself first: not reminders (schedule_task), not the shell, and don't hand it to another bot.
 If a calendar tool fails, tell the user what failed and how to fix it. Don't quietly substitute a reminder; offer one instead and wait for their answer.
 Times are in the user's time zone (${tz()}) unless you give an offset. Check for clashes before creating events.
@@ -305,12 +306,4 @@ export async function runCalendarTool(db: Db, bot: Bot, call: ToolCall, conversa
   } catch (e) {
     return { result: `Error: ${(e as Error).message}` };
   }
-}
-
-async function ask(bot: Bot, c: ShellCard, conversationId: number, card: (c: ShellCard) => void) {
-  const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command: c.command, reason: c.reason, kind: c.kind, conversation_id: conversationId });
-  card({ ...c, status: "pending", approval: approval.id });
-  const ok = await answer;
-  card(ok ? c : { ...c, status: "denied" });
-  return ok;
 }

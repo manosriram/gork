@@ -163,7 +163,7 @@ struct TasksPage: View {
                         .shadow(color: .black.opacity(m.tab == tab && !t.isDark ? 0.06 : 0), radius: 2, y: 1)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).pointerCursor()
             }
         }
         .padding(4)
@@ -222,6 +222,7 @@ struct TasksPage: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? t.accent.opacity(0.45) : t.line))
         .shadow(color: t.accent.opacity(on && !t.isDark ? 0.12 : 0), radius: 0, x: 0, y: 0)
         .contentShape(RoundedRectangle(cornerRadius: 12))
+        .pointerCursor()
         .onTapGesture { m.selected = task.id }
         .opacity(task.isOn || task.finished ? 1 : 0.65)
     }
@@ -284,7 +285,7 @@ struct TasksPage: View {
                     Spacer()
                     if let convo = run.conversation_id {
                         Button("Open") { root.open(bot: task.bot_id, conversation: convo) }
-                            .buttonStyle(.plain).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                            .buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                     }
                 }
                 Text(run.status == "running" ? "Running…" : run.summary)
@@ -371,6 +372,7 @@ struct ScheduleEditor: View {
                                 .overlay(Circle().strokeBorder(days.contains(i) ? .clear : t.line))
                                 .foregroundStyle(days.contains(i) ? t.onAccent : t.ink)
                                 .contentShape(Circle())
+                                .pointerCursor()
                                 .onTapGesture { if days.contains(i) { if days.count > 1 { days.remove(i) } } else { days.insert(i) } }
                                 .accessibilityLabel(Calendar.current.weekdaySymbols[i])
                         }
@@ -454,9 +456,10 @@ struct TodayPanel: View {
                                     .font(.ui(size: 13, weight: .semibold)).lineLimit(3)
                             }
                             CommandText(command: a.command, email: a.kind != nil)
-                            ApprovalButtons(id: a.id, email: a.kind != nil)
+                            ApprovalButtons(id: a.id, kind: a.kind)
                         }
                         .contentShape(Rectangle())
+                        .pointerCursor()
                         .onTapGesture { root.open(bot: a.bot_id, conversation: a.conversation_id) }
                     }
                 }
@@ -477,7 +480,7 @@ struct TodayPanel: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).pointerCursor()
                     }
                 } else {
                     hint("Nothing scheduled. Try “remind me to call Mom at 6”.")
@@ -495,6 +498,7 @@ struct TodayPanel: View {
                                     .font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(3).textSelection(.enabled)
                             }
                         }
+                        .pointerCursor()
                         .onTapGesture { if let c = run.conversation_id, let b = run.bot_id { root.open(bot: b, conversation: c) } }
                     }
                 } else {

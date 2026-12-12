@@ -49,6 +49,8 @@ struct SettingsPage: View {
                 brain
                 EmailSettings()
                 GoogleSettings()
+                WebSettings()
+                MemorySettings()
                 HStack(alignment: .top, spacing: 18) {
                     look
                     server
@@ -126,7 +128,7 @@ struct SettingsPage: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance == id ? t.accent : t.line, lineWidth: 2))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).pointerCursor()
                 }
             }
             HStack(spacing: 10) {
@@ -137,7 +139,7 @@ struct SettingsPage: View {
                             .overlay(Circle().strokeBorder(t.card, lineWidth: 2))
                             .overlay(Circle().strokeBorder(accent == a.id ? Color(hex: t.isDark ? a.dark : a.light) : t.line, lineWidth: accent == a.id ? 2 : 1).padding(-2))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).pointerCursor()
                     .accessibilityLabel(a.label)
                 }
             }
