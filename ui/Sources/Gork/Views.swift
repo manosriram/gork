@@ -13,6 +13,7 @@ final class ChatModel: ObservableObject {
     @Published var live: [LiveDelegation] = []
     @Published var liveText: [String: String] = [:]
     @Published var liveTasks: [TaskCard] = []
+    @Published var liveShell: [ShellCard] = []
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
@@ -62,6 +63,7 @@ final class ChatModel: ObservableObject {
                 live = []
                 liveText = [:]
                 liveTasks = []
+                liveShell = []
                 root?.working.remove(bot.id)
             }
             do {
@@ -80,10 +82,14 @@ final class ChatModel: ObservableObject {
                     if let d = event.delegateDelta { liveText[d.id, default: ""] += d.delta }
                     if let r = event.rewind { streaming = r }
                     if let card = event.task { liveTasks.append(card) }
+                    if let card = event.shell {
+                        if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
+                    }
                     if let m = event.done {
                         messages.append(m)
                         live = []
                         liveTasks = []
+                        liveShell = []
                         streaming = ""
                     }
                     if let e = event.error { error = e }
@@ -121,7 +127,7 @@ struct ChatView: View {
             let helpers = root.bots.filter { !$0.isMaster }.map(\.name)
             return helpers.isEmpty ? "Your main assistant" : "Your main assistant · hands work to \(ListFormatter.localizedString(byJoining: helpers))"
         }
-        return bot.skills.isEmpty ? "Chat directly" : bot.skills.map(\.capitalized).joined(separator: ", ")
+        return bot.skills.isEmpty ? "Chat directly" : bot.skills.map(skillName).joined(separator: ", ")
     }
 
     var body: some View {
@@ -135,7 +141,7 @@ struct ChatView: View {
                             EmptyChat(bot: bot)
                         }
                         ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [])
+                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [])
                         }
                         if model.sending {
                             ForEach(model.live) { d in
@@ -143,6 +149,7 @@ struct ChatView: View {
                                     .padding(.leading, 40)
                             }
                             ForEach(model.liveTasks) { TaskChip(card: $0).padding(.leading, 40) }
+                            ForEach(model.liveShell) { ShellCardView(card: $0).padding(.leading, 40) }
                             MessageRow(bot: bot, role: "assistant", text: model.streaming.isEmpty ? "…" : model.streaming, working: true)
                         }
                         if let error = model.error {
@@ -248,6 +255,7 @@ private struct MessageRow: View {
     let text: String
     var delegations: [Delegation] = []
     var tasks: [TaskCard] = []
+    var shell: [ShellCard] = []
     var working = false
 
     var body: some View {
@@ -277,6 +285,7 @@ private struct MessageRow: View {
                         HandoffCard(botId: d.bot, task: d.task, detail: d.result, status: "done", conversation: d.conversation_id)
                     }
                     ForEach(tasks) { TaskChip(card: $0) }
+                    ForEach(shell) { ShellCardView(card: $0) }
                 }
                 Spacer(minLength: 80)
             }
@@ -399,5 +408,93 @@ private struct TaskChip: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A command a bot ran or wants to run. While it waits for a yes, it shows Run it / Don't run.
+struct ShellCardView: View {
+    @Environment(\.theme) private var t
+    let card: ShellCard
+    @State private var showOutput = false
+
+    private var status: (String, Color) {
+        switch card.status {
+        case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
+        case "running": return ("Running…", t.muted)
+        case "denied": return ("Not run — you said no", t.muted)
+        default:
+            guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#E8590C")) }
+            return code == 0 ? ("Done", Color(hex: "#2F9E44")) : ("Finished with exit code \(code)", Color(hex: "#E8590C"))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "terminal")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .foregroundStyle(t.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.system(size: 13, weight: .semibold))
+                    Text(status.0).font(.system(size: 12)).foregroundStyle(status.1)
+                }
+                Spacer(minLength: 8)
+                if card.status == "running" { ProgressView().controlSize(.small) }
+                if card.status == "done", let out = card.output, !out.isEmpty {
+                    Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(t.accent)
+                }
+            }
+            CommandText(command: card.command)
+            if showOutput, let out = card.output {
+                ScrollView {
+                    Text(out)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(maxHeight: 260)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
+            }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(maxWidth: 540, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Color(hex: "#E8590C").opacity(0.5) : t.line))
+    }
+}
+
+struct CommandText: View {
+    @Environment(\.theme) private var t
+    let command: String
+    var body: some View {
+        Text(command)
+            .font(.system(size: 12, design: .monospaced))
+            .textSelection(.enabled)
+            .lineLimit(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Run it / Don't run for a pending command. Used in chat and in the Today panel.
+struct ApprovalButtons: View {
+    @EnvironmentObject private var root: RootModel
+    let id: String
+    @State private var answered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button("Run it") { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
+            Button("Don't run") { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
+        }
+        .disabled(answered)
     }
 }

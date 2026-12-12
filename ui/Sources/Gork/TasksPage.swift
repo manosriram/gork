@@ -444,6 +444,24 @@ struct TodayPanel: View {
                 Text(Date().formatted(.dateTime.day().month(.wide))).font(.system(size: 22, weight: .bold)).tracking(-0.4)
             }
 
+            if !root.approvals.isEmpty {
+                section("Needs you") {
+                    ForEach(root.approvals) { a in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 20) }
+                                Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason)
+                                    .font(.system(size: 13, weight: .semibold)).lineLimit(3)
+                            }
+                            CommandText(command: a.command)
+                            ApprovalButtons(id: a.id)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { root.open(bot: a.bot_id, conversation: a.conversation_id) }
+                    }
+                }
+            }
+
             section("Coming up") {
                 if let up = today?.upcoming, !up.isEmpty {
                     ForEach(up) { task in

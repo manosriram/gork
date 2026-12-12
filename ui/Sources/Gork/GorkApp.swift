@@ -40,6 +40,8 @@ final class RootModel: ObservableObject {
     @Published var working: Set<String> = []
     /// Bumped whenever tasks change or run, so the Tasks page and Today panel reload.
     @Published var taskTick = 0
+    /// Commands waiting for a yes or no, from any chat or scheduled task.
+    @Published var approvals: [Approval] = []
 
     struct EditorTarget: Identifiable {
         let bot: Bot? // nil = new bot
@@ -47,11 +49,12 @@ final class RootModel: ObservableObject {
     }
 
     init() {
-        // Dev shortcut: `Gork -route bots|settings` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route bots|tasks|settings|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
         case "tasks": route = .tasks
         case "settings": route = .settings
+        case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
         }
         editorArg = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["editor"] as? String
@@ -92,6 +95,7 @@ final class RootModel: ObservableObject {
         while !Task.isCancelled {
             do {
                 taskTick += 1 // catch up on anything missed while disconnected
+                if let list: [Approval] = try? await API.get("api/approvals") { approvals = list }
                 for try await e in API.events() {
                     delay = 1
                     handle(e)
@@ -103,6 +107,16 @@ final class RootModel: ObservableObject {
     }
 
     private func handle(_ e: GorkEvent) {
+        if e.type == "approval", let a = e.approval {
+            approvals.removeAll { $0.id == a.id }
+            approvals.append(a)
+            Notifier.shared.post(approval: a)
+            return
+        }
+        if e.type == "approval_done", let id = e.id {
+            approvals.removeAll { $0.id == id }
+            return
+        }
         taskTick += 1
         guard e.type == "task_run", let task = e.task, let run = e.run else { return }
         if run.status == "running" {
@@ -110,6 +124,17 @@ final class RootModel: ObservableObject {
         } else {
             working.remove(task.bot_id)
             Notifier.shared.post(task: task, run: run, botName: bot(task.bot_id)?.name ?? task.bot_id)
+        }
+    }
+
+    func answer(_ approvalId: String, _ approve: Bool) {
+        approvals.removeAll { $0.id == approvalId }
+        Task {
+            do {
+                let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["approve": approve])
+            } catch {
+                self.error = error.localizedDescription // usually: it expired or was answered elsewhere
+            }
         }
     }
 

@@ -5,6 +5,7 @@ import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { approvals } from "./shell";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 
 const SECRET = { service: "gork", name: "model-api-key" };
@@ -216,8 +217,21 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      "/api/approvals": {
+        GET: () => json(approvals.list()),
+      },
+
+      "/api/approvals/:id": {
+        // {approve: true|false}. 404 when it was already answered or expired.
+        POST: async (req) => {
+          const body = (await req.json().catch(() => null)) as { approve?: unknown } | null;
+          if (typeof body?.approve !== "boolean") return bad("approve must be true or false");
+          return approvals.answer(req.params.id, body.approve) ? json({ ok: true }) : bad("No such pending approval", 404);
+        },
+      },
+
       "/api/events": {
-        // Server-sent events: task runs (for notifications) and "tasks_changed" (to refresh lists).
+        // Server-sent events: task runs (for notifications), approvals, and "tasks_changed" (to refresh lists).
         GET: (req) => {
           const enc = new TextEncoder();
           let off = () => {};
