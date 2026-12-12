@@ -9,9 +9,9 @@ struct BotsPage: View {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Your bots").font(.system(size: 28, weight: .bold)).tracking(-0.6)
+                        Text("Your bots").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
                         Text("Gork talks to you and passes work to these helpers. Chat with any of them directly too.")
-                            .font(.system(size: 15)).foregroundStyle(t.muted)
+                            .font(.ui(size: 15)).foregroundStyle(t.muted)
                     }
                     Spacer()
                     Button { root.editor = .init(bot: nil) } label: { Label("New bot", systemImage: "plus") }
@@ -42,13 +42,13 @@ struct BotsPage: View {
         Button { root.editor = .init(bot: nil) } label: {
             VStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.ui(size: 20, weight: .semibold))
                     .frame(width: 52, height: 52)
                     .background(t.accent.opacity(0.12), in: Circle())
                     .foregroundStyle(t.accent)
-                Text("Create a bot").font(.system(size: 15, weight: .semibold)).foregroundStyle(t.ink)
+                Text("Create a bot").font(.ui(size: 15, weight: .semibold)).foregroundStyle(t.ink)
                 Text("A travel planner, a bill tracker, a news digest — anything you repeat.")
-                    .font(.system(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
+                    .font(.ui(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
             }
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,8 +83,8 @@ private struct BotCard: View {
                     StatusPill(text: busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(bot.name).font(.system(size: 18, weight: .bold)).tracking(-0.2)
-                    Text(summary).font(.system(size: 14)).foregroundStyle(t.muted).lineLimit(2).lineSpacing(2)
+                    Text(bot.name).font(.ui(size: 18, weight: .bold)).tracking(-0.2)
+                    Text(summary).font(.ui(size: 14)).foregroundStyle(t.muted).lineLimit(2).lineSpacing(2)
                         .frame(minHeight: 38, alignment: .top)
                 }
                 HStack(spacing: 6) {
@@ -98,7 +98,7 @@ private struct BotCard: View {
                 }
                 Rectangle().fill(t.line).frame(height: 1)
                 Text(bot.isMaster ? "Main bot · talks to all helpers" : autonomyLabel)
-                    .font(.system(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: 13)).foregroundStyle(t.muted)
             }
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -110,7 +110,7 @@ private struct BotCard: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Edit…") { root.editor = .init(bot: bot) }
-            if !bot.isMaster { Button("Delete", role: .destructive) { Task { await root.delete(bot) } } }
+            if !bot.isMaster { Button("Delete…", role: .destructive) { root.confirmDelete = bot } }
         }
     }
 

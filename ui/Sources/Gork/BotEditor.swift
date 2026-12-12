@@ -109,14 +109,14 @@ struct BotEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
-                        .font(.system(size: 22, weight: .bold)).tracking(-0.4)
+                        .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
                     looks
                     field("Name") {
                         FieldBox { TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy").foregroundStyle(t.muted)) }
                     }
                     field("What should it do?", hint: "Describe it like you would to a friend.") {
                         TextEditor(text: $m.draft.persona)
-                            .font(.system(size: 14))
+                            .font(.ui(size: 14))
                             .lineSpacing(3)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
@@ -143,7 +143,7 @@ struct BotEditor: View {
                                 let on = m.draft.autonomy == a.id
                                 Button { m.draft.autonomy = a.id } label: {
                                     Text(a.label)
-                                        .font(.system(size: 13, weight: on ? .semibold : .medium))
+                                        .font(.ui(size: 13, weight: on ? .semibold : .medium))
                                         .padding(.horizontal, 16).frame(height: 34)
                                         .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: 9))
                                         .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
@@ -155,7 +155,7 @@ struct BotEditor: View {
                         .padding(4)
                         .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
                         Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.hint ?? "")
-                            .font(.system(size: 13)).foregroundStyle(t.muted)
+                            .font(.ui(size: 13)).foregroundStyle(t.muted)
                     }
                 }
                 .padding(32)
@@ -177,13 +177,13 @@ struct BotEditor: View {
                 HStack(spacing: 12) {
                     AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: m.draft.character, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.system(size: 16, weight: .bold))
+                        Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.ui(size: 16, weight: .bold))
                         Text("\(m.draft.skills.count) skills · \(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "")")
-                            .font(.system(size: 12)).foregroundStyle(t.muted)
+                            .font(.ui(size: 12)).foregroundStyle(t.muted)
                     }
                 }
                 Text(m.original?.isMaster == true ? "Your main assistant." : "Gork will send matching requests here automatically.")
-                    .font(.system(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: 13)).foregroundStyle(t.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(t)
@@ -198,16 +198,16 @@ struct BotEditor: View {
             }
             if let warning = m.switchWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12)).foregroundStyle(Color(hex: "#D9480F"))
+                    .font(.ui(size: 12)).foregroundStyle(Color(hex: "#D9480F"))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Pick a model just for this bot, or keep the one from Settings.").font(.system(size: 12)).foregroundStyle(t.muted)
+                Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: 12)).foregroundStyle(t.muted)
             }
             SectionLabel("Auto mode").padding(.top, 4)
             HStack(alignment: .top, spacing: 10) {
-                Text("Run commands without asking me first. Reading key files (.ssh, .env…) still asks; sudo is never used.")
-                    .font(.system(size: 12)).foregroundStyle(t.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Run commands without asking")
+                    .font(.ui(size: 13, weight: .medium))
+                    .help("Reading key files (.ssh, .env…) still asks, and sudo is never used.")
                 Spacer(minLength: 8)
                 Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(.switch).labelsHidden()
             }
@@ -215,7 +215,7 @@ struct BotEditor: View {
             .background(t.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Color(hex: "#E8590C").opacity(0.5) : t.line))
             if let error = m.error {
-                Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(error).font(.ui(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
 
             Spacer()
@@ -262,7 +262,7 @@ struct BotEditor: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(AvatarArt.presetSets, id: \.title) { set in
                     HStack(spacing: 8) {
-                        Text(set.title).font(.system(size: 13)).foregroundStyle(t.muted).frame(width: 66, alignment: .leading)
+                        Text(set.title).font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 66, alignment: .leading)
                         ForEach(set.items) { preset in
                             let on = m.isPicked(preset)
                             Button { m.pick(preset) } label: {
@@ -284,8 +284,8 @@ struct BotEditor: View {
     private func field<C: View>(_ title: String, hint: String? = nil, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                if let hint { Text(hint).font(.system(size: 13)).foregroundStyle(t.muted) }
+                Text(title).font(.ui(size: 13, weight: .semibold))
+                if let hint { Text(hint).font(.ui(size: 13)).foregroundStyle(t.muted) }
             }
             content()
         }

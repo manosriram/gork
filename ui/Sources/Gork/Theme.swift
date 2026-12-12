@@ -51,7 +51,7 @@ struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .lineLimit(1)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.ui(size: 13, weight: .semibold))
             .padding(.horizontal, 16)
             .frame(height: height)
             .background(t.accent.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 10))
@@ -70,7 +70,7 @@ struct SecondaryButton: ButtonStyle {
         let red = Color(hex: "#E03131")
         configuration.label
             .lineLimit(1)
-            .font(.system(size: 13, weight: .medium))
+            .font(.ui(size: 13, weight: .medium))
             .padding(.horizontal, 14)
             .frame(height: height)
             .background(configuration.isPressed ? (danger ? red.opacity(0.1) : t.soft) : t.card, in: RoundedRectangle(cornerRadius: 10))
@@ -86,7 +86,7 @@ struct IconButton: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14, weight: .medium))
+            .font(.ui(size: 14, weight: .medium))
             .frame(width: 32, height: 32)
             .background(configuration.isPressed ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
             .foregroundStyle(t.muted)
@@ -103,7 +103,7 @@ struct ChipButton: ButtonStyle {
         configuration.label
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .font(.system(size: 13, weight: .medium))
+            .font(.ui(size: 13, weight: .medium))
             .padding(.horizontal, 13)
             .frame(height: 32)
             .background(on ? t.ink : (configuration.isPressed ? t.soft : t.card), in: Capsule())
@@ -121,7 +121,7 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
+            .font(.ui(size: 11, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(t.muted)
     }
@@ -132,7 +132,7 @@ struct Tag: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .medium))
+            .font(.ui(size: 12, weight: .medium))
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(t.soft, in: RoundedRectangle(cornerRadius: 7))
             .foregroundStyle(t.isDark ? t.muted : Color(hex: "#4A4640"))
@@ -145,7 +145,7 @@ struct StatusPill: View {
     let busy: Bool
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.ui(size: 12, weight: .semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(busy ? (t.isDark ? Color(hex: "#3A2A1C") : Color(hex: "#FFF1E6")) : (t.isDark ? Color(hex: "#1B2E22") : Color(hex: "#EBF7EE")), in: Capsule())
             .foregroundStyle(busy ? (t.isDark ? Color(hex: "#FFA94D") : Color(hex: "#B4470A")) : (t.isDark ? Color(hex: "#69DB7C") : Color(hex: "#2B8A3E")))
@@ -159,7 +159,7 @@ struct FieldBox<C: View>: View {
     var body: some View {
         content
             .textFieldStyle(.plain)
-            .font(.system(size: 14))
+            .font(.ui(size: 14))
             .foregroundStyle(t.ink)
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
@@ -197,9 +197,9 @@ struct Dropdown: View {
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
                 Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted)
             }
-            .font(.system(size: 14))
+            .font(.ui(size: 14))
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
             .background(t.card, in: RoundedRectangle(cornerRadius: 10))
@@ -209,5 +209,19 @@ struct Dropdown: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+    }
+}
+
+extension View {
+    /// Pointing-hand cursor while hovering (sidebar rows and other clickable rows).
+    func pointerCursor() -> some View {
+        onHover { inside in inside ? NSCursor.pointingHand.push() : NSCursor.pop() }
+    }
+}
+
+/// App type: SF Rounded everywhere (code stays monospaced).
+extension Font {
+    static func ui(size: CGFloat, weight: Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
     }
 }

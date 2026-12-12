@@ -105,13 +105,13 @@ struct TasksPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Tasks").font(.system(size: 28, weight: .bold)).tracking(-0.6)
+                Text("Tasks").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
                 Text("Things your bots do on repeat. Just say “every Monday…” in chat to add one.")
-                    .font(.system(size: 15)).foregroundStyle(t.muted)
+                    .font(.ui(size: 15)).foregroundStyle(t.muted)
             }
             tabs
             if let error = m.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Color(hex: "#E8590C")).textSelection(.enabled)
+                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Color(hex: "#E8590C")).textSelection(.enabled)
             }
             if m.loaded && m.items(m.tab).isEmpty {
                 empty
@@ -156,7 +156,7 @@ struct TasksPage: View {
                 let count = m.items(tab).count
                 Button { m.tab = tab } label: {
                     Text(tab == .done ? tab.rawValue : "\(tab.rawValue) · \(count)")
-                        .font(.system(size: 13, weight: m.tab == tab ? .semibold : .medium))
+                        .font(.ui(size: 13, weight: m.tab == tab ? .semibold : .medium))
                         .foregroundStyle(m.tab == tab ? t.ink : t.muted)
                         .padding(.horizontal, 14).frame(height: 32)
                         .background(m.tab == tab ? t.card : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -172,12 +172,12 @@ struct TasksPage: View {
 
     private var empty: some View {
         VStack(spacing: 12) {
-            Image(systemName: m.tab == .done ? "checkmark.circle" : "calendar.badge.clock").font(.system(size: 34)).foregroundStyle(t.muted)
-            Text(m.tab == .done ? "Nothing finished yet" : "Nothing here yet").font(.system(size: 17, weight: .semibold))
+            Image(systemName: m.tab == .done ? "checkmark.circle" : "calendar.badge.clock").font(.ui(size: 34)).foregroundStyle(t.muted)
+            Text(m.tab == .done ? "Nothing finished yet" : "Nothing here yet").font(.ui(size: 17, weight: .semibold))
             Text(m.tab == .recurring
                  ? "Ask Gork something like “every morning at 8, sum up my inbox”."
                  : m.tab == .once ? "Ask Gork something like “remind me to call Mom at 6”." : "One-time tasks show up here once they've run.")
-                .font(.system(size: 14)).foregroundStyle(t.muted)
+                .font(.ui(size: 14)).foregroundStyle(t.muted)
             if m.tab != .done {
                 Button("Open chat") { root.route = .home }.buttonStyle(SecondaryButton(height: 34)).padding(.top, 4)
             }
@@ -191,21 +191,21 @@ struct TasksPage: View {
         return HStack(spacing: 14) {
             if let bot { AvatarView(bot: bot, size: 32, working: task.running) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(task.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+                Text(task.title).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
+                Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
                 if task.running {
-                    Text("Running…").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                    Text("Running…").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                 } else if let next = task.next_run_at, task.isOn {
-                    Text("Next: \(friendlyTime(date(next)))").font(.system(size: 12)).foregroundStyle(t.muted)
+                    Text("Next: \(friendlyTime(date(next)))").font(.ui(size: 12)).foregroundStyle(t.muted)
                 } else if !task.isOn {
-                    Text("Paused").font(.system(size: 12)).foregroundStyle(t.muted)
+                    Text("Paused").font(.ui(size: 12)).foregroundStyle(t.muted)
                 }
                 if let last = task.last, last.status != "running" {
                     Text(last.status == "ok" ? "Last: OK" : "Last: failed")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.ui(size: 11, weight: .semibold))
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background((last.status == "ok" ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).opacity(0.12), in: Capsule())
                         .foregroundStyle(last.status == "ok" ? Color(hex: "#2B8A3E") : Color(hex: "#C92A2A"))
@@ -232,12 +232,12 @@ struct TasksPage: View {
             HStack(spacing: 12) {
                 if let bot { AvatarView(bot: bot, size: 40, working: task.running) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(task.title).font(.system(size: 17, weight: .bold)).textSelection(.enabled)
-                    Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.system(size: 13)).foregroundStyle(t.muted)
+                    Text(task.title).font(.ui(size: 17, weight: .bold)).textSelection(.enabled)
+                    Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 13)).foregroundStyle(t.muted)
                 }
             }
             Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
-                .font(.system(size: 14)).lineSpacing(3)
+                .font(.ui(size: 14)).lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,7 +259,7 @@ struct TasksPage: View {
             SectionLabel("Run history")
             if m.runs.isEmpty {
                 Text(task.next_run_at.map { "Hasn't run yet. First run: \(friendlyTime(date($0)))." } ?? "Hasn't run yet.")
-                    .font(.system(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: 13)).foregroundStyle(t.muted)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -280,15 +280,15 @@ struct TasksPage: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text([friendlyTime(date(run.started_at)), duration(run)].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+                        .font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
                     Spacer()
                     if let convo = run.conversation_id {
                         Button("Open") { root.open(bot: task.bot_id, conversation: convo) }
-                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                            .buttonStyle(.plain).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                     }
                 }
                 Text(run.status == "running" ? "Running…" : run.summary)
-                    .font(.system(size: 13)).lineLimit(4).textSelection(.enabled)
+                    .font(.ui(size: 13)).lineLimit(4).textSelection(.enabled)
             }
         }
     }
@@ -351,8 +351,8 @@ struct ScheduleEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Edit schedule").font(.system(size: 20, weight: .bold))
-            Text(task.title).font(.system(size: 13)).foregroundStyle(t.muted)
+            Text("Edit schedule").font(.ui(size: 20, weight: .bold))
+            Text(task.title).font(.ui(size: 13)).foregroundStyle(t.muted)
 
             HStack(spacing: 4) {
                 ForEach([(true, "Repeats"), (false, "One time")], id: \.0) { value, label in
@@ -365,7 +365,7 @@ struct ScheduleEditor: View {
                 if freq == .weekly {
                     HStack(spacing: 6) {
                         ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { i, d in
-                            Text(d).font(.system(size: 13, weight: .semibold))
+                            Text(d).font(.ui(size: 13, weight: .semibold))
                                 .frame(width: 34, height: 34)
                                 .background(days.contains(i) ? t.accent : t.card, in: Circle())
                                 .overlay(Circle().strokeBorder(days.contains(i) ? .clear : t.line))
@@ -378,16 +378,16 @@ struct ScheduleEditor: View {
                 }
                 if freq == .monthly {
                     HStack {
-                        Text("Day of the month").font(.system(size: 13)).foregroundStyle(t.muted)
-                        Stepper("\(dayOfMonth)", value: $dayOfMonth, in: 1...28).font(.system(size: 14, weight: .semibold))
+                        Text("Day of the month").font(.ui(size: 13)).foregroundStyle(t.muted)
+                        Stepper("\(dayOfMonth)", value: $dayOfMonth, in: 1...28).font(.ui(size: 14, weight: .semibold))
                     }
                 }
                 if freq == .custom {
                     FieldBox { TextField("", text: $custom, prompt: Text("minute hour day month weekday").foregroundStyle(t.muted)) }
-                    Text("A cron line, e.g. “0 9 * * 1” = Mondays at 9:00.").font(.system(size: 12)).foregroundStyle(t.muted)
+                    Text("A cron line, e.g. “0 9 * * 1” = Mondays at 9:00.").font(.ui(size: 12)).foregroundStyle(t.muted)
                 } else {
                     HStack {
-                        Text("At").font(.system(size: 13)).foregroundStyle(t.muted)
+                        Text("At").font(.ui(size: 13)).foregroundStyle(t.muted)
                         DatePicker("", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
                     }
                 }
@@ -396,7 +396,7 @@ struct ScheduleEditor: View {
                     .datePickerStyle(.graphical).labelsHidden()
             }
 
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).textSelection(.enabled) }
+            if let error { Text(error).font(.ui(size: 12)).foregroundStyle(Color(hex: "#E03131")).textSelection(.enabled) }
 
             HStack(spacing: 10) {
                 Spacer()
@@ -440,8 +440,8 @@ struct TodayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Date().formatted(.dateTime.weekday(.wide))).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.muted)
-                Text(Date().formatted(.dateTime.day().month(.wide))).font(.system(size: 22, weight: .bold)).tracking(-0.4)
+                Text(Date().formatted(.dateTime.weekday(.wide))).font(.ui(size: 13, weight: .semibold)).foregroundStyle(t.muted)
+                Text(Date().formatted(.dateTime.day().month(.wide))).font(.ui(size: 22, weight: .bold)).tracking(-0.4)
             }
 
             if !root.approvals.isEmpty {
@@ -451,7 +451,7 @@ struct TodayPanel: View {
                             HStack(alignment: .top, spacing: 10) {
                                 if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 20) }
                                 Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason)
-                                    .font(.system(size: 13, weight: .semibold)).lineLimit(3)
+                                    .font(.ui(size: 13, weight: .semibold)).lineLimit(3)
                             }
                             CommandText(command: a.command)
                             ApprovalButtons(id: a.id)
@@ -469,9 +469,9 @@ struct TodayPanel: View {
                             HStack(alignment: .top, spacing: 10) {
                                 if let b = root.bot(task.bot_id) { AvatarView(bot: b, size: 20) }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(task.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                                    Text(task.title).font(.ui(size: 13, weight: .semibold)).lineLimit(2)
                                     Text(task.next_run_at.map { friendlyTime(date($0)) } ?? "")
-                                        .font(.system(size: 12)).foregroundStyle(t.muted)
+                                        .font(.ui(size: 12)).foregroundStyle(t.muted)
                                 }
                                 Spacer(minLength: 0)
                             }
@@ -490,9 +490,9 @@ struct TodayPanel: View {
                         HStack(alignment: .top, spacing: 10) {
                             if let b = run.bot_id.flatMap(root.bot) { AvatarView(bot: b, size: 20) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(run.title ?? "Task").font(.system(size: 13, weight: .semibold))
+                                Text(run.title ?? "Task").font(.ui(size: 13, weight: .semibold))
                                 Text(run.status == "ok" ? run.summary : "Failed: \(run.summary)")
-                                    .font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(3).textSelection(.enabled)
+                                    .font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(3).textSelection(.enabled)
                             }
                         }
                         .onTapGesture { if let c = run.conversation_id, let b = run.bot_id { root.open(bot: b, conversation: c) } }
@@ -519,6 +519,6 @@ struct TodayPanel: View {
     }
 
     private func hint(_ s: String) -> some View {
-        Text(s).font(.system(size: 13)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
+        Text(s).font(.ui(size: 13)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
