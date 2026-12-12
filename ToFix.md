@@ -1,2 +1,0 @@
-- When opening, it should open up in front instead of hiding
-- Delete bot looks like a label. Make it a button and place it correctly where needed

@@ -79,7 +79,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   let nudged = false;
   const delegations: Delegation[] = [];
   try {
-    const cfg = await o.cfgFor(bot);
+    const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     for (let round = 0; ; round++) {
       const wrapUp = round >= MAX_ROUNDS;
       if (wrapUp) history.push({ role: "user", content: WRAP_UP });
@@ -164,4 +164,11 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
   o.send({ delegate: { ...d, status: sub.message ? "done" : "error" } });
   return { result: d.result, delegation: d };
+}
+
+/** Stable per conversation and unique per install (conversation ids alone repeat across machines). */
+function sessionId(db: Db, conversationId: number) {
+  let install = db.getSetting("installId");
+  if (!install) db.setSetting("installId", (install = crypto.randomUUID()));
+  return `gork-${install}-${conversationId}`;
 }

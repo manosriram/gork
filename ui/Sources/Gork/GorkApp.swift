@@ -3,14 +3,9 @@ import SwiftUI
 
 @main
 struct GorkApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var root = RootModel()
     @AppStorage("appearance") private var appearance = "system" // system | light | dark
-
-    init() {
-        // Needed when launched via `swift run` (no app bundle): show a Dock icon and focus the window.
-        NSApplication.shared.setActivationPolicy(.regular)
-        NSApplication.shared.activate(ignoringOtherApps: true)
-    }
 
     var body: some Scene {
         WindowGroup("Gork") {
@@ -50,14 +45,17 @@ final class RootModel: ObservableObject {
     }
 
     init() {
-        // Dev shortcut: `Gork -route bots|settings` or `Gork -editor new` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route bots|settings` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
         case "settings": route = .settings
         default: break
         }
-        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["editor"] != nil { editor = .init(bot: nil) }
+        editorArg = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["editor"] as? String
+        if editorArg == "new" { editor = .init(bot: nil) }
     }
+
+    private var editorArg: String? // dev shortcut `-editor <bot id>`: opened once bots load
 
     func bot(_ id: String) -> Bot? { bots.first { $0.id == id } }
     var master: Bot? { bots.first { $0.isMaster } }
@@ -68,6 +66,7 @@ final class RootModel: ObservableObject {
         do {
             bots = try await API.get("api/bots")
             error = nil
+            if let arg = editorArg, let b = bot(arg) { editor = .init(bot: b); editorArg = nil }
             if case .chat(let id) = route, bot(id) == nil { route = .home }
         } catch {
             self.error = error.localizedDescription
@@ -276,5 +275,20 @@ private struct Sidebar: View {
         .background(t.isDark ? Color(hex: "#1F1F23") : t.bg, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
         .padding(.top, 12)
+    }
+}
+
+/// Launched via `swift run` there's no app bundle, so macOS starts us as a background process behind the terminal.
+/// Once launching finishes, become a normal app (Dock icon, menu bar) and bring the window to the front.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first?.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { sender.windows.first?.makeKeyAndOrderFront(nil) }
+        return true
     }
 }
