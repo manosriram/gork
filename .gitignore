@@ -1,0 +1,11 @@
+.DS_Store
+# build output
+ui/.build/
+ui/.swiftpm/
+gorkd/dist/
+gorkd/node_modules/
+# local data
+*.db
+*.db-shm
+*.db-wal
+.env

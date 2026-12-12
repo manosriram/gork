@@ -1,0 +1,167 @@
+import { Database } from "bun:sqlite";
+
+export const SHAPES = ["circle", "squircle", "blob", "flower"] as const;
+export const MOODS = ["happy", "dots", "wink", "cool"] as const;
+export const CHARACTERS = [
+  "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
+  "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
+] as const;
+// Skills are recorded now; the tools behind them arrive in later milestones.
+export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files"] as const;
+export const AUTONOMY = ["ask", "balanced", "auto"] as const;
+
+export type Bot = {
+  id: string;
+  name: string;
+  persona: string;
+  tone: string;
+  shape: string;
+  mood: string;
+  character: string;
+  skills: string[];
+  autonomy: string;
+  model: string | null;
+  is_master: number;
+  created_at: string;
+};
+export type Delegation = { id: string; bot: string; task: string; conversation_id: number; result: string };
+export type Conversation = { id: number; bot_id: string; title: string; created_at: string };
+export type Message = {
+  id: number;
+  conversation_id: number;
+  role: "user" | "assistant";
+  content: string;
+  delegations?: Delegation[];
+  created_at: string;
+};
+export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
+
+const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
+Be brief and friendly. When you can't do something yet, say what you would do and what the user needs to connect.`;
+
+const STARTER_BOTS: [string, string, string, string, string, string, string[]][] = [
+  ["mail", "Mail", "You are Mail. You keep the user's inbox clean: triage, summarize, and draft replies. Be concise.", "#8CCBFF", "circle", "dots", ["email", "reminders"]],
+  ["planner", "Planner", "You are Planner. You manage the user's calendar and reminders. Be concise and concrete about dates and times.", "#B6E58A", "squircle", "wink", ["calendar", "reminders"]],
+  ["concierge", "Concierge", "You are Concierge. You book tickets, tables and appointments. Pick the best option and go; only ask before paying.", "#FFB8D6", "flower", "cool", ["browser", "payments"]],
+];
+
+/** Validates user input for a bot. `partial` allows missing fields (updates). Returns an error string or the clean fields. */
+export function validateBot(body: any, partial: boolean): string | Partial<BotInput> {
+  if (!body || typeof body !== "object") return "JSON body required";
+  const out: Partial<BotInput> = {};
+  const has = (k: string) => body[k] !== undefined;
+  const need = (k: string) => !partial && !has(k);
+  const str = (k: string, max: number) => typeof body[k] === "string" && body[k].trim().length > 0 && body[k].length <= max;
+  const oneOf = (k: string, list: readonly string[]) => list.includes(body[k]);
+
+  if (need("name") || (has("name") && !str("name", 40))) return "name must be 1–40 characters";
+  if (has("name")) out.name = body.name.trim();
+  if (need("persona") || (has("persona") && !str("persona", 4000))) return "persona must be 1–4000 characters";
+  if (has("persona")) out.persona = body.persona.trim();
+  if (has("tone")) {
+    if (!/^#[0-9a-f]{6}$/i.test(body.tone)) return "tone must be a hex color like #FF9F5A";
+    out.tone = body.tone;
+  }
+  for (const [k, list] of [["shape", SHAPES], ["mood", MOODS], ["character", CHARACTERS], ["autonomy", AUTONOMY]] as const) {
+    if (!has(k)) continue;
+    if (!oneOf(k, list)) return `${k} must be one of: ${list.join(", ")}`;
+    out[k] = body[k];
+  }
+  if (has("skills")) {
+    if (!Array.isArray(body.skills) || !body.skills.every((s: unknown) => SKILLS.includes(s as any))) return `skills must be a list from: ${SKILLS.join(", ")}`;
+    out.skills = [...new Set(body.skills as string[])];
+  }
+  if (has("model")) {
+    if (body.model !== null && !str("model", 100)) return "model must be null or a model name";
+    out.model = body.model === null ? null : body.model.trim();
+  }
+  return out;
+}
+
+export function openDb(path: string) {
+  const db = new Database(path, { create: true, strict: true });
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA foreign_keys = ON");
+  db.run(`CREATE TABLE IF NOT EXISTS bots (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, persona TEXT NOT NULL,
+    tone TEXT NOT NULL, shape TEXT NOT NULL, mood TEXT NOT NULL, character TEXT NOT NULL DEFAULT 'none',
+    model TEXT, is_master INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  db.run(`CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT 'New chat', created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  db.run(`CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user','assistant')), content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  db.run(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+
+  // Columns added after M1: add them to databases created before.
+  const addColumn = (table: string, col: string, def: string) => {
+    const cols = db.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === col)) db.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addColumn("bots", "skills", "TEXT NOT NULL DEFAULT '[]'");
+  addColumn("bots", "autonomy", "TEXT NOT NULL DEFAULT 'auto'");
+  addColumn("messages", "meta", "TEXT");
+
+  db.run(
+    "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
+    [MASTER_PERSONA],
+  );
+  const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, skills) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, JSON.stringify(skills));
+
+  const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills) });
+  const toMessage = (r: any): Message => {
+    const { meta, ...m } = r;
+    return meta ? { ...m, ...JSON.parse(meta) } : m;
+  };
+  const bot = (id: string) => {
+    const r = db.query("SELECT * FROM bots WHERE id = ?").get(id);
+    return r ? toBot(r) : null;
+  };
+
+  return {
+    raw: db,
+    bots: () => (db.query("SELECT * FROM bots ORDER BY is_master DESC, created_at, name").all() as any[]).map(toBot),
+    bot,
+    createBot: (b: BotInput) => {
+      const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "bot";
+      let id = slug;
+      for (let n = 2; bot(id); n++) id = `${slug}-${n}`;
+      db.run(
+        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.model],
+      );
+      return bot(id)!;
+    },
+    updateBot: (id: string, b: Partial<BotInput>) => {
+      for (const [k, v] of Object.entries(b)) {
+        // k comes from validateBot's fixed key list, never from the request directly
+        db.run(`UPDATE bots SET ${k} = ? WHERE id = ?`, [k === "skills" ? JSON.stringify(v) : (v as any), id]);
+      }
+      return bot(id)!;
+    },
+    deleteBot: (id: string) => db.run("DELETE FROM bots WHERE id = ? AND is_master = 0", [id]).changes > 0,
+    conversations: (botId: string) =>
+      db.query("SELECT * FROM conversations WHERE bot_id = ? ORDER BY id DESC").all(botId) as Conversation[],
+    conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
+    createConversation: (botId: string, title = "New chat") =>
+      db.query("INSERT INTO conversations (bot_id, title) VALUES (?, ?) RETURNING *").get(botId, title) as Conversation,
+    setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
+    messages: (conversationId: number) =>
+      (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),
+    addMessage: (conversationId: number, role: Message["role"], content: string, meta?: { delegations: Delegation[] }) =>
+      toMessage(
+        db
+          .query("INSERT INTO messages (conversation_id, role, content, meta) VALUES (?, ?, ?, ?) RETURNING *")
+          .get(conversationId, role, content, meta?.delegations.length ? JSON.stringify(meta) : null),
+      ),
+    getSetting: (key: string) => (db.query("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | null)?.value ?? null,
+    setSetting: (key: string, value: string) =>
+      db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value]),
+  };
+}
+
+export type Db = ReturnType<typeof openDb>;
