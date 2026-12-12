@@ -1,5 +1,6 @@
 import type { Bot, Db, Delegation, Message, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
@@ -54,7 +55,8 @@ const now = () => {
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
 export function toHistory(bot: Bot, msgs: Message[], guide?: string): ChatMessage[] {
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
+  const shell = hasShell(bot) ? SHELL_GUIDE : undefined;
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
       ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
@@ -79,7 +81,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const { db, bot } = o;
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
-  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...taskTools(bot, allBots)];
+  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...taskTools(bot, allBots)];
   const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined);
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -88,6 +90,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const delegations: Delegation[] = [];
   const records: ToolRecord[] = [];
   const cards: TaskCard[] = [];
+  const shellCards: ShellCard[] = [];
   const acted = () => delegations.length + records.length > 0;
   try {
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
@@ -113,6 +116,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
+        } else if (call.name === "shell" && hasShell(bot)) {
+          const r = await runShellTool(bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          if (r.card) shellCards.push(r.card);
         } else if (TASK_TOOL_NAMES.has(call.name)) {
           const r = runTaskTool(db, bot, call);
           result = r.result;
@@ -136,7 +144,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   // Keep whatever arrived, even after an error.
   text = text.trim();
   if (!text && !acted()) return { message: null, error };
-  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards });
+  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards });
   o.send({ done: message });
   return { message, error };
 }
@@ -184,12 +192,17 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     ...o,
     bot: target,
     conversationId: convo.id,
-    send: (e: any) => e.delta && o.send({ delegateDelta: { id: d.id, delta: e.delta } }),
+    send: (e: any) => {
+      if (e.delta) o.send({ delegateDelta: { id: d.id, delta: e.delta } });
+      if (e.shell) o.send({ shell: e.shell }); // so approval cards show where the user is
+    },
   });
   d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
   o.send({ delegate: { ...d, status: sub.message ? "done" : "error" } });
   return { result: d.result, delegation: d };
 }
+
+const hasShell = (bot: Bot) => bot.skills.includes("machines");
 
 /** Stable per conversation and unique per install (conversation ids alone repeat across machines). */
 function sessionId(db: Db, conversationId: number) {

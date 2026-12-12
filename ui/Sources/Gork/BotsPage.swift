@@ -93,7 +93,7 @@ private struct BotCard: View {
                     } else if bot.skills.isEmpty {
                         Tag(text: "Chat")
                     } else {
-                        ForEach(bot.skills.prefix(3), id: \.self) { Tag(text: $0.capitalized) }
+                        ForEach(bot.skills.prefix(3), id: \.self) { Tag(text: skillName($0)) }
                     }
                 }
                 Rectangle().fill(t.line).frame(height: 1)

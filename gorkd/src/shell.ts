@@ -1,0 +1,190 @@
+import type { Bot } from "./db";
+import type { Tool, ToolCall } from "./llm";
+import { events } from "./tasks";
+
+/** Shown in chat for each command a bot runs (or asks to run). */
+export type ShellCard = {
+  id: string;
+  command: string;
+  reason: string;
+  status: "pending" | "running" | "done" | "denied";
+  approval?: string; // approval id while pending
+  exit_code?: number | null;
+  output?: string;
+};
+export type Approval = {
+  id: string;
+  bot_id: string;
+  bot_name: string;
+  command: string;
+  reason: string;
+  conversation_id: number;
+  created_at: number;
+};
+
+// ---- Which commands may run without asking ----
+
+/** Commands that only read. Each maps to a check on its arguments (true = fine). */
+const none = () => true;
+const firstIn = (...ok: string[]) => (a: string[]) => ok.includes(a[0] ?? "");
+const READ_ONLY: Record<string, (args: string[]) => boolean> = {
+  ...Object.fromEntries(
+    ("df du ps uptime uname sw_vers hostname whoami id date cal pwd echo ls cat head tail wc grep egrep fgrep rg which file stat " +
+      "vm_stat memory_pressure system_profiler ioreg lsof netstat ss top free nproc lscpu lsblk iostat pgrep sort uniq cut tr jq " +
+      "column nl dig host nslookup sensors")
+      .split(" ")
+      .map((c) => [c, none]),
+  ),
+  find: (a) => !a.some((x) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(x)),
+  git: (a) =>
+    ["status", "log", "diff", "show", "rev-parse", "shortlog", "describe", "blame", "ls-files"].includes(a[0] ?? "") ||
+    (a[0] === "branch" && a.slice(1).every((x) => ["-a", "-r", "-v", "-vv", "--list", "--all"].includes(x))) ||
+    (a[0] === "remote" && a.slice(1).every((x) => x === "-v")),
+  sysctl: (a) => !a.some((x) => x === "-w" || x.includes("=")),
+  pmset: (a) => a[0] === "-g",
+  ping: (a) => a.includes("-c"),
+  ifconfig: (a) => a.every((x) => x === "-a" || x === "-l") || (a.length === 1 && /^[a-z]+\d+$/.test(a[0])),
+  journalctl: (a) => !a.some((x) => /^--(vacuum|rotate|flush)/.test(x)),
+  log: firstIn("show", "stats"),
+  docker: firstIn("ps", "images", "stats", "logs", "inspect", "version", "info"),
+  brew: firstIn("list", "outdated", "info", "config", "leaves", "deps", "search", "--version"),
+  launchctl: firstIn("list", "print"),
+  diskutil: firstIn("list", "info"),
+  tailscale: firstIn("status", "ip", "netcheck"),
+  systemctl: firstIn("status", "list-units", "is-active", "show"),
+};
+// Reading these could hand keys or passwords to the model, so they always need a yes.
+const SECRET_PATHS = /\.ssh|\.gnupg|\.aws|\.gork|Keychains|\.netrc|\.env\b|id_rsa|id_ed25519|credentials|\.config\/gh|\.kube|\.docker\/config/i;
+
+/** True when a command (pipes allowed) only reads. Anything unsure is false and gets an approval card. */
+export function isReadOnly(cmd: string, viaSsh = false): boolean {
+  if (/[;&><`$\n\r()\\]/.test(cmd) || SECRET_PATHS.test(cmd)) return false;
+  return cmd.split("|").every((seg) => {
+    const [name, ...args] = seg.trim().split(/\s+/);
+    if (!name) return false;
+    if (name === "ssh" && !viaSsh) {
+      // ssh <host> <read-only command>; any ssh option needs a yes.
+      const [host, ...rest] = args;
+      return !!host && !host.startsWith("-") && rest.length > 0 && isReadOnly(rest.join(" ").replace(/['"]/g, ""), true);
+    }
+    return READ_ONLY[name]?.(args) ?? false;
+  });
+}
+
+const blocked = (cmd: string) => (/(^|[\s;&|(`])(sudo|su|doas)(\s|$)/.test(cmd) ? "Commands can't use sudo. Tell the user what to run themselves." : null);
+
+// ---- Running ----
+
+const OUTPUT_CAP = 12_000;
+export const MAX_TIMEOUT = 600;
+
+const cap = (s: string) => (s.length <= OUTPUT_CAP ? s : `${s.slice(0, OUTPUT_CAP / 2)}\n… (${s.length - OUTPUT_CAP} characters cut) …\n${s.slice(-OUTPUT_CAP / 2)}`);
+
+/** Runs a command as the user, in their home folder, with no stdin. Kills its whole process group at the timeout. */
+export async function runShell(cmd: string, timeoutSec = 60): Promise<{ exit_code: number | null; output: string }> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GORK_"))); // no gork secrets
+  const p = Bun.spawn(["/bin/sh", "-c", cmd], {
+    cwd: process.env.HOME,
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: true, // own process group, so the timeout kills pipes and children too
+  });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      process.kill(-p.pid, "SIGKILL");
+    } catch {}
+  }, timeoutSec * 1000);
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  await p.exited;
+  clearTimeout(timer);
+  let output = out + (err ? (out ? "\n" : "") + err : "");
+  if (timedOut) output += `\n(stopped after ${timeoutSec}s)`;
+  return { exit_code: timedOut ? null : p.exitCode, output: cap(output.trim()) };
+}
+
+// ---- Approvals: a bot waits here until the user answers in the app ----
+
+// ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
+const APPROVAL_TTL = 60 * 60 * 1000;
+const pending = new Map<string, { approval: Approval; resolve: (ok: boolean) => void }>();
+
+export const approvals = {
+  list: () => [...pending.values()].map((p) => p.approval),
+  request(a: Omit<Approval, "id" | "created_at">): { approval: Approval; answer: Promise<boolean> } {
+    const approval = { ...a, id: crypto.randomUUID(), created_at: Date.now() };
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => approvals.answer(approval.id, false), APPROVAL_TTL);
+      pending.set(approval.id, { approval, resolve: (ok) => (clearTimeout(timer), resolve(ok)) });
+    });
+    events.emit({ type: "approval", approval });
+    return { approval, answer };
+  },
+  /** Returns false when there's no such pending approval (already answered or expired). */
+  answer(id: string, ok: boolean) {
+    const p = pending.get(id);
+    if (!p) return false;
+    pending.delete(id);
+    p.resolve(ok);
+    events.emit({ type: "approval_done", id, approved: ok });
+    return true;
+  },
+};
+
+// ---- The tool ----
+
+export const SHELL_GUIDE = `You can run shell commands on the user's machine (where gorkd runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
+Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something waits for the user to approve it, so give a clear reason.
+Prefer one command that answers the question. Never use sudo. On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
+
+export const shellTool: Tool = {
+  type: "function",
+  function: {
+    name: "shell",
+    description: "Run a shell command (/bin/sh) as the user, in their home folder. Returns the exit code and output.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "The command line" },
+        reason: { type: "string", description: "One short sentence the user sees when asked to approve, e.g. \"Free disk space by emptying the Trash\"" },
+        timeout_sec: { type: "number", description: `Stop it after this many seconds (default 60, max ${MAX_TIMEOUT})` },
+      },
+      required: ["command", "reason"],
+    },
+  },
+};
+
+/** Runs a shell tool call, asking for approval when needed. `card` streams the card's state to the chat. */
+export async function runShellTool(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
+  let args: { command?: unknown; reason?: unknown; timeout_sec?: unknown };
+  try {
+    args = JSON.parse(call.arguments || "{}");
+  } catch {
+    return { result: "Error: arguments were not valid JSON" };
+  }
+  const command = typeof args.command === "string" ? args.command.trim() : "";
+  if (!command) return { result: "Error: command is required" };
+  const no = blocked(command);
+  if (no) return { result: `Error: ${no}` };
+  const reason = typeof args.reason === "string" ? args.reason.trim().slice(0, 300) : "";
+  const timeout = Math.min(MAX_TIMEOUT, Math.max(1, Number(args.timeout_sec) || 60));
+
+  const c: ShellCard = { id: call.id, command, reason, status: "running" };
+  if (bot.autonomy === "ask" || !isReadOnly(command)) {
+    const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command, reason, conversation_id: conversationId });
+    card({ ...c, status: "pending", approval: approval.id });
+    if (!(await answer)) {
+      card({ ...c, status: "denied" });
+      return { result: "The user did not approve this command, so it didn't run. Don't retry it; say what you would have done.", card: { ...c, status: "denied" } };
+    }
+    card(c);
+  } else card(c);
+
+  const { exit_code, output } = await runShell(command, timeout);
+  const done: ShellCard = { ...c, status: "done", exit_code, output };
+  card(done);
+  return { result: `exit code: ${exit_code ?? "timed out"}\n${output || "(no output)"}`, card: done };
+}

@@ -73,6 +73,29 @@ struct Message: Codable, Identifiable, Hashable {
     let content: String
     var delegations: [Delegation]? = nil
     var tasks: [TaskCard]? = nil
+    var shell: [ShellCard]? = nil
+}
+
+/// A command a bot ran or wants to run. `approval` is set while it waits for a yes.
+struct ShellCard: Codable, Hashable, Identifiable {
+    let id: String
+    let command: String
+    let reason: String
+    let status: String // pending | running | done | denied
+    var approval: String? = nil
+    var exit_code: Int? = nil
+    var output: String? = nil
+}
+
+/// A command waiting for the user's yes or no.
+struct Approval: Codable, Hashable, Identifiable {
+    let id: String
+    let bot_id: String
+    let bot_name: String
+    let command: String
+    let reason: String
+    let conversation_id: Int
+    let created_at: Double
 }
 
 /// Shown in chat when a bot schedules something.
@@ -127,9 +150,11 @@ struct Today: Codable {
 
 /// One event from GET /api/events.
 struct GorkEvent: Decodable {
-    let type: String // task_run | tasks_changed
+    let type: String // task_run | tasks_changed | approval | approval_done
     let task: GorkTask?
     let run: TaskRun?
+    let approval: Approval?
+    let id: String?
 }
 
 struct ModelOption: Codable, Hashable {
@@ -162,6 +187,7 @@ struct StreamEvent: Decodable {
     /// A round's stream broke and is being re-run: reset the streamed text to this.
     let rewind: String?
     let task: TaskCard?
+    let shell: ShellCard?
 
     struct DelegateDelta: Decodable {
         let id: String
@@ -255,3 +281,6 @@ enum API {
         }
     }
 }
+
+/// How a skill id reads in the app. "machines" is the shell tool.
+func skillName(_ id: String) -> String { id == "machines" ? "Shell" : id.capitalized }

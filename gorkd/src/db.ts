@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import type { ShellCard } from "./shell";
 
 export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
@@ -7,7 +8,7 @@ export const CHARACTERS = [
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
   "sprout", "tuft", "bow", "halo",
 ] as const;
-// Skills are recorded now; the tools behind them arrive in later milestones.
+// "machines" gives a bot the shell tool; the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
 
@@ -30,7 +31,7 @@ export type Delegation = { id: string; bot: string; task: string; conversation_i
 export type ToolRecord = { id: string; name: string; arguments: string; result: string };
 /** Shown in chat when a bot schedules something. */
 export type TaskCard = { id: number; title: string; action: string; when: string };
-export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[] };
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[] };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string };
 export type Message = {
   id: number;
@@ -40,12 +41,17 @@ export type Message = {
   delegations?: Delegation[];
   calls?: ToolRecord[];
   tasks?: TaskCard[];
+  shell?: ShellCard[];
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
 
 const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
 Be brief and friendly. When you can't do something yet, say what you would do and what the user needs to connect.`;
+
+const HOMELAB_PERSONA = `You are Homelab. You look after the user's machines: this one, and others on their tailnet over ssh.
+Answer questions about memory, CPU, disk, processes and logs by running commands, then reply with the numbers that matter in plain words.
+Before changing anything, say in the reason what the command will do.`;
 
 const STARTER_BOTS: [string, string, string, string, string, string, string[]][] = [
   ["mail", "Mail", "You are Mail. You keep the user's inbox clean: triage, summarize, and draft replies. Be concise.", "#8CCBFF", "circle", "dots", ["email", "reminders"]],
@@ -131,6 +137,14 @@ export function openDb(path: string) {
   );
   const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, skills) VALUES (?, ?, ?, ?, ?, ?, ?)");
   for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, JSON.stringify(skills));
+  // Added with the shell tool (M4). Seeded once, so deleting it sticks.
+  if (!db.query("SELECT 1 FROM settings WHERE key = 'seeded_homelab'").get()) {
+    db.run(
+      "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES ('homelab', 'Homelab', ?, '#A6F0D6', 'egg', 'starry', 'none', '[\"machines\"]')",
+      [HOMELAB_PERSONA],
+    );
+    db.run("INSERT INTO settings (key, value) VALUES ('seeded_homelab', '1')");
+  }
 
   const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills) });
   const toMessage = (r: any): Message => {

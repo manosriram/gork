@@ -1,5 +1,6 @@
 import type { Bot, Db, TaskCard } from "./db";
 import type { Tool, ToolCall } from "./llm";
+import type { Approval } from "./shell";
 
 export type Task = {
   id: number;
@@ -27,7 +28,9 @@ export type TaskRun = {
 
 export type GorkEvent =
   | { type: "tasks_changed" }
-  | { type: "task_run"; task: Task; run: TaskRun };
+  | { type: "task_run"; task: Task; run: TaskRun }
+  | { type: "approval"; approval: Approval }
+  | { type: "approval_done"; id: string; approved: boolean };
 const listeners = new Set<(e: GorkEvent) => void>();
 export const events = {
   emit: (e: GorkEvent) => listeners.forEach((l) => l(e)),
