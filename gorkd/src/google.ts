@@ -2,6 +2,7 @@ import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { events } from "./tasks";
+import { secrets } from "./secrets";
 
 // ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools ----
 
@@ -15,9 +16,9 @@ type Client = { id: string; secret: string };
 
 /** Keychain + HTTP; swapped for fakes in tests. */
 export const gsecrets = {
-  get: (name: string) => Bun.secrets.get({ service: "gork", name }),
-  set: (name: string, value: string) => Bun.secrets.set({ service: "gork", name, value }),
-  delete: (name: string) => Bun.secrets.delete({ service: "gork", name }),
+  get: (name: string) => secrets.get(name),
+  set: (name: string, value: string) => secrets.set(name, value),
+  delete: (name: string) => secrets.delete(name),
 };
 export const ghttp = { fetch: (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }) };
 

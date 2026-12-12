@@ -1,0 +1,106 @@
+package app.gork.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * Keeps gorkd's /api/events stream open while the app is closed and turns approvals and finished tasks into notifications.
+ * ponytail: one long-lived connection over Tailscale, no FCM; if Doze or Tailscale cut it, it reconnects with backoff.
+ */
+class EventService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bots = mutableMapOf<String, String>() // bot id → name
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannels(listOf(
+            NotificationChannel(CH_ALERTS, "Needs you", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CH_TASKS, "Tasks", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_LINK, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+        ))
+        startForeground(ID_LINK, build(CH_LINK, "Gork is listening", "For approvals and finished tasks").setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        val base = server(this) ?: return stopSelf()
+        Api.base = base
+        scope.launch {
+            var wait = 1_000L
+            while (true) {
+                runCatching {
+                    runCatching { Api.arr("api/bots").list(Bot::of).forEach { bots[it.id] = it.name } }
+                    Api.stream("api/events?client=phone").collect { wait = 1_000L; handle(it) }
+                }
+                delay(wait)
+                wait = minOf(wait * 2, 60_000L)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    private fun handle(e: JSONObject) {
+        val nm = getSystemService(NotificationManager::class.java)
+        when (e.optString("type")) {
+            "phone_request" -> scope.launch {
+                val id = e.getString("id")
+                val reply = runCatching { PhoneBridge.handle(this@EventService, e.getString("op"), e.optJSONObject("args") ?: JSONObject()) }
+                    .fold({ JSONObject().put("result", it) }, { JSONObject().put("error", it.message ?: it.javaClass.simpleName) })
+                runCatching { Api.obj("api/phone/$id", "POST", reply) }
+            }
+            "approval" -> {
+                if (MainActivity.visible) return // the card is already on screen
+                val a = Approval.of(e.getJSONObject("approval"))
+                nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
+            }
+            "approval_done" -> nm.cancel(e.optString("id").hashCode())
+            "task_run" -> {
+                val task = e.getJSONObject("task"); val run = e.getJSONObject("run")
+                val status = run.optString("status")
+                if (status == "running") return
+                val bot = bots[task.optString("bot_id")] ?: "Gork"
+                val title = if (status == "error") "${task.optString("title")} failed" else task.optString("title")
+                val body = if (task.optString("action") == "remind") "Reminder" else "$bot: ${run.optString("summary")}"
+                nm.notify(run.optInt("id").hashCode() + 1, build(CH_TASKS, title, body).build())
+            }
+        }
+    }
+
+    private fun build(channel: String, title: String, text: String): Notification.Builder {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
+    }
+
+    companion object {
+        private const val CH_ALERTS = "alerts"
+        private const val CH_TASKS = "tasks"
+        private const val CH_LINK = "link"
+        private const val ID_LINK = 1
+
+        fun server(c: Context) = c.getSharedPreferences("gork", Context.MODE_PRIVATE).getString("server", null)?.ifEmpty { null }
+        fun start(c: Context) { if (server(c) != null) c.startForegroundService(Intent(c, EventService::class.java)) }
+        fun stop(c: Context) { c.stopService(Intent(c, EventService::class.java)) }
+    }
+}
+
+/** Starts listening again after the phone restarts or the app updates. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) = EventService.start(c)
+}

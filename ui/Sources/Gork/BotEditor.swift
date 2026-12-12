@@ -96,7 +96,7 @@ struct BotEditor: View {
     private static let skills: [(id: String, label: String, icon: String)] = [
         ("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("browser", "Browser", "globe"),
         ("payments", "Payments", "creditcard"), ("reminders", "Reminders", "bell"), ("machines", skillName("machines"), "terminal"),
-        ("files", "Files", "folder"),
+        ("files", "Files", "folder"), ("phone", "Phone", "iphone"),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),

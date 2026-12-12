@@ -5,9 +5,15 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,26 +25,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.delay
@@ -47,29 +54,49 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-private val Ink = Color(0xFF1C1B19)
-private val Muted = Color(0xFF6F6A62)
-private val Accent = Color(0xFF4F46E5)
-
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = getSharedPreferences("gork", Context.MODE_PRIVATE)
+        EventService.start(this)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Accent)) {
+            GorkTheme {
                 var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
-                if (server.isEmpty()) ConnectScreen { url -> prefs.edit().putString("server", url).apply(); server = url }
-                else {
-                    Api.base = server
-                    App(onDisconnect = { prefs.edit().remove("server").apply(); server = "" }, confirm = ::confirm)
+                var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
+                var welcomed by remember { mutableStateOf(server.isNotEmpty()) }
+                val stage = when { !welcomed -> 0; server.isEmpty() -> 1; !onboarded -> 2; else -> 3 }
+                AnimatedContent(stage, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "stage") { s ->
+                    when (s) {
+                        0 -> WelcomeScreen { welcomed = true }
+                        1 -> {
+                            BackHandler { welcomed = false }
+                            ConnectScreen(back = { welcomed = false }) { url ->
+                                prefs.edit().putString("server", url).apply(); server = url; EventService.start(this@MainActivity)
+                            }
+                        }
+                        2 -> PermissionsScreen { prefs.edit().putBoolean("onboarded", true).apply(); onboarded = true; EventService.start(this@MainActivity) }
+                        else -> {
+                            Api.base = server
+                            App(onDisconnect = {
+                                prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
+                            }, confirm = ::confirm)
+                        }
+                    }
                 }
             }
         }
     }
 
+    override fun onStart() { super.onStart(); visible = true }
+    override fun onStop() { visible = false; super.onStop() }
+
+    companion object { @Volatile var visible = false }
+
     /** Fingerprint, face or screen lock before saying yes to something a bot wants to do. */
     private suspend fun confirm(title: String): Boolean = suspendCoroutine { done ->
+        // No fingerprint and no screen lock set up: there's nothing to check, so the tap itself is the yes.
+        if (BiometricManager.from(this).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return@suspendCoroutine done.resume(true)
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = done.resume(true)
             override fun onAuthenticationError(code: Int, msg: CharSequence) = done.resume(false)
@@ -78,47 +105,12 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-// ---------- Connect ----------
-
-@Composable
-private fun ConnectScreen(onConnected: (String) -> Unit) {
-    var address by remember { mutableStateOf("http://100.") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun connect() {
-        val url = address.trim().trimEnd('/').let { if (it.contains("://")) it else "http://$it" }.let { if (Regex(":\\d+$").containsMatchIn(it)) it else "$it:7777" }
-        busy = true
-        scope.launch {
-            Api.base = url
-            runCatching { Api.obj("api/health") }
-                .onSuccess { onConnected(url) }
-                .onFailure { error = "Couldn't reach Gork at $url. Check Tailscale is on and the address is right. (${it.message})" }
-            busy = false
-        }
-    }
-    Column(
-        Modifier.fillMaxSize().background(Color(0xFFFAF8F4)).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Spacer(Modifier.height(40.dp))
-        Logo(64.dp)
-        Spacer(Modifier.height(20.dp))
-        Text("Connect to Gork", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text("Open Gork on your Mac, go to Settings › Gork server and type the address shown there. Your phone needs Tailscale on, signed in as you.", color = Muted, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
-        OutlinedTextField(
-            address, { address = it; error = null }, label = { Text("Gork address") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { if (!busy) connect() }),
-        )
-        error?.let { Text(it, color = Color(0xFFC92A2A), modifier = Modifier.padding(top = 8.dp)) }
-        Button(::connect, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp)) { Text(if (busy) "Connecting…" else "Connect") }
-    }
-}
-
 // ---------- App state ----------
 
-private class ChatState {
-    var conversation: Int? = null
+class ChatState {
+    var conversation by mutableStateOf<Int?>(null)
+    var title by mutableStateOf("New chat")
+    var loaded = false
     val messages = mutableStateListOf<Msg>()
     var streaming by mutableStateOf("")
     val steps = mutableStateListOf<Step>()
@@ -129,24 +121,28 @@ private class ChatState {
 
 private enum class Page { Chat, Tasks, Settings }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
     var sel by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf(Page.Chat) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var history by remember { mutableStateOf(false) }
     val approvals = remember { mutableStateListOf<Approval>() }
-    val chats = remember { mutableMapOf<String, ChatState>() }
+    val chats = remember { mutableStateMapOf<String, ChatState>() }
     val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
 
     suspend fun refreshApprovals() {
         runCatching { Api.arr("api/approvals").list(Approval::of) }.onSuccess { approvals.clear(); approvals.addAll(it) }
     }
-    LaunchedEffect(Unit) {
+    suspend fun loadBots() {
         runCatching { Api.arr("api/bots").list(Bot::of) }
             .onSuccess { bots = it; sel = sel ?: it.firstOrNull()?.id; loadError = null }
             .onFailure { loadError = it.message }
     }
+    LaunchedEffect(Unit) { while (bots.isEmpty()) { loadBots(); if (bots.isEmpty()) delay(4_000) } }
     // Live approvals from gorkd; reconnects if the stream drops.
     LaunchedEffect(Unit) {
         while (true) {
@@ -159,37 +155,52 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) 
     BackHandler(page != Page.Chat) { page = Page.Chat }
     val bot = bots.firstOrNull { it.id == sel }
     val tone = bot?.let { hex(it.tone) } ?: Color(0xFFFF9F5A)
+    val dark = isSystemInDarkTheme()
+    val bg = MaterialTheme.colorScheme.background
 
-    Box(Modifier.fillMaxSize().background(lerp(Color.White, tone, 0.14f))) {
-        Sprinkle(tone)
-        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            when (page) {
-                Page.Tasks -> TasksPage(bots) { page = Page.Chat }
-                Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
-                Page.Chat -> {
-                    Header(onTasks = { page = Page.Tasks }, onSettings = { page = Page.Settings })
-                    val working = chats.filterValues { it.busy }.keys
-                    LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(bots, key = { it.id }) { b ->
-                            Column(Modifier.clickable { sel = b.id }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(54.dp).border(2.5.dp, if (b.id == sel) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
-                                    Avatar(b, 44.dp, working = b.id in working)
-                                }
-                                Text(b.name, fontSize = 11.sp, color = if (b.id == sel) Ink else Muted, fontWeight = if (b.id == sel) FontWeight.SemiBold else FontWeight.Normal)
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
+        Box(Modifier.fillMaxSize().background(if (page == Page.Chat) lerp(bg, tone, if (dark) 0.10f else 0.14f) else bg).padding(pad)) {
+            if (page == Page.Chat) Sprinkle(tone.copy(alpha = if (dark) 0.5f else 1f))
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                when (page) {
+                    Page.Tasks -> TasksPage(bots, snack) { page = Page.Chat }
+                    Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
+                    Page.Chat -> {
+                        TopBar(onTasks = { page = Page.Tasks }, onSettings = { page = Page.Settings })
+                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys) { sel = it }
+                        if (bot == null) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
+                                else CircularProgressIndicator()
                             }
+                        } else {
+                            val s = chats.getOrPut(bot.id) { ChatState() }
+                            ChatBar(s, onHistory = { history = true }) {
+                                if (!s.busy) { s.conversation = null; s.title = "New chat"; s.messages.clear(); s.error = null; s.loaded = true }
+                            }
+                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes ->
+                                scope.launch {
+                                    if (yes && !confirm("Let ${a.botName} do this?")) return@launch
+                                    runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
+                                        .onFailure { snack.showSnackbar("Couldn't answer: ${it.message}") }
+                                    refreshApprovals()
+                                }
+                            }
+                            Chat(bot, s, Modifier.weight(1f))
                         }
                     }
-                    loadError?.let { Text("Can't reach Gork: $it", color = Color(0xFFC92A2A), modifier = Modifier.padding(16.dp)) }
-                    for (a in approvals) ApprovalCard(a) { yes ->
-                        scope.launch {
-                            if (yes && !confirm("Let ${a.botName} do this?")) return@launch
-                            runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
-                            refreshApprovals()
-                        }
-                    }
-                    if (bot != null) Chat(bot, chats.getOrPut(bot.id) { ChatState() }, Modifier.weight(1f))
                 }
             }
+        }
+    }
+    if (history && bot != null) HistorySheet(bot, onDismiss = { history = false }) { c ->
+        history = false
+        val s = chats.getOrPut(bot.id) { ChatState() }
+        if (s.busy) return@HistorySheet
+        scope.launch {
+            runCatching { Api.arr("api/conversations/${c.id}/messages").list(Msg::of) }
+                .onSuccess { s.conversation = c.id; s.title = c.title; s.messages.clear(); s.messages.addAll(it); s.error = null; s.loaded = true }
+                .onFailure { snack.showSnackbar("Couldn't open that chat: ${it.message}") }
         }
     }
 }
@@ -203,7 +214,7 @@ private fun Sprinkle(tone: Color) {
             var y = 0f; var row = 0
             while (y < size.height) {
                 var x = if (row % 2 == 0) 0f else px / 2
-                while (x < size.width) { drawCircle(tone.copy(alpha = a), r * density, Offset(x, y)); x += px }
+                while (x < size.width) { drawCircle(tone.copy(alpha = a * tone.alpha), r * density, Offset(x, y)); x += px }
                 y += px * 1.3f; row++
             }
         }
@@ -211,41 +222,131 @@ private fun Sprinkle(tone: Color) {
 }
 
 @Composable
-private fun Header(onTasks: () -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Logo(28.dp)
-        Text("gork", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.padding(start = 8.dp).weight(1f))
-        RoundButton("◷", "Tasks", onTasks)
-        Spacer(Modifier.width(8.dp))
-        RoundButton("⚙", "Settings", onSettings)
+private fun TopBar(onTasks: () -> Unit, onSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Logo(30.dp)
+        Text("gork", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(start = 10.dp).weight(1f))
+        CircleIcon(Icons.Outlined.EventNote, "Tasks", onTasks)
+        Spacer(Modifier.width(10.dp))
+        CircleIcon(Icons.Outlined.Settings, "Settings", onSettings)
     }
 }
 
 @Composable
-private fun RoundButton(glyph: String, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(glyph, fontSize = if (glyph == "◷") 24.sp else 18.sp, color = Ink)
+fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) {
+    Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.size(size)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, label, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface) }
     }
 }
 
 @Composable
-private fun ApprovalCard(a: Approval, answer: (Boolean) -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text("${a.botName} needs your OK", fontWeight = FontWeight.Bold, color = Ink)
-            if (a.reason.isNotBlank()) Text(a.reason, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-            Text(a.command, fontFamily = if (a.kind == null) FontFamily.Monospace else FontFamily.Default, fontSize = 13.sp, color = Ink,
-                modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth().background(Color(0xFFF3F1EC), RoundedCornerShape(10.dp)).padding(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ answer(false) }, Modifier.weight(1f).height(48.dp)) { Text("Don't") }
-                Button({ answer(true) }, Modifier.weight(1f).height(48.dp)) { Text("Yes, do it") }
+private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: (String) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(bots, key = { it.id }) { b ->
+            val on = b.id == sel
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Chat with ${b.name}") { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(58.dp).border(2.5.dp, if (on) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
+                    Avatar(b, 48.dp, working = b.id in working)
+                }
+                Text(b.name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 2.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatBar(s: ChatState, onHistory: () -> Unit, onNew: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Surface(onClick = onHistory, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp)) {
+            Row(Modifier.padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.History, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (s.conversation == null) "Past chats" else s.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+        Surface(onClick = onNew, enabled = !s.busy, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
+            Row(Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Text("New chat", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -> Unit) {
+    var list by remember { mutableStateOf<List<Conversation>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(bot.id) { runCatching { Api.arr("api/bots/${bot.id}/conversations").list(Conversation::of) }.onSuccess { list = it }.onFailure { error = it.message } }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(bot, 32.dp)
+            Text("Chats with ${bot.name}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp)) } }
+            if (list == null && error == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            if (list?.isEmpty() == true) item { Text("No chats yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp)) }
+            items(list.orEmpty(), key = { it.id }) { c ->
+                ListItem(
+                    headlineContent = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(c.createdAt.take(16).replace('T', ' ')) },
+                    leadingContent = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { open(c) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bot != null) Avatar(bot, 34.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
+                    if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(a.command, fontFamily = if (a.kind == null) FontFamily.Monospace else FontFamily.Default, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton({ answer(false) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Don't") }
+                Button({ answer(true) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Do it", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ErrorCard(text: String, retry: (() -> Unit)? = null) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            SelectionContainer(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer) }
+            if (retry != null) TextButton(retry) { Text("Retry") }
         }
     }
 }
 
 // ---------- Chat ----------
 
+private fun suggestions(bot: Bot): List<String> {
+    if (bot.isMaster) return listOf("What's on my calendar today?", "Any important email?", "Remind me to call Mom at 6pm", "Any texts I missed?")
+    val bySkill = mapOf(
+        "email" to "Summarize my unread email", "calendar" to "What does my week look like?", "browser" to "Find a table for two tonight",
+        "reminders" to "Remind me to stretch every 2 hours", "machines" to "How much disk space is left?", "phone" to "Any texts I missed?",
+    )
+    return bot.skills.mapNotNull(bySkill::get).ifEmpty { listOf("What can you do?") }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     val scope = rememberCoroutineScope()
@@ -253,24 +354,25 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     var input by remember(bot.id) { mutableStateOf("") }
 
     LaunchedEffect(bot.id) {
-        if (s.conversation == null && !s.busy) runCatching {
-            Api.arr("api/bots/${bot.id}/conversations").optJSONObject(0)?.getInt("id")?.let { id ->
-                s.conversation = id
-                s.messages.clear(); s.messages.addAll(Api.arr("api/conversations/$id/messages").list(Msg::of))
+        if (s.loaded || s.busy) return@LaunchedEffect
+        runCatching {
+            Api.arr("api/bots/${bot.id}/conversations").optJSONObject(0)?.let(Conversation::of)?.let { c ->
+                s.conversation = c.id; s.title = c.title
+                s.messages.clear(); s.messages.addAll(Api.arr("api/conversations/${c.id}/messages").list(Msg::of))
             }
+            s.loaded = true
         }.onFailure { s.error = it.message }
     }
     val count = s.messages.size + s.steps.size + (if (s.streaming.isEmpty()) 0 else 1)
-    LaunchedEffect(count, s.streaming.length / 80) { if (count > 0) list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    LaunchedEffect(count, s.streaming.length / 80) { if (count > 0) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
 
-    fun send() {
-        val text = input.trim()
+    fun send(text: String = input.trim()) {
         if (text.isEmpty() || s.busy) return
         input = ""
         s.busy = true; s.error = null; s.startedAt = System.currentTimeMillis()
         scope.launch {
             try {
-                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST").getInt("id").also { s.conversation = it }
+                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST").getInt("id").also { s.conversation = it; s.title = text.take(40) }
                 Api.stream("api/conversations/$id/messages", JSONObject().put("content", text)).collect { e ->
                     e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
@@ -282,7 +384,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
             } catch (e: Exception) {
                 // gorkd keeps working if the phone drops off; show what it saved.
                 s.conversation?.let { id -> runCatching { Api.arr("api/conversations/$id/messages").list(Msg::of) }.onSuccess { s.messages.clear(); s.messages.addAll(it) } }
-                if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; reopen in a bit. (${e.message})"
+                if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
                 s.busy = false; s.streaming = ""; s.steps.clear()
             }
@@ -290,29 +392,77 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     }
 
     Column(modifier) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (s.messages.isEmpty() && !s.busy) item { Text("Say hi to ${bot.name}.", color = Muted, modifier = Modifier.padding(top = 40.dp).fillMaxWidth()) }
-            items(s.messages) { m -> Bubble(bot, m.role == "user", m.content, m.steps.size, m.stopped) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (s.messages.isEmpty() && !s.busy) item {
+                Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(bot, 88.dp)
+                    Text("Hi, I'm ${bot.name}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
+                    Text("Ask me anything, or try one of these:", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (q in suggestions(bot)) SuggestionChip({ send(q) }, { Text(q) }, shape = RoundedCornerShape(50),
+                            colors = SuggestionChipDefaults.suggestionChipColors(containerColor = MaterialTheme.colorScheme.surface))
+                    }
+                }
+            }
+            items(s.messages) { m -> Bubble(bot, m) }
             if (s.busy) item { Live(bot, s) }
-            s.error?.let { item { SelectionContainer { Text(it, color = Color(0xFFC92A2A), fontSize = 14.sp) } } }
+            s.error?.let { item { ErrorCard(it) } }
         }
-        Composer(bot, input, { input = it }, s.busy, ::send) {
+        Composer(bot, input, { input = it }, s.busy, { send() }) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
 }
 
 @Composable
-private fun Bubble(bot: Bot, mine: Boolean, text: String, steps: Int = 0, stopped: Boolean = false) {
+private fun Bubble(bot: Bot, m: Msg) {
+    val mine = m.role == "user"
+    val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
-        if (!mine) { Avatar(bot, 30.dp); Spacer(Modifier.width(8.dp)) }
-        Column(
-            Modifier.widthIn(max = 300.dp).shadow(if (mine) 0.dp else 2.dp, RoundedCornerShape(18.dp))
-                .background(if (mine) Accent else Color.White, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        if (!mine) { Avatar(bot, 32.dp); Spacer(Modifier.width(8.dp)) }
+        Surface(
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (mine) 20.dp else 6.dp, bottomEnd = if (mine) 6.dp else 20.dp),
+            color = if (mine) cs.primary else cs.surface, shadowElevation = if (mine) 0.dp else 1.dp,
+            modifier = Modifier.widthIn(max = if (mine) 300.dp else 330.dp),
         ) {
-            if (steps > 0) Text("$steps steps", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
-            SelectionContainer { Text(text, color = if (mine) Color.White else Ink, fontSize = 15.sp, lineHeight = 21.sp) }
-            if (stopped) Text("Stopped", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                if (m.steps.isNotEmpty()) StepsSummary(m.steps)
+                SelectionContainer {
+                    if (mine) Text(m.content, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimary)
+                    else Markdown(m.content, cs.onSurface)
+                }
+                if (m.stopped) Text("Stopped", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepsSummary(steps: List<Step>) {
+    var open by remember { mutableStateOf(false) }
+    val failed = steps.count { it.status == "error" }
+    Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (failed > 0) Icons.Outlined.ErrorOutline else Icons.Outlined.TaskAlt, null, Modifier.size(15.dp), tint = if (failed > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
+        Text("${steps.size} step${if (steps.size == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 5.dp))
+        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) "Hide steps" else "Show steps", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    AnimatedVisibility(open) { Column(Modifier.padding(bottom = 8.dp)) { for (st in steps) StepRow(st) } }
+}
+
+@Composable
+private fun StepRow(st: Step) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(18.dp).padding(top = 2.dp), contentAlignment = Alignment.Center) {
+            when (st.status) {
+                "running" -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp)
+                "error" -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(15.dp), tint = cs.error)
+                else -> Icon(Icons.Outlined.Check, null, Modifier.size(15.dp), tint = cs.tertiary)
+            }
+        }
+        Column(Modifier.padding(start = 6.dp)) {
+            Text(st.label, style = MaterialTheme.typography.bodyMedium)
+            st.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -323,75 +473,32 @@ private fun Live(bot: Bot, s: ChatState) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     Row(verticalAlignment = Alignment.Top) {
-        Avatar(bot, 30.dp, working = true)
+        Avatar(bot, 32.dp, working = true)
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 300.dp).shadow(2.dp, RoundedCornerShape(18.dp)).background(Color.White, RoundedCornerShape(18.dp)).padding(14.dp)) {
-            for (st in s.steps) Row(Modifier.padding(bottom = 4.dp)) {
-                Text(when (st.status) { "done" -> "✓"; "error" -> "!"; else -> "•" }, color = when (st.status) { "done" -> Color(0xFF2B8A3E); "error" -> Color(0xFFE8590C); else -> Accent }, modifier = Modifier.width(18.dp))
-                Text(st.label + (st.detail?.let { " · $it" } ?: ""), fontSize = 13.sp, color = Ink)
+        Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.widthIn(max = 330.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                for (st in s.steps) StepRow(st)
+                val secs = (now - s.startedAt) / 1000
+                val phase = when { s.streaming.isNotEmpty() -> "Writing"; s.steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
+                Text("$phase… ${secs}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (s.steps.isEmpty()) 0.dp else 4.dp))
+                if (s.streaming.isNotEmpty()) Markdown(s.streaming, MaterialTheme.colorScheme.onSurface, Modifier.padding(top = 8.dp))
             }
-            val secs = (now - s.startedAt) / 1000
-            val phase = when { s.streaming.isNotEmpty() -> "Writing"; s.steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
-            Text("$phase · ${secs}s", fontSize = 12.sp, color = Muted)
-            if (s.streaming.isNotEmpty()) Text(s.streaming, color = Ink, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
 
 @Composable
 private fun Composer(bot: Bot, input: String, onInput: (String) -> Unit, busy: Boolean, send: () -> Unit, stop: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(12.dp).shadow(4.dp, RoundedCornerShape(26.dp)).background(Color.White, RoundedCornerShape(26.dp)).padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = Modifier.weight(1f), maxLines = 5,
-            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-        Box(Modifier.size(44.dp).clip(CircleShape).background(if (busy) Ink else if (input.isBlank()) Color(0xFFD8D4CC) else Accent)
-            .clickable(onClickLabel = if (busy) "Stop" else "Send") { if (busy) stop() else send() }, contentAlignment = Alignment.Center) {
-            if (busy) Box(Modifier.size(14.dp).background(Color.White, RoundedCornerShape(3.dp))) else Text("↑", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-// ---------- Tasks & Settings ----------
-
-@Composable
-private fun BackHeader(title: String, back: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton("←", "Back", back)
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.padding(start = 12.dp))
-    }
-}
-
-@Composable
-private fun TasksPage(bots: List<Bot>, back: () -> Unit) {
-    var tasks by remember { mutableStateOf<List<TaskItem>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { runCatching { Api.arr("api/tasks").list(TaskItem::of) }.onSuccess { tasks = it }.onFailure { error = it.message } }
-    BackHeader("Tasks", back)
-    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        error?.let { item { Text(it, color = Color(0xFFC92A2A)) } }
-        if (tasks?.isEmpty() == true) item { Text("No tasks yet. Ask Gork: \"Remind me to pay rent on the 1st, every month.\"", color = Muted) }
-        items(tasks.orEmpty()) { t ->
-            Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                bots.firstOrNull { it.id == t.botId }?.let { Avatar(it, 32.dp) }
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(t.title, fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text((if (t.remind) "Reminder · " else "") + t.whenText + if (t.enabled) "" else " · paused", fontSize = 13.sp, color = Muted)
-                }
+    val cs = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), shape = RoundedCornerShape(28.dp), color = cs.surface, shadowElevation = 4.dp) {
+        Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+            TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = Modifier.weight(1f), maxLines = 6,
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            val canSend = busy || input.isNotBlank()
+            FilledIconButton(onClick = { if (busy) stop() else send() }, enabled = canSend, modifier = Modifier.padding(bottom = 4.dp).size(46.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (busy) cs.onSurface else cs.primary, contentColor = if (busy) cs.surface else cs.onPrimary)) {
+                Icon(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", Modifier.size(22.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
-    var remote by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(Unit) { remote = runCatching { Api.obj("api/remote") }.getOrNull() }
-    BackHeader("Settings", back)
-    Column(Modifier.padding(16.dp).background(Color.White, RoundedCornerShape(18.dp)).padding(16.dp).fillMaxWidth()) {
-        Text("Gork server", fontWeight = FontWeight.Bold, color = Ink)
-        Text(Api.base, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Ink, modifier = Modifier.padding(vertical = 6.dp))
-        remote?.optString("owner")?.takeIf { it.isNotEmpty() }?.let { Text("Only $it's devices can use it.", fontSize = 13.sp, color = Muted) }
-        Text("Models, email, Google and bots are set up in Gork on your Mac.", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(top = 10.dp))
-        OutlinedButton(onDisconnect, Modifier.padding(top = 14.dp).fillMaxWidth()) { Text("Connect to a different Gork") }
     }
 }

@@ -31,7 +31,8 @@ export type GorkEvent =
   | { type: "task_run"; task: Task; run: TaskRun }
   | { type: "approval"; approval: Approval }
   | { type: "approval_done"; id: string; approved: boolean }
-  | { type: "google_changed" };
+  | { type: "google_changed" }
+  | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> };
 const listeners = new Set<(e: GorkEvent) => void>();
 export const events = {
   emit: (e: GorkEvent) => listeners.forEach((l) => l(e)),

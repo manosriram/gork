@@ -12,13 +12,15 @@ import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
+import { secrets } from "./secrets";
+import { phone } from "./phone";
 
-const SECRET = { service: "gork", name: "model-api-key" };
+const SECRET = "model-api-key";
 
 async function getApiKey(): Promise<string | null> {
   if (process.env.GORK_API_KEY) return process.env.GORK_API_KEY;
   try {
-    return await Bun.secrets.get(SECRET);
+    return await secrets.get(SECRET);
   } catch {
     return null; // no OS keychain available (e.g. headless Linux): use GORK_API_KEY
   }
@@ -374,6 +376,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: (req) => {
           const enc = new TextEncoder();
           let off = () => {};
+          const detach = new URL(req.url).searchParams.get("client") === "phone" ? phone.attach() : () => {};
           let ping: ReturnType<typeof setInterval>;
           const stream = new ReadableStream<Uint8Array>({
             start(ctrl) {
@@ -386,6 +389,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
               };
               const close = () => {
                 off();
+                detach();
                 clearInterval(ping);
               };
               off = events.on((e: GorkEvent) =>
@@ -397,10 +401,20 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             },
             cancel() {
               off();
+              detach();
               clearInterval(ping);
             },
           });
           return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+        },
+      },
+
+      "/api/phone/:id": {
+        // The phone's answer to a phone_request: {result} or {error}.
+        POST: async (req) => {
+          const body = (await req.json().catch(() => null)) as { result?: unknown; error?: string } | null;
+          if (!body) return bad("JSON body required");
+          return phone.answer(req.params.id, body) ? json({ ok: true }) : bad("Nothing is waiting for that answer", 404);
         },
       },
 
@@ -438,9 +452,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           }
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {
-              await Bun.secrets.set({ ...SECRET, value: body.apiKey.trim() });
+              await secrets.set(SECRET, body.apiKey.trim());
             } catch {
-              return bad("No OS keychain on this machine. Set GORK_API_KEY in gorkd's environment instead.", 500);
+              return bad("Couldn't save the key. Set GORK_API_KEY in gorkd's environment instead.", 500);
             }
           }
           return json({ ok: true });
