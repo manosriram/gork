@@ -5,6 +5,7 @@ import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount } from "./mail";
 import { approvals } from "./shell";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 
@@ -215,6 +216,24 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             .map(tasks.view);
           return json({ upcoming, done: tasks.runsSince(midnight.getTime()).filter((r: any) => r.status !== "running") });
         },
+      },
+
+      "/api/mail": {
+        GET: () => json({ providers: MAIL_PROVIDERS, accounts: mailAccounts(db) }),
+      },
+
+      "/api/mail/accounts": {
+        // Checks the login (IMAP + SMTP) before saving; the password goes to the keychain.
+        POST: async (req) => {
+          const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+          if (!body) return bad("JSON body required");
+          const r = await addMailAccount(db, body);
+          return typeof r === "string" ? bad(r) : json(r, 201);
+        },
+      },
+
+      "/api/mail/accounts/:id": {
+        DELETE: async (req) => ((await removeMailAccount(db, decodeURIComponent(req.params.id))) ? json({ ok: true }) : bad("No such account", 404)),
       },
 
       "/api/approvals": {
