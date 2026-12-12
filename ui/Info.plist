@@ -13,5 +13,9 @@
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<!-- gorkd on another machine is plain http:// over Tailscale (WireGuard already encrypts it), by IP or MagicDNS name.
+	     ponytail: allowed app-wide, like the Android app; the app only talks to gorkd. -->
+	<key>NSAppTransportSecurity</key>
+	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict>
 </plist>

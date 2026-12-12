@@ -225,7 +225,7 @@ private fun Sprinkle(tone: Color) {
 private fun TopBar(onTasks: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Logo(30.dp)
-        Text("gork", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(start = 10.dp).weight(1f))
+        Text("gork", fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(start = 10.dp).weight(1f))
         CircleIcon(Icons.Outlined.EventNote, "Tasks", onTasks)
         Spacer(Modifier.width(10.dp))
         CircleIcon(Icons.Outlined.Settings, "Settings", onSettings)
