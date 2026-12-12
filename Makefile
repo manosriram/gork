@@ -3,7 +3,7 @@ export GORK_PORT
 
 APP := ui/build/Gork.app
 
-.PHONY: run daemon ui app test build
+.PHONY: run daemon ui app test build apk phone
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -38,3 +38,10 @@ test:
 build:
 	cd gorkd && bun run build
 	$(MAKE) app RELEASE=1
+
+# Android app: build the APK, or build and install it on a phone connected with adb (USB or wireless debugging).
+apk:
+	cd android && ./gradlew -q assembleDebug && echo "android/app/build/outputs/apk/debug/app-debug.apk"
+
+phone: apk
+	$(HOME)/Library/Android/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
