@@ -5,6 +5,7 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
+import { secrets } from "./secrets";
 
 // ---- Accounts: any number, Gmail or any IMAP/SMTP provider. Passwords live in the OS keychain. ----
 
@@ -21,9 +22,9 @@ export const MAIL_PROVIDERS = [
 
 /** Overridable in tests. */
 export const mailSecrets = {
-  get: (id: string) => Bun.secrets.get({ service: "gork", name: `mail:${id}` }),
-  set: (id: string, value: string) => Bun.secrets.set({ service: "gork", name: `mail:${id}`, value }),
-  delete: (id: string) => Bun.secrets.delete({ service: "gork", name: `mail:${id}` }),
+  get: (id: string) => secrets.get(`mail:${id}`),
+  set: (id: string, value: string) => secrets.set(`mail:${id}`, value),
+  delete: (id: string) => secrets.delete(`mail:${id}`),
 };
 
 export const mailAccounts = (db: Db): MailAccount[] => JSON.parse(db.getSetting("mail_accounts") ?? "[]");

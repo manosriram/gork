@@ -3,7 +3,7 @@ export GORK_PORT
 
 APP := ui/build/Gork.app
 
-.PHONY: run daemon ui app test build apk phone
+.PHONY: run daemon ui app test build apk phone deploy
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -56,3 +56,18 @@ $(KEYPROPS):
 
 phone: apk
 	$(HOME)/Library/Android/sdk/platform-tools/adb install -r android/build/gork.apk
+
+# gorkd on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
+# ponytail: runs the source with bun, not `bun build --compile`: playwright-core can't be bundled into a binary.
+# gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
+HOST ?= homelab
+deploy:
+	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'
+	rsync -a --delete --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock $(HOST):/opt/gork/
+	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
+	ssh $(HOST) 'set -e; cd /opt/gork && bun install --silent --production --frozen-lockfile; \
+	  id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork; \
+	  command -v chromium >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null); \
+	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
+	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
+	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'

@@ -5,6 +5,7 @@ import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, runBrowser
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
+import { hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
@@ -35,7 +36,7 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b) };
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b) };
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
 
 function delegateTool(bots: Bot[]): Tool {
@@ -133,7 +134,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
   const searchKey = !!(await webSecrets.get());
-  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...phoneTools(bot, hasBrowser(bot)), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -163,7 +164,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     const { summary, recent } = await compact(o, cfg);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), earlier].filter((x): x is string => !!x)));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), hasPhone(bot) ? PHONE_GUIDE : undefined, earlier].filter((x): x is string => !!x)));
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
@@ -211,6 +212,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
           for (const i of pageResults) history[i] = { ...history[i], content: brief(String(history[i].content)) } as ChatMessage;
           pageResults.push(history.length);
+          if (r.card) shellCards.push(r.card);
+        } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(bot, hasBrowser(bot)).some((t) => t.function.name === call.name)) {
+          const r = await runPhoneTool(bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push(r.card);
         } else if (WEB_TOOL_NAMES.has(call.name)) {
           result = await runWebTool(call);
@@ -368,6 +374,18 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       const verb = ({ read: "Marking as read", unread: "Marking as unread", archive: "Archiving", trash: "Moving to Trash" } as Record<string, string>)[a.action] ?? "Updating";
       return r(`${verb}: ${n} message${n === 1 ? "" : "s"}`);
     }
+    case "phone_messages":
+      return r(`${result ? "Read" : "Reading"} texts${a.from ? ` from ${short(a.from, 40)}` : ""}${a.query ? ` about “${short(a.query, 40)}”` : ""}`);
+    case "phone_notifications":
+      return r(`${result ? "Checked" : "Checking"} phone notifications${a.app ? ` from ${short(a.app, 30)}` : ""}`);
+    case "phone_contacts":
+      return r(`${result ? "Looked up" : "Looking up"} ${short(a.query, 40)} in contacts`);
+    case "phone_calendar":
+      return r(`${result ? "Checked" : "Checking"} the phone's calendars`);
+    case "phone_send_sms":
+      return r(`${denied ? "Didn't text" : result ? "Texted" : "Texting"} ${short(a.to, 40)}`);
+    case "phone_otp":
+      return r(result ? "Got the code from your phone" : "Waiting for a code on your phone");
     case "calendar_events": {
       const n = result?.split("\n").filter((l) => l.startsWith("[")).length;
       return r(`${result ? "Checked" : "Checking"} your calendar${a.query ? ` for “${short(a.query, 40)}”` : ""}`, n === undefined ? undefined : `${n} event${n === 1 ? "" : "s"}`);

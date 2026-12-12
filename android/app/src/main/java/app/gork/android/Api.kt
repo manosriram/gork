@@ -59,9 +59,16 @@ object Api {
 
 // ---- What the app shows, read from gorkd's JSON ----
 
-data class Bot(val id: String, val name: String, val tone: String, val shape: String, val mood: String, val character: String, val isMaster: Boolean) {
+data class Bot(val id: String, val name: String, val tone: String, val shape: String, val mood: String, val character: String, val isMaster: Boolean, val skills: List<String> = emptyList()) {
     companion object {
-        fun of(j: JSONObject) = Bot(j.getString("id"), j.getString("name"), j.getString("tone"), j.getString("shape"), j.getString("mood"), j.optString("character", "none"), j.optInt("is_master") == 1)
+        fun of(j: JSONObject) = Bot(j.getString("id"), j.getString("name"), j.getString("tone"), j.getString("shape"), j.getString("mood"), j.optString("character", "none"), j.optInt("is_master") == 1,
+            j.optJSONArray("skills")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
+    }
+}
+
+data class Conversation(val id: Int, val title: String, val createdAt: String) {
+    companion object {
+        fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"))
     }
 }
 
@@ -83,9 +90,17 @@ data class Approval(val id: String, val botName: String, val command: String, va
     }
 }
 
-data class TaskItem(val id: Int, val title: String, val botId: String, val whenText: String, val enabled: Boolean, val remind: Boolean) {
+data class TaskItem(
+    val id: Int, val title: String, val botId: String, val whenText: String, val enabled: Boolean, val remind: Boolean,
+    val prompt: String, val nextRunAt: Long?, val running: Boolean, val lastStatus: String?, val lastSummary: String?, val lastAt: Long?,
+) {
     companion object {
-        fun of(j: JSONObject) = TaskItem(j.getInt("id"), j.getString("title"), j.getString("bot_id"), j.optString("when"), j.optInt("enabled") == 1, j.optString("action") == "remind")
+        fun of(j: JSONObject): TaskItem {
+            val last = j.optJSONObject("last")
+            return TaskItem(j.getInt("id"), j.getString("title"), j.getString("bot_id"), j.optString("when"), j.optInt("enabled") == 1, j.optString("action") == "remind",
+                j.optString("prompt"), j.optLong("next_run_at").takeIf { it > 0 }, j.optBoolean("running"),
+                last?.optString("status"), last?.optString("summary")?.ifBlank { null }, last?.optLong("started_at")?.takeIf { it > 0 })
+        }
     }
 }
 

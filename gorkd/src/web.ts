@@ -1,13 +1,14 @@
 import type { Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
+import { secrets } from "./secrets";
 
 // ---- Web search (Brave Search API) and plain page reads ----
 
-const BRAVE = { service: "gork", name: "brave-search-key" };
+const BRAVE = "brave-search-key";
 export const webSecrets = {
-  get: async () => process.env.GORK_BRAVE_KEY ?? (await Bun.secrets.get(BRAVE).catch(() => null)),
-  set: (value: string) => Bun.secrets.set({ ...BRAVE, value }),
-  delete: () => Bun.secrets.delete(BRAVE).catch(() => false),
+  get: async () => process.env.GORK_BRAVE_KEY ?? (await secrets.get(BRAVE).catch(() => null)),
+  set: (value: string) => secrets.set(BRAVE, value),
+  delete: () => secrets.delete(BRAVE).catch(() => false),
 };
 export const webHttp = { fetch: (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }) };
 

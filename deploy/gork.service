@@ -1,0 +1,18 @@
+# gorkd on a Linux box (installed by `make deploy`). Runs as its own user; data and secrets in /var/lib/gork.
+[Unit]
+Description=Gork daemon
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=gork
+Environment=GORK_DATA=/var/lib/gork GORK_PORT=7790
+WorkingDirectory=/var/lib/gork
+ExecStart=/usr/local/bin/bun /opt/gork/src/main.ts
+# Tailscale may still be coming up at boot: gorkd only checks once, so wait for its tailnet address first.
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 1; done; exit 0'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
