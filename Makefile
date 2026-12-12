@@ -5,12 +5,14 @@ APP := ui/build/Gork.app
 
 .PHONY: run daemon ui app test build
 
-# Start gorkd in the background, open the app, stop gorkd when the app quits.
-run:
+# Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
+# (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
+run: app
 	@(cd gorkd && exec bun src/main.ts) & pid=$$!; \
-	trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
+	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null' EXIT; \
+	trap 'exit 130' INT TERM HUP; \
 	for i in $$(seq 50); do curl -sf localhost:$(GORK_PORT)/api/health >/dev/null && break; sleep 0.1; done; \
-	$(MAKE) -s app && exec $(APP)/Contents/MacOS/Gork
+	$(APP)/Contents/MacOS/Gork
 
 daemon:
 	cd gorkd && bun --watch src/main.ts

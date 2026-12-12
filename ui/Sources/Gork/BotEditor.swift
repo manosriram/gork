@@ -13,7 +13,9 @@ final class BotEditorModel: ObservableObject {
     init(bot: Bot?) {
         original = bot
         var d = bot.map(BotDraft.init) ?? BotDraft()
-        if bot == nil { d.character = "cat" }
+        if bot == nil, let first = AvatarArt.presetSets.dropFirst().first?.items.first { // first non-Classics avatar
+            d.tone = first.tone; d.shape = first.shape; d.mood = first.mood; d.character = first.character
+        }
         draft = d
         modelOverride = bot?.model ?? ""
     }

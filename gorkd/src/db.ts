@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 
-export const SHAPES = ["circle", "squircle", "blob", "flower"] as const;
-export const MOODS = ["happy", "dots", "wink", "cool"] as const;
+export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
+export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
 export const CHARACTERS = [
   "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
+  "sprout", "tuft", "bow", "halo",
 ] as const;
 // Skills are recorded now; the tools behind them arrive in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files"] as const;
