@@ -1,7 +1,7 @@
-import type { Bot, Db, Delegation, Message, TaskCard, ToolRecord } from "./db";
+import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
-import { runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
+import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
@@ -94,10 +94,25 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const records: ToolRecord[] = [];
   const cards: TaskCard[] = [];
   const shellCards: ShellCard[] = [];
+  const steps: Step[] = [];
   const acted = () => delegations.length + records.length > 0;
+  let stopped = false;
+  // Every step (ours and those forwarded from a helper bot) is kept for the saved reply.
+  const out = o.send;
+  const send = (e: any) => {
+    if (e.step) {
+      const i = steps.findIndex((x) => x.id === e.step.id);
+      i < 0 ? steps.push(e.step) : (steps[i] = e.step);
+    }
+    out(e);
+  };
+  o = { ...o, send };
+  const onAbort = () => approvals.cancel(o.conversationId); // a pending OK becomes a no
+  o.signal?.addEventListener("abort", onAbort);
   try {
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     for (let round = 0; ; round++) {
+      if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
       if (wrapUp) history.push({ role: "user", content: WRAP_UP });
       const { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
@@ -114,13 +129,15 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
       for (const call of calls) {
+        if (o.signal?.aborted) throw new Error("stopped");
+        send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
         let result: string;
         if (call.name === "delegate") {
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
         } else if (call.name === "shell" && hasShell(bot)) {
-          const r = await runShellTool(bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          const r = await runShellTool(bot, call, o.conversationId, (c) => o.send({ shell: c }), o.signal);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push(r.card);
@@ -141,18 +158,26 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = `Error: unknown tool ${call.name}`;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         }
+        const done = stepLabel(call, allBots, result);
+        send({ step: { id: call.id, ...done, status: /^Error/.test(result) ? "error" : "done" } });
         history.push({ role: "tool", tool_call_id: call.id, content: result });
       }
       if (wrapUp) break;
     }
   } catch (e) {
-    error = (e as Error).message;
-    o.send({ error });
+    if (o.signal?.aborted) stopped = true;
+    else {
+      error = (e as Error).message;
+      o.send({ error });
+    }
+  } finally {
+    o.signal?.removeEventListener("abort", onAbort);
   }
-  // Keep whatever arrived, even after an error.
+  if (o.signal?.aborted) stopped = true;
+  // Keep whatever arrived, even after an error or a stop.
   text = text.trim();
-  if (!text && !acted()) return { message: null, error };
-  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards });
+  if (!text && !acted() && !stopped) return { message: null, error };
+  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped });
   o.send({ done: message });
   return { message, error };
 }
@@ -172,7 +197,8 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
       }
       return { text: roundText, calls };
     } catch (e) {
-      if (e instanceof ModelError || o.signal?.aborted || attempt >= ROUND_RETRIES) throw e;
+      if (o.signal?.aborted) return { text: roundText, calls: [] }; // stopped: keep what was already shown
+      if (e instanceof ModelError || attempt >= ROUND_RETRIES) throw e;
       if (roundText) o.send({ rewind: shown }); // drop the half-streamed text before trying again
     }
   }
@@ -203,6 +229,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     send: (e: any) => {
       if (e.delta) o.send({ delegateDelta: { id: d.id, delta: e.delta } });
       if (e.shell) o.send({ shell: e.shell }); // so approval cards show where the user is
+      if (e.step) o.send({ step: { ...e.step, id: `${d.id}/${e.step.id}`, label: `${target.name}: ${e.step.label}` } });
     },
   });
   d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
@@ -217,4 +244,55 @@ function sessionId(db: Db, conversationId: number) {
   let install = db.getSetting("installId");
   if (!install) db.setSetting("installId", (install = crypto.randomUUID()));
   return `gork-${install}-${conversationId}`;
+}
+
+/** Plain-words label for a tool call, shown live in the chat. With `result`, the finished wording and a short detail. */
+export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label: string; detail?: string } {
+  let a: Record<string, any> = {};
+  try {
+    a = JSON.parse(call.arguments || "{}");
+  } catch {}
+  const short = (v: unknown, n = 60) => {
+    const t = String(v ?? "").replace(/\s+/g, " ").trim();
+    return t.length > n ? t.slice(0, n - 1) + "…" : t;
+  };
+  const people = (v: unknown) => short((Array.isArray(v) ? v : [v]).filter(Boolean).join(", "), 50);
+  const err = result && /^Error/.test(result) ? short(result.replace(/^Error:\s*/, ""), 90) : undefined;
+  const denied = result && /did not approve/.test(result) ? "You said no" : undefined;
+  const r = (label: string, detail?: string) => ({ label, detail: err ?? denied ?? detail });
+  switch (call.name) {
+    case "delegate": {
+      const b = bots.find((x) => x.id === String(a.bot ?? "").toLowerCase());
+      return r(`${result ? "Asked" : "Asking"} ${b?.name ?? a.bot ?? "a helper"}`);
+    }
+    case "shell":
+      return r(a.reason ? short(a.reason) : "Running a command", short(a.command, 80));
+    case "email_search": {
+      const where = a.account ?? "all inboxes";
+      const what = a.query ? ` for “${short(a.query, 40)}”` : a.unread_only ? " for unread mail" : a.from ? ` for mail from ${short(a.from, 40)}` : "";
+      const n = result?.split("\n").filter((l) => l.startsWith("[")).length;
+      return r(`${result ? "Searched" : "Searching"} ${where}${what}`, n === undefined ? undefined : `${n} message${n === 1 ? "" : "s"}`);
+    }
+    case "email_read": {
+      const subject = result?.match(/^Subject: (.*)$/m)?.[1];
+      const from = result?.match(/^From: (.*)$/m)?.[1];
+      return subject !== undefined ? r(`Read “${short(subject || "(no subject)", 50)}”`, from && short(from, 60)) : r("Reading a message");
+    }
+    case "email_draft":
+      return r(`${result ? "Drafted" : "Drafting"} email to ${people(a.to)}`);
+    case "email_send":
+      return r(`${denied ? "Didn't send" : result ? "Sent" : "Sending"} email to ${people(a.to)}`);
+    case "email_update": {
+      const n = Array.isArray(a.uids) ? a.uids.length : 0;
+      const verb = ({ read: "Marking as read", unread: "Marking as unread", archive: "Archiving", trash: "Moving to Trash" } as Record<string, string>)[a.action] ?? "Updating";
+      return r(`${verb}: ${n} message${n === 1 ? "" : "s"}`);
+    }
+    case "schedule_task":
+      return r(`Scheduling “${short(a.title ?? "a task", 50)}”`);
+    case "list_tasks":
+      return r("Checking your tasks");
+    case "cancel_task":
+      return r("Cancelling a task");
+  }
+  return r(call.name);
 }

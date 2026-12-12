@@ -8,7 +8,7 @@ export type ShellCard = {
   kind?: "email"; // an email action instead of a command; `command` holds the message summary
   command: string;
   reason: string;
-  status: "pending" | "running" | "done" | "denied";
+  status: "pending" | "running" | "done" | "denied" | "stopped";
   approval?: string; // approval id while pending
   exit_code?: number | null;
   output?: string;
@@ -83,7 +83,7 @@ export const MAX_TIMEOUT = 600;
 const cap = (s: string) => (s.length <= OUTPUT_CAP ? s : `${s.slice(0, OUTPUT_CAP / 2)}\n… (${s.length - OUTPUT_CAP} characters cut) …\n${s.slice(-OUTPUT_CAP / 2)}`);
 
 /** Runs a command as the user, in their home folder, with no stdin. Kills its whole process group at the timeout. */
-export async function runShell(cmd: string, timeoutSec = 60): Promise<{ exit_code: number | null; output: string }> {
+export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSignal): Promise<{ exit_code: number | null; output: string }> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GORK_"))); // no gork secrets
   const p = Bun.spawn(["/bin/sh", "-c", cmd], {
     cwd: process.env.HOME,
@@ -94,15 +94,17 @@ export async function runShell(cmd: string, timeoutSec = 60): Promise<{ exit_cod
     detached: true, // own process group, so the timeout kills pipes and children too
   });
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
+  const kill = () => {
     try {
       process.kill(-p.pid, "SIGKILL");
     } catch {}
-  }, timeoutSec * 1000);
+  };
+  const timer = setTimeout(() => ((timedOut = true), kill()), timeoutSec * 1000);
+  signal?.addEventListener("abort", kill);
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   await p.exited;
   clearTimeout(timer);
+  signal?.removeEventListener("abort", kill);
   let output = out + (err ? (out ? "\n" : "") + err : "");
   if (timedOut) output += `\n(stopped after ${timeoutSec}s)`;
   return { exit_code: timedOut ? null : p.exitCode, output: cap(output.trim()) };
@@ -126,6 +128,10 @@ export const approvals = {
     return { approval, answer };
   },
   /** Returns false when there's no such pending approval (already answered or expired). */
+  /** Says no to everything waiting in this conversation (the user stopped the reply). */
+  cancel(conversationId: number) {
+    for (const p of [...pending.values()]) if (p.approval.conversation_id === conversationId) approvals.answer(p.approval.id, false);
+  },
   answer(id: string, ok: boolean) {
     const p = pending.get(id);
     if (!p) return false;
@@ -160,7 +166,7 @@ export const shellTool: Tool = {
 };
 
 /** Runs a shell tool call, asking for approval when needed. `card` streams the card's state to the chat. */
-export async function runShellTool(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
+export async function runShellTool(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<{ result: string; card?: ShellCard }> {
   let args: { command?: unknown; reason?: unknown; timeout_sec?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
@@ -187,8 +193,9 @@ export async function runShellTool(bot: Bot, call: ToolCall, conversationId: num
     card(c);
   } else card(c);
 
-  const { exit_code, output } = await runShell(command, timeout);
-  const done: ShellCard = { ...c, status: "done", exit_code, output };
+  if (signal?.aborted) return { result: "Stopped by the user." };
+  const { exit_code, output } = await runShell(command, timeout, signal);
+  const done: ShellCard = { ...c, status: signal?.aborted ? "stopped" : "done", exit_code, output };
   card(done);
   return { result: `exit code: ${exit_code ?? "timed out"}\n${output || "(no output)"}`, card: done };
 }

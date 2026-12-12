@@ -14,6 +14,8 @@ final class ChatModel: ObservableObject {
     @Published var liveText: [String: String] = [:]
     @Published var liveTasks: [TaskCard] = []
     @Published var liveShell: [ShellCard] = []
+    @Published var liveSteps: [Step] = []
+    @Published var startedAt: Date?
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
@@ -54,10 +56,13 @@ final class ChatModel: ObservableObject {
         error = nil
         sending = true
         streaming = ""
+        startedAt = Date()
         root?.working.insert(bot.id)
         Task {
             defer {
                 sending = false
+                startedAt = nil
+                liveSteps = []
                 streaming = ""
                 for d in live { root?.working.remove(d.bot) }
                 live = []
@@ -82,6 +87,9 @@ final class ChatModel: ObservableObject {
                     if let d = event.delegateDelta { liveText[d.id, default: ""] += d.delta }
                     if let r = event.rewind { streaming = r }
                     if let card = event.task { liveTasks.append(card) }
+                    if let st = event.step {
+                        if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) }
+                    }
                     if let card = event.shell {
                         if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
                     }
@@ -90,6 +98,7 @@ final class ChatModel: ObservableObject {
                         live = []
                         liveTasks = []
                         liveShell = []
+                        liveSteps = []
                         streaming = ""
                     }
                     if let e = event.error { error = e }
@@ -106,6 +115,18 @@ final class ChatModel: ObservableObject {
                     self.error = error.localizedDescription
                     input = text // give the text back: it never reached the server
                 }
+            }
+        }
+    }
+
+    /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
+    func stop() {
+        guard sending, let id = current else { return }
+        Task {
+            do {
+                let _: [String: Bool] = try await API.send("POST", "api/conversations/\(id)/stop")
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }
@@ -141,16 +162,14 @@ struct ChatView: View {
                             EmptyChat(bot: bot)
                         }
                         ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [])
+                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
                         }
                         if model.sending {
+                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, detail: model.liveText[d.id] ?? "", status: d.status, conversation: d.conversation_id)
                                     .padding(.leading, 40)
                             }
-                            ForEach(model.liveTasks) { TaskChip(card: $0).padding(.leading, 40) }
-                            ForEach(model.liveShell) { ShellCardView(card: $0).padding(.leading, 40) }
-                            MessageRow(bot: bot, role: "assistant", text: model.streaming.isEmpty ? "…" : model.streaming, working: true)
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
@@ -168,6 +187,7 @@ struct ChatView: View {
                 .onChange(of: model.messages.count) { proxy.scrollTo("bottom") }
                 .onChange(of: model.streaming) { proxy.scrollTo("bottom") }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom") }
+                .onChange(of: model.liveSteps) { proxy.scrollTo("bottom") }
             }
             VStack(alignment: .leading, spacing: 10) {
                 if bot.isMaster && model.messages.isEmpty && !model.sending {
@@ -177,7 +197,7 @@ struct ChatView: View {
                         }
                     }
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, busy: model.sending, send: model.send)
+                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, busy: model.sending, send: model.send, stop: model.stop)
             }
             .padding(.horizontal, 40).padding(.bottom, 24).padding(.top, 8)
             .frame(maxWidth: 820)
@@ -187,6 +207,12 @@ struct ChatView: View {
             model.root = root
             await model.load(prefer: root.pendingConversation)
             root.pendingConversation = nil
+            // `Gork -send "text"` sends a message on open (for screenshots); argument-domain only, never saved.
+            if let text = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["send"] as? String {
+                model.newChat()
+                model.input = text
+                model.send()
+            }
         }
         .onChange(of: root.pendingConversation) {
             guard let id = root.pendingConversation, root.route == (bot.isMaster ? .home : .chat(bot.id)) else { return }
@@ -271,7 +297,10 @@ private struct MessageRow: View {
     var delegations: [Delegation] = []
     var tasks: [TaskCard] = []
     var shell: [ShellCard] = []
+    var steps: [Step] = []
+    var stopped = false
     var working = false
+    var startedAt: Date? = nil // set while the reply is live
 
     var body: some View {
         if role == "user" {
@@ -289,6 +318,7 @@ private struct MessageRow: View {
             HStack(alignment: .top, spacing: 12) {
                 AvatarView(bot: bot, size: 28, working: working)
                 VStack(alignment: .leading, spacing: 10) {
+                    if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
                     if !text.isEmpty {
                         MarkdownText(text: text).padding(.top, 4)
                     }
@@ -297,6 +327,12 @@ private struct MessageRow: View {
                     }
                     ForEach(tasks) { TaskChip(card: $0) }
                     ForEach(shell) { ShellCardView(card: $0) }
+                    if let startedAt {
+                        ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
+                    }
+                    if stopped {
+                        Label("Stopped", systemImage: "stop.circle").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+                    }
                 }
                 Spacer(minLength: 80)
             }
@@ -357,6 +393,7 @@ private struct Composer: View {
     let text: Binding<String>
     let busy: Bool
     let send: () -> Void
+    let stop: () -> Void
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
@@ -372,17 +409,21 @@ private struct Composer: View {
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
                 .onHover { inside in inside ? NSCursor.iBeam.push() : NSCursor.pop() }
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.ui(size: 15, weight: .bold))
+            let empty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // While a reply runs, the send button becomes Stop.
+            Button(action: busy ? stop : send) {
+                Image(systemName: busy ? "stop.fill" : "arrow.up")
+                    .font(.ui(size: busy ? 13 : 15, weight: .bold))
                     .frame(width: 40, height: 40)
-                    .background(t.accent, in: RoundedRectangle(cornerRadius: 12))
-                    .foregroundStyle(t.onAccent)
+                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(busy ? t.bg : t.onAccent)
             }
             .buttonStyle(.plain)
-            .disabled(busy || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(busy || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-            .accessibilityLabel("Send")
+            .disabled(!busy && empty)
+            .opacity(!busy && empty ? 0.5 : 1)
+            .keyboardShortcut(busy ? .cancelAction : nil)
+            .help(busy ? "Stop (Esc)" : "Send")
+            .accessibilityLabel(busy ? "Stop" : "Send")
         }
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
         .background(t.card, in: RoundedRectangle(cornerRadius: 16))
@@ -434,6 +475,7 @@ struct ShellCardView: View {
         case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
         case "running": return (email ? "Working…" : "Running…", t.muted)
         case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
+        case "stopped": return ("Stopped by you", t.muted)
         default:
             if email { return (card.output ?? "Done", Color(hex: "#2F9E44")) }
             guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#E8590C")) }
@@ -511,5 +553,72 @@ struct ApprovalButtons: View {
             Button(email ? "Don't" : "Don't run") { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
         }
         .disabled(answered)
+    }
+}
+
+/// What a bot did during a reply. Live: every step shows as it happens. Saved: folded to "N steps".
+private struct StepsView: View {
+    @Environment(\.theme) private var t
+    let steps: [Step]
+    let live: Bool
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !live {
+                Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right").font(.ui(size: 10, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                        Text("\(steps.count) step\(steps.count == 1 ? "" : "s")").font(.ui(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(t.muted)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+            }
+            if live || open {
+                ForEach(steps) { s in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Group {
+                            switch s.status {
+                            case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+                            case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#E8590C"))
+                            default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
+                            }
+                        }
+                        .font(.ui(size: 12))
+                        .frame(width: 14)
+                        Text(s.label).font(.ui(size: 13, weight: .medium)).foregroundStyle(s.status == "running" ? t.ink : t.ink.opacity(0.8))
+                        if let d = s.detail, !d.isEmpty {
+                            Text(d).font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .textSelection(.enabled)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// "Thinking · 12s" under a live reply.
+private struct ActivityLine: View {
+    @Environment(\.theme) private var t
+    let since: Date
+    let phase: String
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { ctx in
+            let s = max(0, Int(ctx.date.timeIntervalSince(since)))
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("\(phase) · \(s < 60 ? "\(s)s" : "\(s / 60)m \(s % 60)s")")
+                    .font(.ui(size: 12, weight: .medium))
+                    .foregroundStyle(t.muted)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.top, 2)
     }
 }

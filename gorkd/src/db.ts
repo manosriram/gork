@@ -33,7 +33,9 @@ export type Delegation = { id: string; bot: string; task: string; conversation_i
 export type ToolRecord = { id: string; name: string; arguments: string; result: string };
 /** Shown in chat when a bot schedules something. */
 export type TaskCard = { id: number; title: string; action: string; when: string };
-export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[] };
+/** One thing a bot did during a reply, shown live and then folded under the reply. */
+export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string };
 export type Message = {
   id: number;
@@ -44,6 +46,8 @@ export type Message = {
   calls?: ToolRecord[];
   tasks?: TaskCard[];
   shell?: ShellCard[];
+  steps?: Step[];
+  stopped?: boolean;
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
@@ -182,8 +186,8 @@ export function openDb(path: string) {
     messages: (conversationId: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),
     addMessage: (conversationId: number, role: Message["role"], content: string, meta?: MessageMeta) => {
-      // Only non-empty lists are stored.
-      const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v?.length));
+      // Only non-empty lists (and true flags) are stored.
+      const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v === true || (Array.isArray(v) && v.length)));
       return toMessage(
         db
           .query("INSERT INTO messages (conversation_id, role, content, meta) VALUES (?, ?, ?, ?) RETURNING *")

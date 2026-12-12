@@ -50,6 +50,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   });
   if (opts.scheduler !== false) scheduler.start();
   const taskOr404 = (id: string) => tasks.task(Number(id));
+  const running = new Map<number, AbortController>(); // conversation id → its reply in progress, for Stop
 
   return Bun.serve({
     hostname: opts.hostname,
@@ -139,9 +140,13 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             },
           });
           send({ user: userMsg });
-          runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send })
+          running.get(id)?.abort(); // a new message replaces a reply still running
+          const stop = new AbortController();
+          running.set(id, stop);
+          runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send, signal: stop.signal })
             .catch((e) => send({ error: (e as Error).message }))
             .finally(() => {
+              if (running.get(id) === stop) running.delete(id);
               clearInterval(heartbeat);
               if (open) {
                 open = false;
@@ -153,6 +158,16 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return new Response(stream, {
             headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
           });
+        },
+      },
+
+      "/api/conversations/:id/stop": {
+        // Stops the reply in progress: the model call, a running command, and any OK it's waiting for.
+        POST: (req) => {
+          const r = running.get(Number(req.params.id));
+          if (!r) return bad("Nothing is running in this conversation", 404);
+          r.abort();
+          return json({ ok: true });
         },
       },
 

@@ -76,6 +76,16 @@ struct Message: Codable, Identifiable, Hashable {
     var delegations: [Delegation]? = nil
     var tasks: [TaskCard]? = nil
     var shell: [ShellCard]? = nil
+    var steps: [Step]? = nil
+    var stopped: Bool? = nil
+}
+
+/// One thing a bot did during a reply ("Searched all inboxes · 12 messages").
+struct Step: Codable, Hashable, Identifiable {
+    let id: String
+    let label: String
+    let status: String // running | done | error
+    var detail: String? = nil
 }
 
 /// A command a bot ran or wants to run. `approval` is set while it waits for a yes.
@@ -192,6 +202,7 @@ struct StreamEvent: Decodable {
     let rewind: String?
     let task: TaskCard?
     let shell: ShellCard?
+    let step: Step?
 
     struct DelegateDelta: Decodable {
         let id: String
