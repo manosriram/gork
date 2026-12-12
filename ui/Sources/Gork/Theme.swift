@@ -58,6 +58,7 @@ struct PrimaryButton: ButtonStyle {
             .foregroundStyle(t.onAccent)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
+            .pointerCursor()
     }
 }
 
@@ -77,6 +78,7 @@ struct SecondaryButton: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(danger ? red.opacity(0.45) : t.line))
             .foregroundStyle(danger ? red : t.ink)
             .contentShape(Rectangle())
+            .pointerCursor()
     }
 }
 
@@ -91,6 +93,7 @@ struct IconButton: ButtonStyle {
             .background(configuration.isPressed ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
             .foregroundStyle(t.muted)
             .contentShape(Rectangle())
+            .pointerCursor()
     }
 }
 
@@ -110,6 +113,7 @@ struct ChipButton: ButtonStyle {
             .overlay(Capsule().strokeBorder(on ? .clear : t.line))
             .foregroundStyle(on ? t.bg : t.ink)
             .contentShape(Capsule())
+            .pointerCursor()
     }
 }
 
@@ -207,7 +211,7 @@ struct Dropdown: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .menuIndicator(.hidden)
     }
 }
@@ -215,7 +219,7 @@ struct Dropdown: View {
 extension View {
     /// Pointing-hand cursor while hovering (sidebar rows and other clickable rows).
     func pointerCursor() -> some View {
-        onHover { inside in inside ? NSCursor.pointingHand.push() : NSCursor.pop() }
+        pointerStyle(.link)
     }
 }
 

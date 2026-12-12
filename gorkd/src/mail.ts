@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
-import { approvals, type ShellCard } from "./shell";
+import { askApproval as ask, type ShellCard } from "./shell";
 
 // ---- Accounts: any number, Gmail or any IMAP/SMTP provider. Passwords live in the OS keychain. ----
 
@@ -365,12 +365,4 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
   } catch (e) {
     return { result: `Error: ${(e as Error).message}` };
   }
-}
-
-async function ask(bot: Bot, c: ShellCard, conversationId: number, card: (c: ShellCard) => void) {
-  const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command: c.command, reason: c.reason, kind: c.kind, conversation_id: conversationId });
-  card({ ...c, status: "pending", approval: approval.id });
-  const ok = await answer;
-  card(ok ? c : { ...c, status: "denied" });
-  return ok;
 }

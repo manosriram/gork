@@ -7,7 +7,9 @@ import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount } from "./mail";
+import { browserShot, closeBrowser } from "./browser";
 import { approvals } from "./shell";
+import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 
 const SECRET = { service: "gork", name: "model-api-key" };
@@ -170,6 +172,44 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           r.abort();
           return json({ ok: true });
         },
+      },
+
+      "/api/browser/:id": {
+        // The latest screenshot of this conversation's browser tab, for the live view.
+        GET: (req) => {
+          const s = browserShot(Number(req.params.id));
+          return s ? new Response(new Uint8Array(s.jpeg), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-page-url": s.live.url } }) : bad("No browser for this conversation", 404);
+        },
+      },
+
+      "/api/web": {
+        GET: async () => json({ has_key: !!(await webSecrets.get()), from_env: !!process.env.GORK_BRAVE_KEY }),
+      },
+
+      "/api/web/key": {
+        // Saves the Brave Search key after one real query proves it works; an empty key removes it.
+        PUT: async (req) => {
+          const body = (await req.json().catch(() => ({}))) as { key?: unknown };
+          const key = typeof body.key === "string" ? body.key.trim() : "";
+          if (!key) {
+            await webSecrets.delete();
+            return json({ ok: true });
+          }
+          const r = await webHttp.fetch("https://api.search.brave.com/res/v1/web/search?q=test&count=1", { headers: { accept: "application/json", "x-subscription-token": key } }).catch(() => null);
+          if (!r) return bad("Couldn't reach Brave Search. Check your connection.");
+          if (r.status === 401 || r.status === 403 || r.status === 422) return bad("Brave Search didn't accept that key.");
+          if (!r.ok && r.status !== 429) return bad(`Brave Search answered ${r.status}.`);
+          await webSecrets.set(key);
+          return json({ ok: true });
+        },
+      },
+
+      "/api/memory": {
+        GET: () => json(memories(db)),
+      },
+
+      "/api/memory/:id": {
+        DELETE: (req) => (removeMemory(db, Number(req.params.id)) ? json({ ok: true }) : bad("No such fact", 404)),
       },
 
       "/api/tasks": {
@@ -401,4 +441,6 @@ if (import.meta.main) {
     port: Number(process.env.GORK_PORT ?? 7777),
   });
   console.log(`gorkd listening on ${server.url}`);
+  // Take the Gork Chrome down with us.
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => closeBrowser().finally(() => process.exit(0)));
 }

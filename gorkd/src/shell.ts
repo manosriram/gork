@@ -5,7 +5,7 @@ import { events } from "./tasks";
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email" | "calendar"; // an email/calendar action instead of a command; `command` holds its summary
+  kind?: "email" | "calendar" | "browser" | "handoff"; // an email/calendar/browser action instead of a command; `command` holds its summary
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";
@@ -19,7 +19,7 @@ export type Approval = {
   bot_name: string;
   command: string;
   reason: string;
-  kind?: "email" | "calendar";
+  kind?: ShellCard["kind"];
   conversation_id: number;
   created_at: number;
 };
@@ -141,6 +141,15 @@ export const approvals = {
     return true;
   },
 };
+
+/** Shows the card as pending until the user answers; returns their answer. */
+export async function askApproval(bot: Bot, c: ShellCard, conversationId: number, card: (c: ShellCard) => void) {
+  const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command: c.command, reason: c.reason, kind: c.kind, conversation_id: conversationId });
+  card({ ...c, status: "pending", approval: approval.id });
+  const ok = await answer;
+  card(ok ? c : { ...c, status: "denied" });
+  return ok;
+}
 
 // ---- The tool ----
 

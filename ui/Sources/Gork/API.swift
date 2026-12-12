@@ -203,11 +203,20 @@ struct StreamEvent: Decodable {
     let task: TaskCard?
     let shell: ShellCard?
     let step: Step?
+    let browser: BrowserLive?
 
     struct DelegateDelta: Decodable {
         let id: String
         let delta: String
     }
+}
+
+/// The bot's browser tab changed: a new screenshot is at api/browser/<conversation_id>.
+struct BrowserLive: Decodable, Equatable {
+    let conversation_id: Int
+    let url: String
+    let title: String
+    let v: Double
 }
 
 struct APIError: LocalizedError {
@@ -235,6 +244,12 @@ enum API {
         guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
         let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
         throw APIError(message: msg ?? "Server error (\(http.statusCode))")
+    }
+
+    static func data(_ path: String) async throws -> Data {
+        let (data, resp) = try await URLSession.shared.data(for: request("GET", path))
+        try check(data, resp)
+        return data
     }
 
     static func get<T: Decodable>(_ path: String) async throws -> T {

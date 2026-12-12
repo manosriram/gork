@@ -98,7 +98,7 @@ struct GoogleSettings: View {
             } else if let id = m.state?.client_id {
                 HStack(spacing: 6) {
                     Text("OAuth client: \(id.prefix(18))…").font(.ui(size: 12)).foregroundStyle(t.muted)
-                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent).pointerCursor()
+                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent).pointerCursor()
                 }
             }
             if let e = m.error {

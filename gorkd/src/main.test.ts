@@ -90,7 +90,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "schedule_task,list_tasks,cancel_task" }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,schedule_task,list_tasks,cancel_task" }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -104,9 +104,11 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "tickets pls" })).text();
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
-  // Gork gets delegate, shell and task tools; a helper without the Shell skill gets only task tools.
-  const all = "delegate,shell,schedule_task,list_tasks,cancel_task";
-  expect(calls.map((c) => c.tools)).toEqual([all, "schedule_task,list_tasks,cancel_task", all]);
+  // Gork gets delegate, shell, browser and task tools; Concierge (Browser skill, no Shell) gets browser and task tools.
+  const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user";
+  const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
+  const all = `${base},delegate,shell,${browser},schedule_task,list_tasks,cancel_task`;
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},schedule_task,list_tasks,cancel_task`, all]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nConcierge says: You are Concierge done");

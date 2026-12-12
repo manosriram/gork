@@ -56,7 +56,7 @@ struct BotsPage: View {
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
     }
 }
 
@@ -107,7 +107,7 @@ private struct BotCard: View {
             .shadow(color: .black.opacity(t.isDark ? 0 : 0.03), radius: 8, y: 2)
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .contextMenu {
             Button("Edit…") { root.editor = .init(bot: bot) }
             if !bot.isMaster { Button("Delete…", role: .destructive) { root.confirmDelete = bot } }

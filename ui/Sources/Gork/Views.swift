@@ -16,6 +16,9 @@ final class ChatModel: ObservableObject {
     @Published var liveShell: [ShellCard] = []
     @Published var liveSteps: [Step] = []
     @Published var startedAt: Date?
+    /// The bot's browser tab, shown beside the chat while it's in use.
+    @Published var page: BrowserLive?
+    @Published var pageImage: NSImage?
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
@@ -36,6 +39,7 @@ final class ChatModel: ObservableObject {
     func open(_ id: Int) async {
         do {
             messages = try await API.get("api/conversations/\(id)/messages")
+            if current != id { page = nil; pageImage = nil }
             current = id
             error = nil
         } catch {
@@ -47,6 +51,8 @@ final class ChatModel: ObservableObject {
         current = nil
         messages = []
         error = nil
+        page = nil
+        pageImage = nil
     }
 
     func send() {
@@ -64,7 +70,7 @@ final class ChatModel: ObservableObject {
                 startedAt = nil
                 liveSteps = []
                 streaming = ""
-                for d in live { root?.working.remove(d.bot) }
+                for d in live { root?.working.remove(d.bot); root?.helperLive[d.conversation_id] = nil }
                 live = []
                 liveText = [:]
                 liveTasks = []
@@ -82,14 +88,31 @@ final class ChatModel: ObservableObject {
                     if let d = event.delegate {
                         live.removeAll { $0.id == d.id }
                         live.append(d)
-                        if d.status == "working" { root?.working.insert(d.bot) } else { root?.working.remove(d.bot) }
+                        if d.status == "working" {
+                            root?.working.insert(d.bot)
+                            if root?.helperLive[d.conversation_id] == nil { root?.helperLive[d.conversation_id] = .init(task: d.task) }
+                        } else {
+                            root?.working.remove(d.bot)
+                            root?.helperLive[d.conversation_id] = nil
+                        }
                     }
-                    if let d = event.delegateDelta { liveText[d.id, default: ""] += d.delta }
+                    if let d = event.delegateDelta {
+                        liveText[d.id, default: ""] += d.delta
+                        if let c = live.first(where: { $0.id == d.id })?.conversation_id { root?.helperLive[c]?.text += d.delta }
+                    }
                     if let r = event.rewind { streaming = r }
                     if let card = event.task { liveTasks.append(card) }
                     if let st = event.step {
                         if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) }
+                        // A helper's step ("<handoff id>/<step id>") also shows in the helper's own chat, without its name prefix.
+                        if let d = live.first(where: { st.id.hasPrefix($0.id + "/") }), var h = root?.helperLive[d.conversation_id] {
+                            let name = root?.bot(d.bot)?.name ?? d.bot
+                            let own = Step(id: st.id, label: st.label.hasPrefix(name + ": ") ? String(st.label.dropFirst(name.count + 2)) : st.label, status: st.status, detail: st.detail)
+                            if let i = h.steps.firstIndex(where: { $0.id == own.id }) { h.steps[i] = own } else { h.steps.append(own) }
+                            root?.helperLive[d.conversation_id] = h
+                        }
                     }
+                    if let b = event.browser { showPage(b) }
                     if let card = event.shell {
                         if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
                     }
@@ -119,6 +142,14 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    private func showPage(_ b: BrowserLive) {
+        page = b
+        Task {
+            guard let data = try? await API.data("api/browser/\(b.conversation_id)"), let img = NSImage(data: data), page?.v == b.v else { return }
+            pageImage = img
+        }
+    }
+
     /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
     func stop() {
         guard sending, let id = current else { return }
@@ -136,12 +167,8 @@ struct ChatView: View {
     let bot: Bot
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
-    @StateObject private var model: ChatModel
-
-    init(bot: Bot) {
-        self.bot = bot
-        _model = StateObject(wrappedValue: ChatModel(bot: bot))
-    }
+    @ObservedObject var model: ChatModel
+    private static var sentArg = false
 
     private var subtitle: String {
         if bot.isMaster {
@@ -152,6 +179,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
         VStack(spacing: 0) {
             header
             Rectangle().fill(t.line).frame(height: 1)
@@ -170,6 +198,10 @@ struct ChatView: View {
                                 HandoffCard(botId: d.bot, task: d.task, detail: model.liveText[d.id] ?? "", status: d.status, conversation: d.conversation_id)
                                     .padding(.leading, 40)
                             }
+                        }
+                        // Another bot handed this chat a task: show it working here too.
+                        if !model.sending, let cur = model.current, let h = root.helperLive[cur] {
+                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true)
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
@@ -203,16 +235,29 @@ struct ChatView: View {
             .frame(maxWidth: 820)
             .frame(maxWidth: .infinity)
         }
+            if let page = model.page, page.conversation_id == model.current {
+                Rectangle().fill(t.line).frame(width: 1)
+                BrowserPanel(page: page, image: model.pageImage, working: model.sending) { model.page = nil }
+            }
+        }
         .task {
             model.root = root
-            await model.load(prefer: root.pendingConversation)
+            // Coming back to a chat mid-reply keeps it as it is; otherwise load the latest.
+            if !model.sending || root.pendingConversation != nil {
+                await model.load(prefer: root.pendingConversation)
+            }
             root.pendingConversation = nil
             // `Gork -send "text"` sends a message on open (for screenshots); argument-domain only, never saved.
-            if let text = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["send"] as? String {
+            if !Self.sentArg, let text = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["send"] as? String {
+                Self.sentArg = true
                 model.newChat()
                 model.input = text
                 model.send()
             }
+        }
+        .onChange(of: model.current.flatMap { root.helperLive[$0] } == nil) { _, finished in
+            // The helper finished: show its saved reply.
+            if finished, let id = model.current { Task { await model.open(id) } }
         }
         .onChange(of: root.pendingConversation) {
             guard let id = root.pendingConversation, root.route == (bot.isMaster ? .home : .chat(bot.id)) else { return }
@@ -360,7 +405,7 @@ private struct HandoffCard: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).pointerCursor()
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
                         .help("Open \(bot?.name ?? botId)'s side of this")
@@ -418,7 +463,7 @@ private struct Composer: View {
                     .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: 12))
                     .foregroundStyle(busy ? t.bg : t.onAccent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).pointerCursor()
             .disabled(!busy && empty)
             .opacity(!busy && empty ? 0.5 : 1)
             .keyboardShortcut(busy ? .cancelAction : nil)
@@ -459,7 +504,7 @@ private struct TaskChip: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
     }
 }
 
@@ -469,7 +514,7 @@ struct ShellCardView: View {
     let card: ShellCard
     @State private var showOutput = false
 
-    private var email: Bool { card.kind != nil } // email or calendar action rather than a command
+    private var email: Bool { card.kind != nil } // an email/calendar/browser action rather than a command
     private var status: (String, Color) {
         switch card.status {
         case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
@@ -486,7 +531,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: card.kind == "calendar" ? "calendar" : email ? "envelope" : "terminal")
+                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised"][card.kind ?? ""] ?? "terminal")
                     .font(.ui(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
@@ -499,7 +544,7 @@ struct ShellCardView: View {
                 if card.status == "running" { ProgressView().controlSize(.small) }
                 if card.status == "done", !email, let out = card.output, !out.isEmpty {
                     Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).pointerCursor()
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
                 }
@@ -516,7 +561,7 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, email: email) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind) }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: 540, alignment: .leading)
@@ -544,13 +589,21 @@ struct CommandText: View {
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     let id: String
-    var email = false
+    var kind: String?
     @State private var answered = false
+
+    private var labels: (String, String) {
+        switch kind {
+        case nil: return ("Run it", "Don't run")
+        case "handoff": return ("I'm done", "Cancel")
+        default: return ("Approve", "Don't")
+        }
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(email ? "Approve" : "Run it") { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
-            Button(email ? "Don't" : "Don't run") { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
+            Button(labels.0) { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
+            Button(labels.1) { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
         }
         .disabled(answered)
     }
@@ -574,7 +627,7 @@ private struct StepsView: View {
                     .foregroundStyle(t.muted)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).pointerCursor()
                 .pointerCursor()
             }
             if live || open {
@@ -620,5 +673,51 @@ private struct ActivityLine: View {
             }
         }
         .padding(.top, 2)
+    }
+}
+
+/// The bot's browser tab, beside the chat: the latest screenshot and where it is.
+private struct BrowserPanel: View {
+    @Environment(\.theme) private var t
+    let page: BrowserLive
+    let image: NSImage?
+    let working: Bool
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "globe").font(.ui(size: 13, weight: .semibold)).foregroundStyle(t.accent)
+                Text("Browser").font(.ui(size: 14, weight: .bold))
+                if working { Circle().fill(Color(hex: "#2F9E44")).frame(width: 7, height: 7).help("The bot is using the browser") }
+                Spacer()
+                Button(action: close) { Image(systemName: "xmark").font(.ui(size: 11, weight: .bold)) }
+                    .buttonStyle(.plain).pointerCursor()
+                    .foregroundStyle(t.muted)
+                    .help("Hide")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if !page.title.isEmpty { Text(page.title).font(.ui(size: 12.5, weight: .semibold)).lineLimit(1) }
+                Text(page.url).font(.ui(size: 11.5)).foregroundStyle(t.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            }
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            Text("This is the Gork browser window. If the bot asks, log in or solve a check there, then tell it you're done.")
+                .font(.ui(size: 11.5))
+                .foregroundStyle(t.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(width: 400)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(t.soft)
     }
 }

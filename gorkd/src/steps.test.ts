@@ -93,3 +93,23 @@ test("stop endpoint stops a running reply; 404 when nothing runs", async () => {
     srv.stop(true);
   }
 });
+
+test("Gork can't hand a browser job to a bot without the browser skill", async () => {
+  const db = openDb(":memory:");
+  db.updateBot("concierge", { skills: [] }); // like a Concierge whose skills were turned off
+  const results: string[] = [];
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    const last = messages.at(-1)!;
+    if (last.role === "tool") {
+      results.push(String(last.content));
+      return void (yield { text: "I'll do it myself." });
+    }
+    expect(JSON.stringify(tools)).toContain("concierge (Concierge), can use: no tools");
+    yield { toolCalls: [{ id: "d1", name: "delegate", arguments: JSON.stringify({ bot: "concierge", task: "book tickets", needs: ["browser"] }) }] };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "book tickets");
+  await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(results[0]).toContain("Concierge can't do this: it doesn't have the browser skill");
+  expect(db.conversations("concierge")).toHaveLength(0); // nothing was handed over
+});

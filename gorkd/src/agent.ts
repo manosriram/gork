@@ -1,5 +1,7 @@
 import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools } from "./web";
+import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, runBrowserTool } from "./browser";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
@@ -16,6 +18,7 @@ const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `Do things yourself whenever you can, including quick shell commands and reminders.
 Hand a task to one of the bots listed in the delegate tool only when its skills clearly fit better (for example a multi-step job in its area).
+Check first that the bot has every skill the task needs (browser for websites and bookings, email, calendar, machines for commands). A bot without them can't do it: do it yourself instead.
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
 A bot you delegate to can't see this conversation, so give it every detail it needs. Afterwards, tell the user the outcome in a sentence or two.`;
 
@@ -30,9 +33,13 @@ type TurnOpts = {
   signal?: AbortSignal;
 };
 
+// The skills that come with tools, and whether a bot has each.
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b) };
+const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
+
 function delegateTool(bots: Bot[]): Tool {
   const list = bots
-    .map((b) => `- ${b.id} (${b.name})${b.skills.length ? `, skills: ${b.skills.join(", ")}` : ""}: ${b.persona.slice(0, 160)}`)
+    .map((b) => `- ${b.id} (${b.name}), can use: ${canDo(b).join(", ") || "no tools (only writing, reminders and web reading)"}: ${b.persona.slice(0, 160)}`)
     .join("\n");
   return {
     type: "function",
@@ -44,8 +51,9 @@ function delegateTool(bots: Bot[]): Tool {
         properties: {
           bot: { type: "string", enum: bots.map((b) => b.id), description: "Which bot" },
           task: { type: "string", description: "What the bot should do, with all the details it needs" },
+          needs: { type: "array", items: { type: "string", enum: Object.keys(TOOL_SKILLS) }, description: "Skills the task needs; empty if none" },
         },
-        required: ["bot", "task"],
+        required: ["bot", "task", "needs"],
       },
     },
   };
@@ -58,9 +66,10 @@ const now = () => {
 };
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
-export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string): ChatMessage[] {
+export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = []): ChatMessage[] {
   const shell = hasShell(bot) ? SHELL_GUIDE : undefined;
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, mail, calendar, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
+  const browser = hasBrowser(bot) ? BROWSER_GUIDE : undefined;
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
       ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
@@ -85,8 +94,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const { db, bot } = o;
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
-  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...taskTools(bot, allBots)];
-  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined);
+  const searchKey = !!(await webSecrets.get());
+  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...taskTools(bot, allBots)];
+  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey)]);
 
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
@@ -96,6 +106,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const cards: TaskCard[] = [];
   const shellCards: ShellCard[] = [];
   const steps: Step[] = [];
+  const pageResults: number[] = []; // history indices of browser results holding a full page snapshot
   const acted = () => delegations.length + records.length > 0;
   let stopped = false;
   // Every step (ours and those forwarded from a helper bot) is kept for the saved reply.
@@ -152,6 +163,21 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push(r.card);
+        } else if (BROWSER_TOOL_NAMES.has(call.name) && hasBrowser(bot)) {
+          const r = await runBrowserTool(bot, call, o.conversationId, (c) => o.send({ shell: c }), (b) => o.send({ browser: b }), o.signal);
+          result = r.result;
+          // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
+          for (const i of pageResults) history[i] = { ...history[i], content: brief(String(history[i].content)) } as ChatMessage;
+          pageResults.push(history.length);
+          if (r.card) shellCards.push(r.card);
+        } else if (WEB_TOOL_NAMES.has(call.name)) {
+          result = await runWebTool(call);
+          // Page text is big: the saved reply keeps a short version.
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
+        } else if (MEMORY_TOOL_NAMES.has(call.name)) {
+          result = runMemoryTool(db, call);
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         } else if (TASK_TOOL_NAMES.has(call.name)) {
           const r = runTaskTool(db, bot, call);
           result = r.result;
@@ -211,7 +237,7 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
 }
 
 async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation }> {
-  let args: { bot?: unknown; task?: unknown };
+  let args: { bot?: unknown; task?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
   } catch {
@@ -222,6 +248,11 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   if (!target) return { result: `Error: no bot "${args.bot}". Use one of: ${bots.map((b) => b.id).join(", ")}` };
   const task = typeof args.task === "string" ? args.task.trim() : "";
   if (!task) return { result: "Error: task is required" };
+  // Don't hand work to a bot that lacks the tools for it.
+  const needs = Array.isArray((args as any).needs) ? ((args as any).needs as unknown[]).map(String).filter((k) => k in TOOL_SKILLS) : [];
+  const missing = needs.filter((k) => !TOOL_SKILLS[k](target));
+  if (missing.length)
+    return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.` };
 
   const convo = o.db.createConversation(target.id, task.slice(0, 60));
   o.db.addMessage(convo.id, "user", task);
@@ -253,6 +284,9 @@ function sessionId(db: Db, conversationId: number) {
 }
 
 /** Plain-words label for a tool call, shown live in the chat. With `result`, the finished wording and a short detail. */
+/** A browser result without its page snapshot. */
+const brief = (r: string) => r.split("\n\nURL: ")[0];
+
 export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label: string; detail?: string } {
   let a: Record<string, any> = {};
   try {
@@ -305,6 +339,35 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${result ? "Changed" : "Changing"} an event${a.title ? ` (“${short(a.title, 40)}”)` : ""}`);
     case "calendar_delete":
       return r(`${denied ? "Didn't delete" : result ? "Deleted" : "Deleting"} an event`);
+    case "web_search": {
+      const n = result && !err ? (result.match(/^\d+\. /gm) ?? []).length : undefined;
+      return r(`${result ? "Searched" : "Searching"} the web for “${short(a.query, 50)}”`, n === undefined ? undefined : `${n} result${n === 1 ? "" : "s"}`);
+    }
+    case "web_fetch": {
+      let host = String(a.url ?? "");
+      try { host = new URL(/^https?:/.test(host) ? host : `https://${host}`).hostname.replace(/^www\./, ""); } catch {}
+      return r(`${result ? "Read" : "Reading"} ${short(host, 50)}`);
+    }
+    case "remember":
+      return r(`${result ? "Remembered" : "Remembering"}: ${short(a.fact, 60)}`);
+    case "forget":
+      return r(`Forgot fact #${a.id}`);
+    case "browser_open":
+      return r(`${result ? "Opened" : "Opening"} ${short(String(a.url ?? "").replace(/^https?:\/\//, ""), 50)}`);
+    case "browser_read":
+      return r("Reading the page");
+    case "browser_click":
+      return r(`${denied ? "Didn't click" : result ? "Clicked" : "Clicking"} “${short(a.element ?? "something", 50)}”`);
+    case "browser_type":
+      return r(`${result ? "Typed into" : "Typing into"} “${short(a.element ?? "a field", 50)}”`);
+    case "browser_select":
+      return r(`Picking ${short(people(a.values), 40)} in “${short(a.element ?? "a list", 40)}”`);
+    case "browser_press":
+      return r(`Pressing ${short(a.key, 20)}`);
+    case "browser_back":
+      return r("Going back");
+    case "browser_ask_user":
+      return r(result ? "You took over the browser" : "Waiting for you in the browser", short(a.reason, 80));
     case "schedule_task":
       return r(`Scheduling “${short(a.title ?? "a task", 50)}”`);
     case "list_tasks":
