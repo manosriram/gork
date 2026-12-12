@@ -87,6 +87,7 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var approval: String? = nil
     var exit_code: Int? = nil
     var output: String? = nil
+    var kind: String? = nil // "email" for email actions
 }
 
 /// A command waiting for the user's yes or no.
@@ -98,6 +99,7 @@ struct Approval: Codable, Hashable, Identifiable {
     let reason: String
     let conversation_id: Int
     let created_at: Double
+    var kind: String? = nil
 }
 
 /// Shown in chat when a bot schedules something.

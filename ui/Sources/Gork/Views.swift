@@ -428,12 +428,14 @@ struct ShellCardView: View {
     let card: ShellCard
     @State private var showOutput = false
 
+    private var email: Bool { card.kind == "email" }
     private var status: (String, Color) {
         switch card.status {
         case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
-        case "running": return ("Running…", t.muted)
-        case "denied": return ("Not run — you said no", t.muted)
+        case "running": return (email ? "Working…" : "Running…", t.muted)
+        case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
         default:
+            if email { return (card.output ?? "Done", Color(hex: "#2F9E44")) }
             guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#E8590C")) }
             return code == 0 ? ("Done", Color(hex: "#2F9E44")) : ("Finished with exit code \(code)", Color(hex: "#E8590C"))
         }
@@ -442,7 +444,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "terminal")
+                Image(systemName: email ? "envelope" : "terminal")
                     .font(.ui(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
@@ -453,14 +455,14 @@ struct ShellCardView: View {
                 }
                 Spacer(minLength: 8)
                 if card.status == "running" { ProgressView().controlSize(.small) }
-                if card.status == "done", let out = card.output, !out.isEmpty {
+                if card.status == "done", !email, let out = card.output, !out.isEmpty {
                     Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
                         .buttonStyle(.plain)
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(t.accent)
                 }
             }
-            CommandText(command: card.command)
+            CommandText(command: card.command, email: email)
             if showOutput, let out = card.output {
                 ScrollView {
                     Text(out)
@@ -472,7 +474,7 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, email: email) }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: 540, alignment: .leading)
@@ -484,27 +486,29 @@ struct ShellCardView: View {
 struct CommandText: View {
     @Environment(\.theme) private var t
     let command: String
+    var email = false
     var body: some View {
         Text(command)
-            .font(.system(size: 12, design: .monospaced))
+            .font(email ? .ui(size: 13) : .system(size: 12, design: .monospaced))
             .textSelection(.enabled)
-            .lineLimit(6)
+            .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
-/// Run it / Don't run for a pending command. Used in chat and in the Today panel.
+/// Yes / no for a pending command or email action. Used in chat and in the Today panel.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     let id: String
+    var email = false
     @State private var answered = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Button("Run it") { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
-            Button("Don't run") { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
+            Button(email ? "Approve" : "Run it") { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
+            Button(email ? "Don't" : "Don't run") { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
         }
         .disabled(answered)
     }

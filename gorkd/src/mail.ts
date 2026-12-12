@@ -1,0 +1,376 @@
+import { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
+import nodemailer from "nodemailer";
+import MailComposer from "nodemailer/lib/mail-composer";
+import type { Bot, Db } from "./db";
+import type { Tool, ToolCall } from "./llm";
+import { approvals, type ShellCard } from "./shell";
+
+// ---- Accounts: any number, Gmail or any IMAP/SMTP provider. Passwords live in the OS keychain. ----
+
+type Server = { host: string; port: number };
+export type MailAccount = { id: string; email: string; label: string; provider: string; username: string; imap: Server; smtp: Server };
+
+export const MAIL_PROVIDERS = [
+  { id: "gmail", name: "Gmail", imap: { host: "imap.gmail.com", port: 993 }, smtp: { host: "smtp.gmail.com", port: 465 }, help: "Use an app password from myaccount.google.com/apppasswords (needs 2-Step Verification)." },
+  { id: "icloud", name: "iCloud", imap: { host: "imap.mail.me.com", port: 993 }, smtp: { host: "smtp.mail.me.com", port: 587 }, help: "Use an app-specific password from account.apple.com." },
+  { id: "fastmail", name: "Fastmail", imap: { host: "imap.fastmail.com", port: 993 }, smtp: { host: "smtp.fastmail.com", port: 465 }, help: "Use an app password from Fastmail's Settings › Privacy & Security." },
+  { id: "yahoo", name: "Yahoo", imap: { host: "imap.mail.yahoo.com", port: 993 }, smtp: { host: "smtp.mail.yahoo.com", port: 465 }, help: "Use an app password from Yahoo's Account Security page." },
+  { id: "custom", name: "Other (IMAP/SMTP)", imap: { host: "", port: 993 }, smtp: { host: "", port: 465 }, help: "Your provider's IMAP and SMTP servers. Port 993/465 use TLS, 143/587 use STARTTLS." },
+];
+
+/** Overridable in tests. */
+export const mailSecrets = {
+  get: (id: string) => Bun.secrets.get({ service: "gork", name: `mail:${id}` }),
+  set: (id: string, value: string) => Bun.secrets.set({ service: "gork", name: `mail:${id}`, value }),
+  delete: (id: string) => Bun.secrets.delete({ service: "gork", name: `mail:${id}` }),
+};
+
+export const mailAccounts = (db: Db): MailAccount[] => JSON.parse(db.getSetting("mail_accounts") ?? "[]");
+const saveAccounts = (db: Db, list: MailAccount[]) => db.setSetting("mail_accounts", JSON.stringify(list));
+
+const isHost = (h: unknown): h is string => typeof h === "string" && /^[a-z0-9.-]+$/i.test(h);
+const isPort = (p: unknown): p is number => Number.isInteger(p) && (p as number) > 0 && (p as number) < 65536;
+
+/** Validates, checks the login works (IMAP and SMTP), then saves. Returns an error message or the account. */
+export async function addMailAccount(db: Db, body: Record<string, any>): Promise<string | MailAccount> {
+  const p = MAIL_PROVIDERS.find((x) => x.id === body.provider);
+  if (!p) return `provider must be one of: ${MAIL_PROVIDERS.map((x) => x.id).join(", ")}`;
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "email must be an email address";
+  const password = typeof body.password === "string" ? body.password.replace(/\s+/g, p.id === "gmail" ? "" : " ").trim() : "";
+  if (!password) return "password is required";
+  if (mailAccounts(db).some((a) => a.id === email)) return `${email} is already connected`;
+  const custom = p.id === "custom";
+  const imap = custom ? { host: body.imap_host, port: Number(body.imap_port) } : p.imap;
+  const smtp = custom ? { host: body.smtp_host, port: Number(body.smtp_port) } : p.smtp;
+  if (!isHost(imap.host) || !isPort(imap.port)) return "IMAP server and port are required";
+  if (!isHost(smtp.host) || !isPort(smtp.port)) return "SMTP server and port are required";
+  const username = typeof body.username === "string" && body.username.trim() ? body.username.trim() : email;
+  const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 40) : p.id === "custom" ? email.split("@")[1]! : p.name;
+  const acct: MailAccount = { id: email, email, label, provider: p.id, username, imap, smtp };
+  try {
+    await mailOps.verify(acct, password);
+  } catch (e) {
+    return `Couldn't sign in: ${(e as Error).message}`;
+  }
+  try {
+    await mailSecrets.set(acct.id, password);
+  } catch {
+    return "No OS keychain on this machine to store the password";
+  }
+  saveAccounts(db, [...mailAccounts(db), acct]);
+  return acct;
+}
+
+export async function removeMailAccount(db: Db, id: string) {
+  const list = mailAccounts(db);
+  if (!list.some((a) => a.id === id)) return false;
+  saveAccounts(db, list.filter((a) => a.id !== id));
+  await mailSecrets.delete(id).catch(() => {});
+  return true;
+}
+
+// ---- Talking to servers. `mailOps` is swapped for a fake in tests. ----
+
+export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean };
+export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; message_id?: string; references?: string[] };
+export type Search = { mailbox: string; query?: string; from?: string; unread?: boolean; since?: Date; limit: number };
+export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number } };
+export type Action = "read" | "unread" | "archive" | "trash";
+
+async function withImap<T>(a: MailAccount, pass: string, fn: (c: ImapFlow) => Promise<T>): Promise<T> {
+  const c = new ImapFlow({ host: a.imap.host, port: a.imap.port, secure: a.imap.port === 993, auth: { user: a.username, pass }, logger: false });
+  await c.connect();
+  try {
+    return await fn(c);
+  } finally {
+    await c.logout().catch(() => {});
+  }
+}
+
+async function special(c: ImapFlow, use: string) {
+  return (await c.list()).find((b) => b.specialUse === use)?.path;
+}
+
+const addr = (v: any) => (v ? (Array.isArray(v) ? v : [v]).map((x) => x.text).join(", ") : "");
+const stripHtml = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
+
+async function compose(a: MailAccount, pass: string, m: Outgoing): Promise<{ raw: Buffer; to: string[] }> {
+  let subject = m.subject;
+  let reply: { inReplyTo?: string; references?: string[] } = {};
+  if (m.reply) {
+    const orig = await mailOps.read(a, pass, m.reply.mailbox, m.reply.uid);
+    if (orig.message_id) reply = { inReplyTo: orig.message_id, references: [...(orig.references ?? []), orig.message_id] };
+    if (!subject) subject = /^re:/i.test(orig.subject) ? orig.subject : `Re: ${orig.subject}`;
+  }
+  const raw = await new MailComposer({ from: a.email, to: m.to, cc: m.cc, subject, text: m.body, ...reply }).compile().build();
+  return { raw, to: [...m.to, ...m.cc] };
+}
+
+export const mailOps = {
+  async verify(a: MailAccount, pass: string) {
+    await withImap(a, pass, async () => {});
+    const t = nodemailer.createTransport({ host: a.smtp.host, port: a.smtp.port, secure: a.smtp.port === 465, auth: { user: a.username, pass } });
+    await t.verify();
+    t.close();
+  },
+  async search(a: MailAccount, pass: string, s: Search): Promise<Summary[]> {
+    return withImap(a, pass, async (c) => {
+      const lock = await c.getMailboxLock(s.mailbox);
+      try {
+        const q: any = {};
+        if (s.query) Object.assign(q, a.provider === "gmail" ? { gmraw: s.query } : { or: [{ subject: s.query }, { body: s.query }, { from: s.query }] });
+        if (s.from) q.from = s.from;
+        if (s.unread) q.seen = false;
+        if (s.since) q.since = s.since;
+        const uids = ((await c.search(Object.keys(q).length ? q : { all: true }, { uid: true })) || []).slice(-s.limit);
+        const out: Summary[] = [];
+        if (uids.length)
+          for await (const m of c.fetch(uids, { envelope: true, flags: true }, { uid: true }))
+            out.push({
+              account: a.id,
+              mailbox: s.mailbox,
+              uid: m.uid,
+              from: m.envelope?.from?.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ") ?? "",
+              subject: m.envelope?.subject ?? "",
+              date: m.envelope?.date ? new Date(m.envelope.date).toISOString() : "",
+              unread: !m.flags?.has("\\Seen"),
+            });
+        return out.reverse();
+      } finally {
+        lock.release();
+      }
+    });
+  },
+  async read(a: MailAccount, pass: string, mailbox: string, uid: number): Promise<Full> {
+    return withImap(a, pass, async (c) => {
+      const lock = await c.getMailboxLock(mailbox);
+      try {
+        const m = await c.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
+        if (!m || !m.source) throw new Error(`no message ${uid} in ${mailbox}`);
+        const p = await simpleParser(m.source);
+        const refs = typeof p.references === "string" ? [p.references] : p.references;
+        return {
+          account: a.id,
+          mailbox,
+          uid,
+          from: addr(p.from),
+          to: addr(p.to),
+          cc: addr(p.cc),
+          subject: p.subject ?? "",
+          date: p.date?.toISOString() ?? "",
+          unread: !m.flags?.has("\\Seen"),
+          text: (p.text || (p.html ? stripHtml(p.html) : "")).trim(),
+          attachments: p.attachments.map((x) => x.filename ?? "attachment"),
+          message_id: p.messageId,
+          references: refs,
+        };
+      } finally {
+        lock.release();
+      }
+    });
+  },
+  async send(a: MailAccount, pass: string, m: Outgoing) {
+    const { raw, to } = await compose(a, pass, m);
+    const t = nodemailer.createTransport({ host: a.smtp.host, port: a.smtp.port, secure: a.smtp.port === 465, auth: { user: a.username, pass } });
+    await t.sendMail({ envelope: { from: a.email, to }, raw });
+    t.close();
+    // Gmail files sent mail itself; other servers need a copy in Sent.
+    if (a.provider !== "gmail")
+      await withImap(a, pass, async (c) => {
+        const sent = await special(c, "\\Sent");
+        if (sent) await c.append(sent, raw, ["\\Seen"]);
+      }).catch(() => {});
+  },
+  async draft(a: MailAccount, pass: string, m: Outgoing) {
+    const { raw } = await compose(a, pass, m);
+    await withImap(a, pass, async (c) => {
+      const drafts = await special(c, "\\Drafts");
+      if (!drafts) throw new Error("this account has no Drafts folder");
+      await c.append(drafts, raw, ["\\Draft", "\\Seen"]);
+    });
+  },
+  async update(a: MailAccount, pass: string, mailbox: string, uids: number[], action: Action) {
+    await withImap(a, pass, async (c) => {
+      const target = action === "trash" ? await special(c, "\\Trash") : action === "archive" ? (await special(c, "\\Archive")) ?? (await special(c, "\\All")) : undefined;
+      if ((action === "trash" || action === "archive") && !target) throw new Error(`this account has no ${action === "trash" ? "Trash" : "Archive"} folder`);
+      const lock = await c.getMailboxLock(mailbox);
+      try {
+        const set = uids.join(",");
+        if (action === "read") await c.messageFlagsAdd(set, ["\\Seen"], { uid: true });
+        else if (action === "unread") await c.messageFlagsRemove(set, ["\\Seen"], { uid: true });
+        else await c.messageMove(set, target!, { uid: true });
+      } finally {
+        lock.release();
+      }
+    });
+  },
+  /** Whether this account has sent mail to `address` before (searches Sent). */
+  async sentTo(a: MailAccount, pass: string, address: string) {
+    return withImap(a, pass, async (c) => {
+      const sent = await special(c, "\\Sent");
+      if (!sent) return false;
+      const lock = await c.getMailboxLock(sent);
+      try {
+        return ((await c.search({ to: address }, { uid: true })) || []).length > 0;
+      } finally {
+        lock.release();
+      }
+    });
+  },
+};
+
+// ---- Tools ----
+
+export const hasEmail = (bot: Bot) => !!bot.is_master || bot.skills.includes("email");
+
+export function mailGuide(db: Db) {
+  const list = mailAccounts(db);
+  if (!list.length) return "No email accounts are connected yet. If the user asks for email, tell them to add one in Settings › Email.";
+  return `Email accounts you can use (pass the id as "account"):\n${list.map((a) => `- ${a.id} (${a.label})`).join("\n")}
+Search before reading; read a message before replying to it. Prefer drafting when the user hasn't clearly asked to send.
+Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.`;
+}
+
+const acctProp = (db: Db) => ({ type: "string", enum: mailAccounts(db).map((a) => a.id), description: "Account id" });
+const outgoing = (db: Db) => ({
+  account: acctProp(db),
+  to: { type: "array", items: { type: "string" }, description: "Recipient addresses" },
+  cc: { type: "array", items: { type: "string" } },
+  subject: { type: "string", description: "Subject (may be empty when replying: it becomes Re: …)" },
+  body: { type: "string", description: "Plain-text body" },
+  reply_to_uid: { type: "number", description: "uid of the message this replies to (threads it)" },
+  mailbox: { type: "string", description: "Mailbox of reply_to_uid (default INBOX)" },
+});
+
+export function mailTools(db: Db): Tool[] {
+  if (!mailAccounts(db).length) return [];
+  const fn = (name: string, description: string, properties: object, required: string[]): Tool => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } });
+  return [
+    fn("email_search", "List messages, newest first. With no account, searches every account.", {
+      account: acctProp(db),
+      mailbox: { type: "string", description: "Default INBOX" },
+      query: { type: "string", description: "Words to look for (Gmail accounts take Gmail search syntax)" },
+      from: { type: "string" },
+      unread_only: { type: "boolean" },
+      since: { type: "string", description: "YYYY-MM-DD" },
+      limit: { type: "number", description: "Default 20, max 50" },
+    }, []),
+    fn("email_read", "Read one message in full.", { account: acctProp(db), uid: { type: "number" }, mailbox: { type: "string", description: "Default INBOX" } }, ["account", "uid"]),
+    fn("email_draft", "Save a draft in the account's Drafts folder for the user to review and send.", outgoing(db), ["account", "to", "body"]),
+    fn("email_send", "Send an email as the user.", outgoing(db), ["account", "to", "body"]),
+    fn("email_update", "Mark messages read or unread, archive them, or move them to the Trash.", {
+      account: acctProp(db),
+      uids: { type: "array", items: { type: "number" } },
+      action: { type: "string", enum: ["read", "unread", "archive", "trash"] },
+      mailbox: { type: "string", description: "Default INBOX" },
+    }, ["account", "uids", "action"]),
+  ];
+}
+export const MAIL_TOOL_NAMES = new Set(["email_search", "email_read", "email_draft", "email_send", "email_update"]);
+
+const TEXT_CAP = 8000;
+const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? [v] : []).map(String).map((s) => s.trim()).filter(Boolean);
+const isAddr = (s: string) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s);
+
+/** Runs one email tool call. Sends and trashing go through the approval card (as `card`). */
+export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
+  let a: Record<string, any>;
+  try {
+    a = JSON.parse(call.arguments || "{}");
+  } catch {
+    return { result: "Error: arguments were not valid JSON" };
+  }
+  const accounts = mailAccounts(db);
+  const pick = (id: unknown) => accounts.find((x) => x.id === String(id ?? "").toLowerCase());
+  const pass = async (acct: MailAccount) => {
+    const p = await mailSecrets.get(acct.id);
+    if (!p) throw new Error(`no password stored for ${acct.id}; reconnect it in Settings › Email`);
+    return p;
+  };
+  const mailbox = typeof a.mailbox === "string" && a.mailbox.trim() ? a.mailbox.trim() : "INBOX";
+  try {
+    switch (call.name) {
+      case "email_search": {
+        const targets = a.account ? [pick(a.account)] : accounts;
+        if (targets.some((t) => !t)) return { result: `Error: unknown account ${a.account}` };
+        const since = typeof a.since === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.since) ? new Date(a.since + "T00:00:00") : undefined;
+        const s: Search = { mailbox, query: a.query || undefined, from: a.from || undefined, unread: !!a.unread_only, since, limit: Math.min(50, Math.max(1, Number(a.limit) || 20)) };
+        const results = await Promise.all(targets.map(async (t) => mailOps.search(t!, await pass(t!), s).catch((e) => `${t!.id}: ${(e as Error).message}`)));
+        const found = results.flatMap((r) => (typeof r === "string" ? [] : r)).sort((x, y) => y.date.localeCompare(x.date)).slice(0, s.limit);
+        const errs = results.filter((r) => typeof r === "string");
+        const lines = found.map((m) => `[${m.account} uid ${m.uid}]${m.unread ? " (unread)" : ""} ${m.date.slice(0, 16).replace("T", " ")} · ${m.from} · ${m.subject || "(no subject)"}`);
+        return { result: [lines.length ? lines.join("\n") : "No messages found.", ...errs.map((e) => `Error for ${e}`)].join("\n") };
+      }
+      case "email_read": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const m = await mailOps.read(acct, await pass(acct), mailbox, Number(a.uid));
+        const text = m.text.length > TEXT_CAP ? m.text.slice(0, TEXT_CAP) + "\n…(cut)" : m.text;
+        return { result: `From: ${m.from}\nTo: ${m.to}${m.cc ? `\nCc: ${m.cc}` : ""}\nDate: ${m.date}\nSubject: ${m.subject}${m.attachments.length ? `\nAttachments: ${m.attachments.join(", ")}` : ""}\n\n${text}` };
+      }
+      case "email_draft":
+      case "email_send": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const to = list(a.to), cc = list(a.cc);
+        const bad = [...to, ...cc].find((x) => !isAddr(x));
+        if (!to.length) return { result: "Error: to is required" };
+        if (bad) return { result: `Error: ${bad} is not an email address` };
+        const body = typeof a.body === "string" ? a.body : "";
+        if (!body.trim()) return { result: "Error: body is required" };
+        const m: Outgoing = { to, cc, subject: typeof a.subject === "string" ? a.subject : "", body, reply: a.reply_to_uid ? { mailbox, uid: Number(a.reply_to_uid) } : undefined };
+        const p = await pass(acct);
+        const send = call.name === "email_send";
+        const summary = `From: ${acct.email}\nTo: ${to.join(", ")}${cc.length ? `\nCc: ${cc.join(", ")}` : ""}\nSubject: ${m.subject || (m.reply ? "(reply)" : "(no subject)")}\n\n${body}`;
+        const c: ShellCard = { id: call.id, kind: "email", command: summary, reason: send ? `Send email to ${to.join(", ")}` : `Draft to ${to.join(", ")}`, status: "running" };
+        if (send) {
+          // Auto mode sends to people you've written to before; anything else waits for the user.
+          const known = bot.auto_mode && (await Promise.all([...to, ...cc].map((x) => mailOps.sentTo(acct, p, x)))).every(Boolean);
+          if (!known) {
+            const ok = await ask(bot, c, conversationId, card);
+            if (!ok) return { result: "The user did not approve sending this email, so it wasn't sent. Don't retry; offer to save it as a draft.", card: { ...c, status: "denied" } };
+          } else card(c);
+          await mailOps.send(acct, p, m);
+        } else {
+          card(c);
+          await mailOps.draft(acct, p, m);
+        }
+        const done: ShellCard = { ...c, status: "done", output: send ? "Sent" : "Saved to Drafts" };
+        card(done);
+        return { result: send ? "Sent." : "Draft saved in the account's Drafts folder.", card: done };
+      }
+      case "email_update": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const uids = (Array.isArray(a.uids) ? a.uids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+        const action = a.action as Action;
+        if (!uids.length) return { result: "Error: uids is required" };
+        if (!["read", "unread", "archive", "trash"].includes(action)) return { result: "Error: action must be read, unread, archive or trash" };
+        const p = await pass(acct);
+        if (action === "trash") {
+          const c: ShellCard = { id: call.id, kind: "email", command: `Move ${uids.length} message${uids.length > 1 ? "s" : ""} in ${acct.email} / ${mailbox} to the Trash (uid ${uids.join(", ")})`, reason: "Move email to the Trash", status: "running" };
+          if (!bot.auto_mode && !(await ask(bot, c, conversationId, card))) return { result: "The user did not approve, so nothing was moved.", card: { ...c, status: "denied" } };
+          await mailOps.update(acct, p, mailbox, uids, action);
+          const done: ShellCard = { ...c, status: "done", output: "Moved to Trash" };
+          card(done);
+          return { result: "Moved to the Trash.", card: done };
+        }
+        await mailOps.update(acct, p, mailbox, uids, action);
+        return { result: `Done: ${action} ${uids.length} message(s).` };
+      }
+    }
+    return { result: `Error: unknown tool ${call.name}` };
+  } catch (e) {
+    return { result: `Error: ${(e as Error).message}` };
+  }
+}
+
+async function ask(bot: Bot, c: ShellCard, conversationId: number, card: (c: ShellCard) => void) {
+  const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command: c.command, reason: c.reason, kind: c.kind, conversation_id: conversationId });
+  card({ ...c, status: "pending", approval: approval.id });
+  const ok = await answer;
+  card(ok ? c : { ...c, status: "denied" });
+  return ok;
+}

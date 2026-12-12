@@ -1,5 +1,6 @@
 import type { Bot, Db, Delegation, Message, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
@@ -56,9 +57,9 @@ const now = () => {
 };
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
-export function toHistory(bot: Bot, msgs: Message[], guide?: string): ChatMessage[] {
+export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string): ChatMessage[] {
   const shell = hasShell(bot) ? SHELL_GUIDE : undefined;
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, shell, mail, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
       ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
@@ -83,8 +84,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const { db, bot } = o;
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
-  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...taskTools(bot, allBots)];
-  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined);
+  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...taskTools(bot, allBots)];
+  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined);
 
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
@@ -120,6 +121,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           if (d.delegation) delegations.push(d.delegation);
         } else if (call.name === "shell" && hasShell(bot)) {
           const r = await runShellTool(bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          if (r.card) shellCards.push(r.card);
+        } else if (MAIL_TOOL_NAMES.has(call.name) && hasEmail(bot)) {
+          const r = await runMailTool(db, bot, call, o.conversationId, (c) => o.send({ shell: c }));
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push(r.card);

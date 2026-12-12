@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { openDb, type Bot, type Db } from "./db";
+import { addMailAccount, mailAccounts, mailGuide, mailOps, mailSecrets, mailTools, removeMailAccount, runMailTool, type MailAccount, type Outgoing } from "./mail";
+import { approvals } from "./shell";
+
+// Fake servers and keychain: no network, no real keychain.
+const real = { ...mailOps }, realSecrets = { ...mailSecrets };
+let store: Map<string, string>;
+let sent: { account: string; m: Outgoing }[];
+let drafts: Outgoing[];
+let moved: string[];
+let knownRecipients: Set<string>;
+
+beforeEach(() => {
+  store = new Map();
+  sent = [];
+  drafts = [];
+  moved = [];
+  knownRecipients = new Set(["bob@example.com"]);
+  Object.assign(mailSecrets, {
+    get: async (id: string) => store.get(id) ?? null,
+    set: async (id: string, v: string) => void store.set(id, v),
+    delete: async (id: string) => store.delete(id),
+  });
+  Object.assign(mailOps, {
+    verify: async (_a: MailAccount, pass: string) => {
+      if (pass !== "right") throw new Error("Invalid credentials");
+    },
+    search: async (a: MailAccount) =>
+      a.provider === "gmail"
+        ? [{ account: a.id, mailbox: "INBOX", uid: 7, from: "Ann <ann@x.com>", subject: "Lunch?", date: "2026-12-10T10:00:00.000Z", unread: true }]
+        : [{ account: a.id, mailbox: "INBOX", uid: 3, from: "bank@y.com", subject: "Statement", date: "2026-12-11T09:00:00.000Z", unread: false }],
+    send: async (a: MailAccount, _p: string, m: Outgoing) => void sent.push({ account: a.id, m }),
+    draft: async (_a: MailAccount, _p: string, m: Outgoing) => void drafts.push(m),
+    update: async (_a: MailAccount, _p: string, mb: string, uids: number[], action: string) => void moved.push(`${action}:${mb}:${uids}`),
+    sentTo: async (_a: MailAccount, _p: string, x: string) => knownRecipients.has(x),
+  });
+});
+afterEach(() => {
+  Object.assign(mailOps, real);
+  Object.assign(mailSecrets, realSecrets);
+});
+
+async function twoAccounts() {
+  const db = openDb(":memory:");
+  expect(await addMailAccount(db, { provider: "gmail", email: "Me@Gmail.com", password: "ri ght" })).toMatchObject({ id: "me@gmail.com", label: "Gmail", imap: { host: "imap.gmail.com" } });
+  expect(await addMailAccount(db, { provider: "custom", email: "me@work.dev", password: "right", imap_host: "mail.work.dev", imap_port: 993, smtp_host: "mail.work.dev", smtp_port: 587 })).toMatchObject({ label: "work.dev", smtp: { port: 587 } });
+  return db;
+}
+const gork = (db: Db, patch: Partial<Bot> = {}) => ({ ...db.bots().find((b) => b.is_master)!, ...patch });
+const call = (name: string, args: object) => ({ id: "c" + Math.random(), name, arguments: JSON.stringify(args) });
+
+test("several accounts connect, Gmail and custom IMAP/SMTP; bad input and bad logins are refused", async () => {
+  const db = await twoAccounts();
+  expect(mailAccounts(db).map((a) => a.id)).toEqual(["me@gmail.com", "me@work.dev"]);
+  expect(store.get("me@gmail.com")).toBe("right"); // Gmail app passwords are pasted with spaces
+  expect(await addMailAccount(db, { provider: "gmail", email: "me@gmail.com", password: "right" })).toContain("already connected");
+  expect(await addMailAccount(db, { provider: "aol", email: "a@b.co", password: "x" })).toContain("provider must be");
+  expect(await addMailAccount(db, { provider: "gmail", email: "nope", password: "x" })).toContain("email address");
+  expect(await addMailAccount(db, { provider: "custom", email: "a@b.co", password: "right", imap_host: "bad host!", imap_port: 993 })).toContain("IMAP server");
+  expect(await addMailAccount(db, { provider: "fastmail", email: "a@b.co", password: "wrong" })).toBe("Couldn't sign in: Invalid credentials");
+  expect(mailAccounts(db)).toHaveLength(2);
+  expect(await removeMailAccount(db, "me@work.dev")).toBe(true);
+  expect(store.has("me@work.dev")).toBe(false);
+  expect(await removeMailAccount(db, "me@work.dev")).toBe(false);
+});
+
+test("tools and guide appear only once an account exists, listing every account", async () => {
+  expect(mailTools(openDb(":memory:"))).toEqual([]);
+  const db = await twoAccounts();
+  expect(mailTools(db).map((t) => t.function.name)).toEqual(["email_search", "email_read", "email_draft", "email_send", "email_update"]);
+  expect(mailGuide(db)).toContain("me@gmail.com (Gmail)");
+  expect(mailGuide(db)).toContain("me@work.dev (work.dev)");
+});
+
+test("search with no account covers all accounts, newest first", async () => {
+  const db = await twoAccounts();
+  const r = await runMailTool(db, gork(db), call("email_search", {}), 1, () => {});
+  expect(r.result.split("\n")).toEqual([
+    "[me@work.dev uid 3] 2026-12-11 09:00 · bank@y.com · Statement",
+    "[me@gmail.com uid 7] (unread) 2026-12-10 10:00 · Ann <ann@x.com> · Lunch?",
+  ]);
+});
+
+async function answerNext(ok: boolean) {
+  while (!approvals.list().length) await Bun.sleep(2);
+  const [a] = approvals.list();
+  expect(a.kind).toBe("email");
+  approvals.answer(a.id, ok);
+  return a;
+}
+
+test("sending asks first; approved sends, denied doesn't", async () => {
+  const db = await twoAccounts();
+  const args = { account: "me@gmail.com", to: ["bob@example.com"], subject: "Hi", body: "Hello Bob" };
+  const p = runMailTool(db, gork(db), call("email_send", args), 1, () => {});
+  expect((await answerNext(true)).command).toContain("To: bob@example.com\nSubject: Hi\n\nHello Bob");
+  expect((await p).card?.status).toBe("done");
+  expect(sent).toHaveLength(1);
+
+  const q = runMailTool(db, gork(db), call("email_send", args), 1, () => {});
+  await answerNext(false);
+  expect((await q).card?.status).toBe("denied");
+  expect(sent).toHaveLength(1);
+});
+
+test("auto mode sends to known recipients directly but still asks for someone new", async () => {
+  const db = await twoAccounts();
+  const bot = gork(db, { auto_mode: true });
+  await runMailTool(db, bot, call("email_send", { account: "me@gmail.com", to: ["bob@example.com"], body: "hi" }), 1, () => {});
+  expect(sent).toHaveLength(1);
+  expect(approvals.list()).toEqual([]);
+  const p = runMailTool(db, bot, call("email_send", { account: "me@gmail.com", to: ["bob@example.com"], cc: ["stranger@z.com"], body: "hi" }), 1, () => {});
+  await answerNext(true);
+  await p;
+  expect(sent).toHaveLength(2);
+});
+
+test("drafts never ask; trash asks unless auto mode; bad arguments are errors", async () => {
+  const db = await twoAccounts();
+  const d = await runMailTool(db, gork(db), call("email_draft", { account: "me@work.dev", to: "ann@x.com", body: "draft", reply_to_uid: 3 }), 1, () => {});
+  expect(d.result).toContain("Draft saved");
+  expect(drafts[0]).toMatchObject({ to: ["ann@x.com"], reply: { mailbox: "INBOX", uid: 3 } });
+
+  const t = runMailTool(db, gork(db), call("email_update", { account: "me@gmail.com", uids: [7], action: "trash" }), 1, () => {});
+  await answerNext(true);
+  await t;
+  await runMailTool(db, gork(db, { auto_mode: true }), call("email_update", { account: "me@gmail.com", uids: [8], action: "trash" }), 1, () => {});
+  await runMailTool(db, gork(db), call("email_update", { account: "me@gmail.com", uids: [9], action: "read" }), 1, () => {});
+  expect(moved).toEqual(["trash:INBOX:7", "trash:INBOX:8", "read:INBOX:9"]);
+
+  expect((await runMailTool(db, gork(db), call("email_send", { account: "x@y.z", to: ["a@b.co"], body: "x" }), 1, () => {})).result).toContain("unknown account");
+  expect((await runMailTool(db, gork(db), call("email_send", { account: "me@gmail.com", to: ["not-an-address"], body: "x" }), 1, () => {})).result).toContain("not an email address");
+  expect(approvals.list()).toEqual([]);
+});
+
+test("mail API: list providers and accounts, add, remove", async () => {
+  const { createServer } = await import("./main");
+  const db = openDb(":memory:");
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
+  try {
+    const u = (p: string) => new URL(p, srv.url);
+    const add = await fetch(u("/api/mail/accounts"), { method: "POST", body: JSON.stringify({ provider: "icloud", email: "me@icloud.com", password: "right" }) });
+    expect(add.status).toBe(201);
+    expect((await fetch(u("/api/mail/accounts"), { method: "POST", body: JSON.stringify({ provider: "icloud", email: "me2@icloud.com", password: "bad" }) })).status).toBe(400);
+    const list = await (await fetch(u("/api/mail"))).json();
+    expect(list.providers.map((p: any) => p.id)).toContain("custom");
+    expect(list.accounts.map((a: any) => a.id)).toEqual(["me@icloud.com"]);
+    expect(JSON.stringify(list)).not.toContain("right"); // never returns passwords
+    expect((await fetch(u("/api/mail/accounts/me%40icloud.com"), { method: "DELETE" })).status).toBe(200);
+    expect((await fetch(u("/api/mail/accounts/me%40icloud.com"), { method: "DELETE" })).status).toBe(404);
+  } finally {
+    srv.stop(true);
+  }
+});

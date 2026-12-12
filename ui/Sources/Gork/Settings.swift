@@ -47,6 +47,7 @@ struct SettingsPage: View {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
                 brain
+                EmailSettings()
                 HStack(alignment: .top, spacing: 18) {
                     look
                     server
