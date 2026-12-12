@@ -216,10 +216,14 @@ struct ChatView: View {
                     .frame(maxWidth: 820)
                     .frame(maxWidth: .infinity)
                 }
-                .onChange(of: model.messages.count) { proxy.scrollTo("bottom") }
-                .onChange(of: model.streaming) { proxy.scrollTo("bottom") }
-                .onChange(of: model.live.count) { proxy.scrollTo("bottom") }
-                .onChange(of: model.liveSteps) { proxy.scrollTo("bottom") }
+                // Open at the latest message and stay pinned there as replies grow.
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onChange(of: model.current) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: model.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             VStack(alignment: .leading, spacing: 10) {
                 if bot.isMaster && model.messages.isEmpty && !model.sending {
@@ -229,7 +233,7 @@ struct ChatView: View {
                         }
                     }
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, busy: model.sending, send: model.send, stop: model.stop)
+                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
             }
             .padding(.horizontal, 40).padding(.bottom, 24).padding(.top, 8)
             .frame(maxWidth: 820)
@@ -437,8 +441,21 @@ private struct Composer: View {
     let placeholder: String
     let text: Binding<String>
     let busy: Bool
+    let history: [String] // this chat's sent messages, oldest first
     let send: () -> Void
     let stop: () -> Void
+    @State private var recalled: Int? // index into history while browsing with ↑/↓
+
+    /// ↑ on an empty box (or while browsing) recalls older messages, ↓ newer ones; otherwise arrows move the caret.
+    private func recall(_ step: Int) -> KeyPress.Result {
+        let browsing = recalled.map { history.indices.contains($0) && history[$0] == text.wrappedValue } ?? false
+        guard browsing || (step < 0 && text.wrappedValue.isEmpty), !history.isEmpty else { return .ignored }
+        let next = (browsing ? recalled! : history.count) + step
+        if next >= history.count { recalled = nil; text.wrappedValue = ""; return .handled }
+        recalled = max(0, next)
+        text.wrappedValue = history[recalled!]
+        return .handled
+    }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
@@ -449,7 +466,10 @@ private struct Composer: View {
                 .lineLimit(1...8)
                 .padding(.vertical, 10)
                 .focused($focused)
-                .onSubmit(send)
+                .onSubmit { recalled = nil; send() }
+                .onKeyPress(.upArrow) { recall(-1) }
+                .onKeyPress(.downArrow) { recall(1) }
+                .onAppear { focused = true }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
