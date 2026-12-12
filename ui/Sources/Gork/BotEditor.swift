@@ -250,15 +250,15 @@ struct BotEditor: View {
             .padding(.top, 10)
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(AvatarArt.presetSets, id: \.title) { set in
-                    HStack(spacing: 6) {
-                        Text(set.title).font(.system(size: 12)).foregroundStyle(t.muted).frame(width: 64, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Text(set.title).font(.system(size: 13)).foregroundStyle(t.muted).frame(width: 66, alignment: .leading)
                         ForEach(set.items) { preset in
                             let on = m.isPicked(preset)
                             Button { m.pick(preset) } label: {
-                                AvatarView(tone: preset.tone, shape: preset.shape, mood: preset.mood, character: preset.character, size: 30)
-                                    .frame(width: 42, height: 42)
-                                    .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 10))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 1.5 : 1))
+                                AvatarView(tone: preset.tone, shape: preset.shape, mood: preset.mood, character: preset.character, size: 46)
+                                    .frame(width: 60, height: 60)
+                                    .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 2 : 1))
                             }
                             .buttonStyle(.plain)
                             .help("\(preset.name) · \(preset.kind)")
