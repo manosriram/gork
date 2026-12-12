@@ -72,6 +72,64 @@ struct Message: Codable, Identifiable, Hashable {
     let role: String
     let content: String
     var delegations: [Delegation]? = nil
+    var tasks: [TaskCard]? = nil
+}
+
+/// Shown in chat when a bot schedules something.
+struct TaskCard: Codable, Hashable, Identifiable {
+    let id: Int
+    let title: String
+    let action: String // remind | run
+    let when: String
+}
+
+/// Server times are unix milliseconds.
+func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
+
+struct TaskRun: Codable, Hashable, Identifiable {
+    let id: Int
+    let task_id: Int
+    let started_at: Double
+    let finished_at: Double?
+    let status: String // running | ok | error
+    let summary: String
+    let conversation_id: Int?
+    // Present in /api/today's "done" list.
+    var title: String? = nil
+    var bot_id: String? = nil
+    var action: String? = nil
+}
+
+struct GorkTask: Codable, Hashable, Identifiable {
+    let id: Int
+    let bot_id: String
+    let title: String
+    let prompt: String
+    let action: String // remind | run
+    let cron: String?
+    let run_at: Double?
+    let next_run_at: Double?
+    let enabled: Int
+    let when: String
+    let last: TaskRun?
+    let running: Bool
+
+    var isOn: Bool { enabled == 1 }
+    var repeats: Bool { cron != nil }
+    /// A one-time task that has already fired.
+    var finished: Bool { cron == nil && next_run_at == nil && last != nil }
+}
+
+struct Today: Codable {
+    let upcoming: [GorkTask]
+    let done: [TaskRun]
+}
+
+/// One event from GET /api/events.
+struct GorkEvent: Decodable {
+    let type: String // task_run | tasks_changed
+    let task: GorkTask?
+    let run: TaskRun?
 }
 
 struct ModelOption: Codable, Hashable {
@@ -103,6 +161,7 @@ struct StreamEvent: Decodable {
     let delegateDelta: DelegateDelta?
     /// A round's stream broke and is being re-run: reset the streamed text to this.
     let rewind: String?
+    let task: TaskCard?
 
     struct DelegateDelta: Decodable {
         let id: String
@@ -148,6 +207,27 @@ enum API {
         let (data, resp) = try await URLSession.shared.data(for: request(method, path, body: body))
         try check(data, resp)
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// gorkd's event stream. Ends when the connection drops; the caller reconnects.
+    static func events() -> AsyncThrowingStream<GorkEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var req = try request("GET", "api/events")
+                    req.timeoutInterval = 60 // gorkd pings every 15s
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    if let http = resp as? HTTPURLResponse, http.statusCode != 200 { throw APIError(message: "Events: HTTP \(http.statusCode)") }
+                    for try await line in bytes.lines where line.hasPrefix("data: ") {
+                        if let e = try? JSONDecoder().decode(GorkEvent.self, from: Data(line.dropFirst(6).utf8)) { continuation.yield(e) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     static func chat(conversation: Int, content: String) -> AsyncThrowingStream<StreamEvent, Error> {

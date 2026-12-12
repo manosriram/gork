@@ -2,6 +2,7 @@
 # build output
 ui/.build/
 ui/.swiftpm/
+ui/build/
 gorkd/dist/
 gorkd/node_modules/
 # local data

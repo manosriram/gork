@@ -25,6 +25,11 @@ export type Bot = {
   created_at: string;
 };
 export type Delegation = { id: string; bot: string; task: string; conversation_id: number; result: string };
+/** A non-delegate tool call, kept so the model sees it (and its result) when the chat continues. */
+export type ToolRecord = { id: string; name: string; arguments: string; result: string };
+/** Shown in chat when a bot schedules something. */
+export type TaskCard = { id: number; title: string; action: string; when: string };
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[] };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string };
 export type Message = {
   id: number;
@@ -32,6 +37,8 @@ export type Message = {
   role: "user" | "assistant";
   content: string;
   delegations?: Delegation[];
+  calls?: ToolRecord[];
+  tasks?: TaskCard[];
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
@@ -95,6 +102,18 @@ export function openDb(path: string) {
     role TEXT NOT NULL CHECK (role IN ('user','assistant')), content TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   db.run(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+  // Times are unix ms. A task has either cron (repeats) or run_at (once). action: remind = just notify; run = a bot does it.
+  db.run(`CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, prompt TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('remind','run')),
+    cron TEXT, run_at INTEGER, next_run_at INTEGER, enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL)`);
+  db.run(`CREATE TABLE IF NOT EXISTS task_runs (
+    id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL, finished_at INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('running','ok','error')), summary TEXT NOT NULL DEFAULT '',
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL)`);
+  db.run("CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, id)");
 
   // Columns added after M1: add them to databases created before.
   const addColumn = (table: string, col: string, def: string) => {
@@ -152,12 +171,15 @@ export function openDb(path: string) {
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
     messages: (conversationId: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),
-    addMessage: (conversationId: number, role: Message["role"], content: string, meta?: { delegations: Delegation[] }) =>
-      toMessage(
+    addMessage: (conversationId: number, role: Message["role"], content: string, meta?: MessageMeta) => {
+      // Only non-empty lists are stored.
+      const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v?.length));
+      return toMessage(
         db
           .query("INSERT INTO messages (conversation_id, role, content, meta) VALUES (?, ?, ?, ?) RETURNING *")
-          .get(conversationId, role, content, meta?.delegations.length ? JSON.stringify(meta) : null),
-      ),
+          .get(conversationId, role, content, Object.keys(kept).length ? JSON.stringify(kept) : null),
+      );
+    },
     getSetting: (key: string) => (db.query("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | null)?.value ?? null,
     setSetting: (key: string, value: string) =>
       db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value]),

@@ -5,6 +5,7 @@ import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 
 const SECRET = { service: "gork", name: "model-api-key" };
 
@@ -38,8 +39,15 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
 
-export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn }) {
+export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean }) {
   const chat = opts.chat ?? streamChat;
+  const tasks = taskStore(db);
+  const scheduler = createScheduler(db, async (bot, conversationId) => {
+    const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send: () => {} });
+    return { text: r.message?.content ?? "", error: r.error };
+  });
+  if (opts.scheduler !== false) scheduler.start();
+  const taskOr404 = (id: string) => tasks.task(Number(id));
 
   return Bun.serve({
     hostname: opts.hostname,
@@ -143,6 +151,103 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return new Response(stream, {
             headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
           });
+        },
+      },
+
+      "/api/tasks": {
+        GET: () => json(tasks.tasks().map(tasks.view)),
+      },
+
+      "/api/tasks/:id": {
+        PUT: async (req) => {
+          const t = taskOr404(req.params.id);
+          if (!t) return bad("Unknown task", 404);
+          const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+          if (!body) return bad("JSON body required");
+          const fields: Parameters<typeof tasks.update>[1] = {};
+          for (const k of ["title", "prompt"] as const) {
+            if (body[k] === undefined) continue;
+            if (typeof body[k] !== "string" || !(body[k] as string).trim()) return bad(`${k} must be non-empty text`);
+            fields[k] = (body[k] as string).trim();
+          }
+          if (body.cron !== undefined || body.at !== undefined) {
+            const sched = checkSchedule(body);
+            if (typeof sched === "string") return bad(sched);
+            Object.assign(fields, sched, { enabled: 1 });
+          }
+          if (body.enabled !== undefined) {
+            if (typeof body.enabled !== "boolean") return bad("enabled must be true or false");
+            fields.enabled = body.enabled ? 1 : 0;
+            // Pausing clears the next run; resuming a repeating task picks the next time from now.
+            if (!body.enabled) fields.next_run_at = null;
+            else if (t.cron && !fields.cron) fields.next_run_at = Bun.cron.parse(t.cron, new Date()).getTime();
+            else if (t.run_at && !fields.run_at) fields.next_run_at = t.run_at > Date.now() ? t.run_at : null;
+          }
+          return json(tasks.view(tasks.update(t.id, fields)));
+        },
+        DELETE: (req) => (tasks.remove(Number(req.params.id)) ? json({ ok: true }) : bad("Unknown task", 404)),
+      },
+
+      "/api/tasks/:id/runs": {
+        GET: (req) => (taskOr404(req.params.id) ? json(tasks.runs(Number(req.params.id))) : bad("Unknown task", 404)),
+      },
+
+      "/api/tasks/:id/run": {
+        // Run now. A one-time task that hasn't fired yet counts as done after this.
+        POST: (req) => {
+          const t = taskOr404(req.params.id);
+          if (!t) return bad("Unknown task", 404);
+          if (!t.cron) tasks.update(t.id, { next_run_at: null });
+          void scheduler.execute(t);
+          return json({ ok: true }, 202);
+        },
+      },
+
+      "/api/today": {
+        GET: () => {
+          const midnight = new Date();
+          midnight.setHours(0, 0, 0, 0);
+          const upcoming = tasks
+            .tasks()
+            .filter((t) => t.enabled && t.next_run_at && t.next_run_at < Date.now() + 7 * 86_400_000)
+            .slice(0, 6)
+            .map(tasks.view);
+          return json({ upcoming, done: tasks.runsSince(midnight.getTime()).filter((r: any) => r.status !== "running") });
+        },
+      },
+
+      "/api/events": {
+        // Server-sent events: task runs (for notifications) and "tasks_changed" (to refresh lists).
+        GET: (req) => {
+          const enc = new TextEncoder();
+          let off = () => {};
+          let ping: ReturnType<typeof setInterval>;
+          const stream = new ReadableStream<Uint8Array>({
+            start(ctrl) {
+              const write = (s: string) => {
+                try {
+                  ctrl.enqueue(enc.encode(s));
+                } catch {
+                  close();
+                }
+              };
+              const close = () => {
+                off();
+                clearInterval(ping);
+              };
+              off = events.on((e: GorkEvent) =>
+                write(`data: ${JSON.stringify(e.type === "task_run" ? { ...e, task: tasks.view(e.task) } : e)}\n\n`),
+              );
+              ping = setInterval(() => write(": ping\n\n"), 15_000);
+              write(": hello\n\n");
+              req.signal.addEventListener("abort", close);
+            },
+            cancel() {
+              off();
+              clearInterval(ping);
+            },
+          });
+          return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
         },
       },
 

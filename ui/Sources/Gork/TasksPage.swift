@@ -1,0 +1,506 @@
+import SwiftUI
+
+// MARK: - Formatting
+
+/// "Today 6:00 PM", "Tomorrow 8:00 AM", "Mon 9:00 AM", or "1 Jan, 9:00 AM".
+func friendlyTime(_ d: Date) -> String {
+    let cal = Calendar.current
+    let time = d.formatted(date: .omitted, time: .shortened)
+    if cal.isDateInToday(d) { return "Today \(time)" }
+    if cal.isDateInTomorrow(d) { return "Tomorrow \(time)" }
+    if cal.isDateInYesterday(d) { return "Yesterday \(time)" }
+    if abs(d.timeIntervalSinceNow) < 6 * 86_400 { return "\(d.formatted(.dateTime.weekday(.abbreviated))) \(time)" }
+    return d.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+}
+
+private func duration(_ run: TaskRun) -> String? {
+    guard let end = run.finished_at else { return nil }
+    let s = Int((end - run.started_at) / 1000)
+    return s < 60 ? "\(s) s" : "\(s / 60) m \(String(format: "%02d", s % 60)) s"
+}
+
+private func statusColor(_ status: String) -> Color {
+    switch status {
+    case "ok": Color(hex: "#2F9E44")
+    case "error": Color(hex: "#E8590C")
+    default: Color(hex: "#4F46E5")
+    }
+}
+
+// MARK: - Model
+
+@MainActor
+final class TasksModel: ObservableObject {
+    enum Tab: String, CaseIterable { case recurring = "Recurring", once = "One-time", done = "Done" }
+
+    @Published var tasks: [GorkTask] = []
+    @Published var tab: Tab = .recurring
+    @Published var selected: Int?
+    @Published var runs: [TaskRun] = []
+    @Published var error: String?
+    @Published var loaded = false
+
+    func items(_ tab: Tab) -> [GorkTask] {
+        switch tab {
+        case .recurring: tasks.filter(\.repeats)
+        case .once: tasks.filter { !$0.repeats && !$0.finished }
+        case .done: tasks.filter(\.finished)
+        }
+    }
+
+    var current: GorkTask? { tasks.first { $0.id == selected } }
+
+    func load() async {
+        do {
+            tasks = try await API.get("api/tasks")
+            error = nil
+            if !loaded {
+                loaded = true
+                // Open on the first tab that has something.
+                if items(tab).isEmpty, let t = Tab.allCases.first(where: { !items($0).isEmpty }) { tab = t }
+            }
+            if current == nil || !items(tab).contains(where: { $0.id == selected }) { selected = items(tab).first?.id }
+            await loadRuns()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func loadRuns() async {
+        guard let id = selected else { runs = []; return }
+        runs = (try? await API.get("api/tasks/\(id)/runs")) ?? []
+    }
+
+    func setEnabled(_ task: GorkTask, _ on: Bool) async {
+        await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: ["enabled": on]) }
+    }
+
+    func runNow(_ task: GorkTask) async {
+        await act { let _: [String: Bool] = try await API.send("POST", "api/tasks/\(task.id)/run") }
+    }
+
+    func delete(_ task: GorkTask) async {
+        await act { let _: [String: Bool] = try await API.send("DELETE", "api/tasks/\(task.id)") }
+    }
+
+    private func act(_ f: () async throws -> Void) async {
+        do {
+            try await f()
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Page
+
+struct TasksPage: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    @StateObject private var m = TasksModel()
+    @State private var editing: GorkTask?
+    @State private var confirmDelete: GorkTask?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tasks").font(.system(size: 28, weight: .bold)).tracking(-0.6)
+                Text("Things your bots do on repeat. Just say “every Monday…” in chat to add one.")
+                    .font(.system(size: 15)).foregroundStyle(t.muted)
+            }
+            tabs
+            if let error = m.error {
+                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Color(hex: "#E8590C")).textSelection(.enabled)
+            }
+            if m.loaded && m.items(m.tab).isEmpty {
+                empty
+            } else {
+                HStack(alignment: .top, spacing: 18) {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(m.items(m.tab)) { row($0) }
+                        }
+                        .padding(2)
+                    }
+                    .scrollIndicators(.never)
+                    if let task = m.current { detail(task).frame(width: 400) }
+                }
+            }
+        }
+        .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
+        .frame(maxWidth: 1180, maxHeight: .infinity, alignment: .topLeading)
+        .task(id: root.taskTick) { await m.load() }
+        .onChange(of: m.selected) { Task { await m.loadRuns() } }
+        .onChange(of: m.tab) {
+            m.selected = m.items(m.tab).first?.id
+        }
+        .sheet(item: $editing) { task in
+            ScheduleEditor(task: task) { changed in
+                editing = nil
+                if changed { Task { await m.load() } }
+            }
+            .environment(\.theme, t)
+        }
+        .alert("Delete \(confirmDelete?.title ?? "")?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { task in
+            Button("Delete", role: .destructive) { Task { await m.delete(task) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its run history is deleted too.")
+        }
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(TasksModel.Tab.allCases, id: \.self) { tab in
+                let count = m.items(tab).count
+                Button { m.tab = tab } label: {
+                    Text(tab == .done ? tab.rawValue : "\(tab.rawValue) · \(count)")
+                        .font(.system(size: 13, weight: m.tab == tab ? .semibold : .medium))
+                        .foregroundStyle(m.tab == tab ? t.ink : t.muted)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background(m.tab == tab ? t.card : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        .shadow(color: .black.opacity(m.tab == tab && !t.isDark ? 0.06 : 0), radius: 2, y: 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: m.tab == .done ? "checkmark.circle" : "calendar.badge.clock").font(.system(size: 34)).foregroundStyle(t.muted)
+            Text(m.tab == .done ? "Nothing finished yet" : "Nothing here yet").font(.system(size: 17, weight: .semibold))
+            Text(m.tab == .recurring
+                 ? "Ask Gork something like “every morning at 8, sum up my inbox”."
+                 : m.tab == .once ? "Ask Gork something like “remind me to call Mom at 6”." : "One-time tasks show up here once they've run.")
+                .font(.system(size: 14)).foregroundStyle(t.muted)
+            if m.tab != .done {
+                Button("Open chat") { root.route = .home }.buttonStyle(SecondaryButton(height: 34)).padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.top, 70)
+    }
+
+    private func row(_ task: GorkTask) -> some View {
+        let on = task.id == m.selected
+        let bot = root.bot(task.bot_id)
+        return HStack(spacing: 14) {
+            if let bot { AvatarView(bot: bot, size: 32, working: task.running) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(task.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 4) {
+                if task.running {
+                    Text("Running…").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                } else if let next = task.next_run_at, task.isOn {
+                    Text("Next: \(friendlyTime(date(next)))").font(.system(size: 12)).foregroundStyle(t.muted)
+                } else if !task.isOn {
+                    Text("Paused").font(.system(size: 12)).foregroundStyle(t.muted)
+                }
+                if let last = task.last, last.status != "running" {
+                    Text(last.status == "ok" ? "Last: OK" : "Last: failed")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background((last.status == "ok" ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).opacity(0.12), in: Capsule())
+                        .foregroundStyle(last.status == "ok" ? Color(hex: "#2B8A3E") : Color(hex: "#C92A2A"))
+                }
+            }
+            if !task.finished {
+                Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .help(task.isOn ? "Pause" : "Resume")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? t.accent.opacity(0.45) : t.line))
+        .shadow(color: t.accent.opacity(on && !t.isDark ? 0.12 : 0), radius: 0, x: 0, y: 0)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { m.selected = task.id }
+        .opacity(task.isOn || task.finished ? 1 : 0.65)
+    }
+
+    private func detail(_ task: GorkTask) -> some View {
+        let bot = root.bot(task.bot_id)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                if let bot { AvatarView(bot: bot, size: 40, working: task.running) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(task.title).font(.system(size: 17, weight: .bold)).textSelection(.enabled)
+                    Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.system(size: 13)).foregroundStyle(t.muted)
+                }
+            }
+            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
+                .font(.system(size: 14)).lineSpacing(3)
+                .textSelection(.enabled)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 8) {
+                Button { Task { await m.runNow(task) } } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
+                    .buttonStyle(PrimaryButton(height: 34))
+                    .disabled(task.running)
+                if !task.finished {
+                    Button { editing = task } label: { Label("Edit schedule", systemImage: "calendar") }
+                        .buttonStyle(SecondaryButton(height: 34))
+                }
+                Spacer()
+                Button { confirmDelete = task } label: { Image(systemName: "trash") }
+                    .buttonStyle(SecondaryButton(height: 34, danger: true))
+                    .help("Delete task")
+            }
+            Rectangle().fill(t.line).frame(height: 1)
+            SectionLabel("Run history")
+            if m.runs.isEmpty {
+                Text(task.next_run_at.map { "Hasn't run yet. First run: \(friendlyTime(date($0)))." } ?? "Hasn't run yet.")
+                    .font(.system(size: 13)).foregroundStyle(t.muted)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(m.runs) { run in runRow(run, task: task) }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(t.line))
+    }
+
+    private func runRow(_ run: TaskRun, task: GorkTask) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(statusColor(run.status)).frame(width: 9, height: 9).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text([friendlyTime(date(run.started_at)), duration(run)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+                    Spacer()
+                    if let convo = run.conversation_id {
+                        Button("Open") { root.open(bot: task.bot_id, conversation: convo) }
+                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                    }
+                }
+                Text(run.status == "running" ? "Running…" : run.summary)
+                    .font(.system(size: 13)).lineLimit(4).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+// MARK: - Schedule editor
+
+struct ScheduleEditor: View {
+    enum Freq: String, CaseIterable { case daily = "Every day", weekdays = "Weekdays", weekly = "Weekly", monthly = "Monthly", custom = "Custom" }
+
+    @Environment(\.theme) private var t
+    let task: GorkTask
+    let done: (Bool) -> Void
+
+    @State private var repeats: Bool
+    @State private var freq: Freq = .daily
+    @State private var time: Date
+    @State private var days: Set<Int> = [1]
+    @State private var dayOfMonth = 1
+    @State private var custom: String
+    @State private var once: Date
+    @State private var error: String?
+    @State private var saving = false
+
+    init(task: GorkTask, done: @escaping (Bool) -> Void) {
+        self.task = task
+        self.done = done
+        _repeats = State(initialValue: task.repeats)
+        _custom = State(initialValue: task.cron ?? "0 9 * * *")
+        _once = State(initialValue: task.run_at.map(date).flatMap { $0 > Date() ? $0 : nil } ?? Date().addingTimeInterval(3600))
+        var t = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
+        // Pre-fill from the current cron when it's one of the simple shapes.
+        if let parts = task.cron?.split(separator: " ").map(String.init), parts.count == 5,
+           let m = Int(parts[0]), let h = Int(parts[1]) {
+            t = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date())!
+            let (dom, mon, dow) = (parts[2], parts[3], parts[4])
+            if dom == "*" && mon == "*" && dow == "*" { _freq = State(initialValue: .daily) }
+            else if dom == "*" && mon == "*" && dow == "1-5" { _freq = State(initialValue: .weekdays) }
+            else if dom == "*" && mon == "*", case let list = dow.split(separator: ",").compactMap({ Int($0) }), !list.isEmpty, list.count == dow.split(separator: ",").count {
+                _freq = State(initialValue: .weekly); _days = State(initialValue: Set(list.map { $0 % 7 }))
+            } else if let d = Int(dom), mon == "*", dow == "*" { _freq = State(initialValue: .monthly); _dayOfMonth = State(initialValue: d) }
+            else { _freq = State(initialValue: .custom) }
+        } else if task.cron != nil {
+            _freq = State(initialValue: .custom)
+        }
+        _time = State(initialValue: t)
+    }
+
+    private var cron: String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+        let (h, m) = (c.hour ?? 9, c.minute ?? 0)
+        switch freq {
+        case .daily: return "\(m) \(h) * * *"
+        case .weekdays: return "\(m) \(h) * * 1-5"
+        case .weekly: return "\(m) \(h) * * \(days.sorted().map(String.init).joined(separator: ","))"
+        case .monthly: return "\(m) \(h) \(dayOfMonth) * *"
+        case .custom: return custom.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Edit schedule").font(.system(size: 20, weight: .bold))
+            Text(task.title).font(.system(size: 13)).foregroundStyle(t.muted)
+
+            HStack(spacing: 4) {
+                ForEach([(true, "Repeats"), (false, "One time")], id: \.0) { value, label in
+                    Button(label) { repeats = value }.buttonStyle(ChipButton(on: repeats == value))
+                }
+            }
+
+            if repeats {
+                Dropdown(options: Freq.allCases.map { ($0.rawValue, $0.rawValue) }, selected: freq.rawValue) { freq = Freq(rawValue: $0)! }
+                if freq == .weekly {
+                    HStack(spacing: 6) {
+                        ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { i, d in
+                            Text(d).font(.system(size: 13, weight: .semibold))
+                                .frame(width: 34, height: 34)
+                                .background(days.contains(i) ? t.accent : t.card, in: Circle())
+                                .overlay(Circle().strokeBorder(days.contains(i) ? .clear : t.line))
+                                .foregroundStyle(days.contains(i) ? t.onAccent : t.ink)
+                                .contentShape(Circle())
+                                .onTapGesture { if days.contains(i) { if days.count > 1 { days.remove(i) } } else { days.insert(i) } }
+                                .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+                        }
+                    }
+                }
+                if freq == .monthly {
+                    HStack {
+                        Text("Day of the month").font(.system(size: 13)).foregroundStyle(t.muted)
+                        Stepper("\(dayOfMonth)", value: $dayOfMonth, in: 1...28).font(.system(size: 14, weight: .semibold))
+                    }
+                }
+                if freq == .custom {
+                    FieldBox { TextField("", text: $custom, prompt: Text("minute hour day month weekday").foregroundStyle(t.muted)) }
+                    Text("A cron line, e.g. “0 9 * * 1” = Mondays at 9:00.").font(.system(size: 12)).foregroundStyle(t.muted)
+                } else {
+                    HStack {
+                        Text("At").font(.system(size: 13)).foregroundStyle(t.muted)
+                        DatePicker("", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
+                    }
+                }
+            } else {
+                DatePicker("", selection: $once, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.graphical).labelsHidden()
+            }
+
+            if let error { Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).textSelection(.enabled) }
+
+            HStack(spacing: 10) {
+                Spacer()
+                Button("Cancel") { done(false) }.buttonStyle(SecondaryButton(height: 38)).keyboardShortcut(.cancelAction)
+                Button("Save") { Task { await save() } }.buttonStyle(PrimaryButton(height: 38)).keyboardShortcut(.defaultAction).disabled(saving)
+            }
+        }
+        .padding(26)
+        .frame(width: 440)
+        .background(t.bg)
+        .foregroundStyle(t.ink)
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        var body: [String: String] = [:]
+        if repeats {
+            body["cron"] = cron
+        } else {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd'T'HH:mm" // local time; gorkd reads it as its local time
+            body["at"] = f.string(from: once)
+        }
+        do {
+            let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: body)
+            done(true)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Today panel (Home)
+
+struct TodayPanel: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    @State private var today: Today?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date().formatted(.dateTime.weekday(.wide))).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.muted)
+                Text(Date().formatted(.dateTime.day().month(.wide))).font(.system(size: 22, weight: .bold)).tracking(-0.4)
+            }
+
+            section("Coming up") {
+                if let up = today?.upcoming, !up.isEmpty {
+                    ForEach(up) { task in
+                        Button { root.route = .tasks } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                if let b = root.bot(task.bot_id) { AvatarView(bot: b, size: 20) }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(task.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                                    Text(task.next_run_at.map { friendlyTime(date($0)) } ?? "")
+                                        .font(.system(size: 12)).foregroundStyle(t.muted)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    hint("Nothing scheduled. Try “remind me to call Mom at 6”.")
+                }
+            }
+
+            section("Done today") {
+                if let done = today?.done, !done.isEmpty {
+                    ForEach(done.prefix(8)) { run in
+                        HStack(alignment: .top, spacing: 10) {
+                            if let b = run.bot_id.flatMap(root.bot) { AvatarView(bot: b, size: 20) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(run.title ?? "Task").font(.system(size: 13, weight: .semibold))
+                                Text(run.status == "ok" ? run.summary : "Failed: \(run.summary)")
+                                    .font(.system(size: 12)).foregroundStyle(t.muted).lineLimit(3).textSelection(.enabled)
+                            }
+                        }
+                        .onTapGesture { if let c = run.conversation_id, let b = run.bot_id { root.open(bot: b, conversation: c) } }
+                    }
+                } else {
+                    hint("Finished tasks and reminders show up here.")
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 22).padding(.top, 52).padding(.bottom, 22)
+        .frame(width: 290)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(t.panel)
+        .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
+        .task(id: root.taskTick) { today = try? await API.get("api/today") }
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(title)
+            content()
+        }
+    }
+
+    private func hint(_ s: String) -> some View {
+        Text(s).font(.system(size: 13)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
+    }
+}

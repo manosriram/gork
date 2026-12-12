@@ -1,5 +1,6 @@
-import type { Bot, Db, Delegation, Message } from "./db";
+import type { Bot, Db, Delegation, Message, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
 export const MAX_ROUNDS = 40;
@@ -45,21 +46,27 @@ function delegateTool(bots: Bot[]): Tool {
   };
 }
 
-/** Rebuilds the model-facing history, expanding stored delegations back into tool calls + results. */
+const now = () => {
+  const d = new Date();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `Current time: ${d.toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })} (${tz}).`;
+};
+
+/** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
 export function toHistory(bot: Bot, msgs: Message[], guide?: string): ChatMessage[] {
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, FINISH_GUIDE].filter(Boolean).join("\n\n") }];
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, guide, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
-    if (m.role === "assistant" && m.delegations?.length) {
+    const calls: ToolRecord[] = [
+      ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
+      ...(m.calls ?? []),
+    ];
+    if (m.role === "assistant" && calls.length) {
       out.push({
         role: "assistant",
         content: null,
-        tool_calls: m.delegations.map((d) => ({
-          id: d.id,
-          type: "function",
-          function: { name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }) },
-        })),
+        tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
-      for (const d of m.delegations) out.push({ role: "tool", tool_call_id: d.id, content: d.result });
+      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result });
     }
     if (m.role === "user") out.push({ role: "user", content: m.content });
     else if (m.content) out.push({ role: "assistant", content: m.content });
@@ -70,14 +77,18 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string): ChatMessag
 /** Runs one bot reply for the conversation's latest user message. Streams events via send; saves and returns the reply. */
 export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   const { db, bot } = o;
-  const skillBots = bot.is_master ? db.bots().filter((b) => !b.is_master) : [];
-  const tools = skillBots.length ? [delegateTool(skillBots)] : undefined;
-  const history = toHistory(bot, db.messages(o.conversationId), tools ? DELEGATE_GUIDE : undefined);
+  const allBots = db.bots();
+  const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
+  const tools = [...(skillBots.length ? [delegateTool(skillBots)] : []), ...taskTools(bot, allBots)];
+  const history = toHistory(bot, db.messages(o.conversationId), skillBots.length ? DELEGATE_GUIDE : undefined);
 
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
   let nudged = false;
   const delegations: Delegation[] = [];
+  const records: ToolRecord[] = [];
+  const cards: TaskCard[] = [];
+  const acted = () => delegations.length + records.length > 0;
   try {
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     for (let round = 0; ; round++) {
@@ -86,7 +97,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       const { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
       text += roundText;
       if (!calls.length) {
-        if (text.trim() || delegations.length || nudged) break;
+        if (text.trim() || acted() || nudged) break;
         nudged = true; // the model said nothing at all: ask once more instead of returning an empty reply
         history.push({ role: "user", content: NUDGE });
         continue;
@@ -97,9 +108,24 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
       for (const call of calls) {
-        const { result, delegation } = await delegate(o, call, skillBots);
+        let result: string;
+        if (call.name === "delegate") {
+          const d = await delegate(o, call, skillBots);
+          result = d.result;
+          if (d.delegation) delegations.push(d.delegation);
+        } else if (TASK_TOOL_NAMES.has(call.name)) {
+          const r = runTaskTool(db, bot, call);
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          if (r.card) {
+            cards.push(r.card);
+            o.send({ task: r.card });
+          }
+        } else {
+          result = `Error: unknown tool ${call.name}`;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+        }
         history.push({ role: "tool", tool_call_id: call.id, content: result });
-        if (delegation) delegations.push(delegation);
       }
       if (wrapUp) break;
     }
@@ -109,8 +135,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   }
   // Keep whatever arrived, even after an error.
   text = text.trim();
-  if (!text && !delegations.length) return { message: null, error };
-  const message = db.addMessage(o.conversationId, "assistant", text, { delegations });
+  if (!text && !acted()) return { message: null, error };
+  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards });
   o.send({ done: message });
   return { message, error };
 }
@@ -137,7 +163,6 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
 }
 
 async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation }> {
-  if (call.name !== "delegate") return { result: `Error: unknown tool ${call.name}` };
   let args: { bot?: unknown; task?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");

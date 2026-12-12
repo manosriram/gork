@@ -35,10 +35,16 @@ final class BotEditorModel: ObservableObject {
     }
 
     func surprise() {
-        draft.tone = AvatarArt.tones.randomElement()!
-        draft.shape = AvatarArt.shapes.randomElement()!
-        draft.mood = AvatarArt.moods.randomElement()!
-        draft.character = AvatarArt.characters.randomElement()!.id
+        let current = AvatarArt.presets.filter { !isPicked($0) }
+        pick(current.randomElement()!)
+    }
+
+    func pick(_ p: AvatarPreset) {
+        draft.tone = p.tone; draft.shape = p.shape; draft.mood = p.mood; draft.character = p.character
+    }
+
+    func isPicked(_ p: AvatarPreset) -> Bool {
+        p.matches(tone: draft.tone, shape: draft.shape, mood: draft.mood, character: draft.character)
     }
 
     func toggle(_ skill: String) {
@@ -95,7 +101,6 @@ struct BotEditor: View {
         ("balanced", "Balanced", "Acts on its own, asks before anything big."),
         ("auto", "Just do it", "Gets it done. Only asks before paying."),
     ]
-    private static let faces: [(id: String, label: String)] = [("happy", "Happy"), ("dots", "Calm"), ("wink", "Cheeky"), ("cool", "Cool")]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -197,7 +202,7 @@ struct BotEditor: View {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.system(size: 12)).foregroundStyle(t.muted)
             }
             if let error = m.error {
-                Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.system(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
 
             Spacer()
@@ -241,48 +246,25 @@ struct BotEditor: View {
                     .fixedSize()
             }
             .padding(.top, 10)
-            VStack(alignment: .leading, spacing: 12) {
-                row("Color") {
-                    ForEach(AvatarArt.tones, id: \.self) { tone in
-                        Button { m.draft.tone = tone } label: {
-                            Circle().fill(Color(hex: tone)).frame(width: 24, height: 24)
-                                .overlay(Circle().strokeBorder(t.bg, lineWidth: 2))
-                                .overlay(Circle().strokeBorder(m.draft.tone == tone ? t.ink : t.line, lineWidth: m.draft.tone == tone ? 2 : 1).padding(-2))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Color \(tone)")
-                    }
-                }
-                row("Face") {
-                    ForEach(Self.faces, id: \.id) { f in
-                        Button(f.label) { m.draft.mood = f.id }.buttonStyle(ChipButton(on: m.draft.mood == f.id))
-                    }
-                }
-                HStack(alignment: .top, spacing: 10) {
-                    Text("Look").font(.system(size: 12)).foregroundStyle(t.muted).frame(width: 40, alignment: .leading).padding(.top, 10)
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 6), count: 8), alignment: .leading, spacing: 6) {
-                        ForEach(AvatarArt.characters, id: \.id) { c in
-                            let on = m.draft.character == c.id
-                            Button { m.draft.character = c.id } label: {
-                                AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: c.id, size: 24)
-                                    .frame(width: 36, height: 36)
-                                    .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 9))
-                                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 1.5 : 1))
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(AvatarArt.presetSets, id: \.title) { set in
+                    HStack(spacing: 6) {
+                        Text(set.title).font(.system(size: 12)).foregroundStyle(t.muted).frame(width: 64, alignment: .leading)
+                        ForEach(set.items) { preset in
+                            let on = m.isPicked(preset)
+                            Button { m.pick(preset) } label: {
+                                AvatarView(tone: preset.tone, shape: preset.shape, mood: preset.mood, character: preset.character, size: 30)
+                                    .frame(width: 42, height: 42)
+                                    .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 1.5 : 1))
                             }
                             .buttonStyle(.plain)
-                            .help(c.label)
-                            .accessibilityLabel(c.label)
+                            .help("\(preset.name) · \(preset.kind)")
+                            .accessibilityLabel("\(preset.name), \(preset.kind)")
                         }
                     }
                 }
             }
-        }
-    }
-
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 8) {
-            Text(label).font(.system(size: 12)).foregroundStyle(t.muted).frame(width: 40, alignment: .leading)
-            content()
         }
     }
 

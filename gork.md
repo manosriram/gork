@@ -91,7 +91,8 @@ settings(key, value)
 
 1. **M1 – Core**: gorkd + SQLite + master bot chat + model settings. Mac app: chat, bots list. ✅ (`gorkd/`, `ui/`)
 2. **M2 – Skill bots**: create/edit bots, avatars, delegation, direct chat. ✅
-3. **M3 – Tasks**: scheduler, recurring tasks, reminders, run history, notifications.
+3. **M3 – Tasks**: scheduler, recurring tasks, reminders, run history, notifications. ✅
+   Every bot gets `schedule_task` / `list_tasks` / `cancel_task`. A task is `remind` (just notify, no model call) or `run` (a bot does it in a fresh chat). Schedules are 5-field cron (`Bun.cron.parse`, local time) or a one-time `at`. The scheduler sets a task's next run time before running it, so a task never fires twice; runs missed while gorkd was off collapse into one; failed runs retry after 2, 10 and 30 minutes; runs cut off by a crash are re-run. The app follows `/api/events` and posts Mac notifications (needs the `make app` bundle).
 4. **M4 – Email + Calendar** tools.
 5. **M5 – Browser** tool + live view.
 6. **M6 – Payments** vault + approvals.

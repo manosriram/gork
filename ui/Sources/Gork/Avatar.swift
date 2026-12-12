@@ -349,3 +349,37 @@ extension Color {
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 }
+
+/// The avatars from the "Bot avatars" design, in its sets. The editor offers only these.
+struct AvatarPreset: Identifiable, Hashable {
+    let name, kind, tone, character, shape, mood: String
+    var id: String { name }
+
+    func matches(tone: String, shape: String, mood: String, character: String) -> Bool {
+        self.tone.caseInsensitiveCompare(tone) == .orderedSame && self.shape == shape && self.mood == mood && self.character == character
+    }
+}
+
+extension AvatarArt {
+    static let presetSets: [(title: String, items: [AvatarPreset])] = {
+        func p(_ name: String, _ kind: String, _ tone: String, _ ch: String, _ shape: String = "circle", _ mood: String = "happy") -> AvatarPreset {
+            AvatarPreset(name: name, kind: kind, tone: tone, character: ch, shape: shape, mood: mood)
+        }
+        return [
+            ("Classics", [p("Gork", "Blob", "#FF9F5A", "none", "blob"), p("Mail", "Circle", "#8CCBFF", "none", "circle", "dots"),
+                          p("Planner", "Squircle", "#B6E58A", "none", "squircle", "wink"), p("Concierge", "Flower", "#FFB8D6", "none", "flower", "cool")]),
+            ("Critters", [p("Whiskers", "Cat", "#FFD166", "cat"), p("Bruno", "Bear", "#E0B48A", "bear", "circle", "dots"),
+                          p("Hops", "Bunny", "#FFB8D6", "bunny", "circle", "wink"), p("Ribbit", "Frog", "#9FE08A", "frog")]),
+            ("Robots", [p("Bolt", "Antenna bot", "#C9B8FF", "antenna", "squircle", "dots"), p("Scout", "Visor bot", "#8CCBFF", "visor"),
+                        p("Chip", "Box bot", "#B8C4D6", "boxy")]),
+            ("Monsters", [p("Blink", "Cyclops", "#B6E58A", "cyclops", "blob"), p("Grumble", "Horned", "#FF9F8A", "horns", "blob"),
+                          p("Zork", "Alien", "#A6F0D6", "alien")]),
+            ("Snacks", [p("Berry", "Strawberry", "#FF8787", "berry"), p("Morel", "Mushroom", "#FFE8CC", "shroom"), p("Puff", "Cupcake", "#FFD8A8", "puff")]),
+            ("Ocean", [p("Lotl", "Axolotl", "#FFC9DE", "axolotl"), p("Finn", "Fish", "#FFB66B", "fish", "circle", "dots"), p("Bubbles", "Whale", "#8CCBFF", "whale")]),
+            ("Magic", [p("Merlin", "Wizard", "#FFE3B3", "wizard", "circle", "wink"), p("Twinkle", "Unicorn", "#F3F0FF", "unicorn"),
+                       p("Halo", "Angel", "#E7F5FF", "angel", "circle", "dots")]),
+            ("Sky", [p("Sunny", "Sun", "#FFD43B", "sunny"), p("Nimbus", "Cloud", "#E9ECEF", "nimbus", "circle", "dots"), p("Snooze", "Moon", "#FFF3BF", "moon")]),
+        ]
+    }()
+    static var presets: [AvatarPreset] { presetSets.flatMap(\.items) }
+}
