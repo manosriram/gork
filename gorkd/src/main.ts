@@ -11,6 +11,7 @@ import { browserShot, closeBrowser } from "./browser";
 import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
+import { allowed, tailnet, type Tailnet } from "./remote";
 
 const SECRET = { service: "gork", name: "model-api-key" };
 
@@ -44,7 +45,23 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
 
-export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean }) {
+// Shared by every listener (local and tailnet), so Stop works whichever one started the reply.
+const running = new Map<number, AbortController>(); // conversation id → its reply in progress
+let remote: { url: string; owner: string } | null = null; // set when gorkd also listens on the tailnet
+
+type Guard = (ip: string | undefined) => Promise<boolean>;
+/** Wraps every route handler so callers the guard rejects get a 403. */
+function guardRoutes<T extends Record<string, any>>(guard: Guard | undefined, routes: T): T {
+  if (!guard) return routes;
+  const wrap = (h: (req: Request, server: any) => unknown) => async (req: Request, server: any) =>
+    (await guard(server.requestIP(req)?.address)) ? h(req, server) : bad("Only your own devices can use this Gork.", 403);
+  const out: Record<string, any> = {};
+  for (const [path, r] of Object.entries(routes))
+    out[path] = typeof r === "function" ? wrap(r) : Object.fromEntries(Object.entries(r).map(([m, h]) => [m, wrap(h as any)]));
+  return out as T;
+}
+
+export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard }) {
   const chat = opts.chat ?? streamChat;
   const tasks = taskStore(db);
   const scheduler = createScheduler(db, async (bot, conversationId) => {
@@ -53,13 +70,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   });
   if (opts.scheduler !== false) scheduler.start();
   const taskOr404 = (id: string) => tasks.task(Number(id));
-  const running = new Map<number, AbortController>(); // conversation id → its reply in progress, for Stop
 
   return Bun.serve({
     hostname: opts.hostname,
     port: opts.port,
     idleTimeout: 0, // streams can be long
-    routes: {
+    routes: guardRoutes(opts.guard, {
       "/api/health": () => json({ ok: true }),
 
       "/api/bots": {
@@ -310,7 +326,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         // Returns Google's sign-in URL for the app to open; Google redirects back to /api/google/callback here.
         POST: async (req) => {
           try {
-            return json({ url: await startGoogleSignIn(`${new URL(req.url).origin}/api/google/callback`) });
+            const origin = new URL(req.url);
+            // Google only sends a desktop sign-in back to the computer it started on.
+            if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname))
+              return bad("Connect Google from the computer Gork runs on. Google only sends the sign-in back to that computer.");
+            return json({ url: await startGoogleSignIn(`${origin.origin}/api/google/callback`) });
           } catch (e) {
             return bad((e as Error).message);
           }
@@ -426,7 +446,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return json({ ok: true });
         },
       },
-    },
+
+      "/api/remote": {
+        // Whether gorkd is reachable from your other devices, and at which address.
+        GET: () => json(remote ? { enabled: true, ...remote } : { enabled: false }),
+      },
+    }),
     fetch: () => bad("Not found", 404),
   });
 }
@@ -435,12 +460,20 @@ if (import.meta.main) {
   const dataDir = process.env.GORK_DATA ?? join(homedir(), ".gork");
   mkdirSync(dataDir, { recursive: true });
   const db = openDb(join(dataDir, "gork.db"));
-  // ponytail: localhost by default; binding to the tailnet IP + `tailscale whois` auth comes with Machines (M7).
-  const server = createServer(db, {
-    hostname: process.env.GORK_HOST ?? "127.0.0.1",
-    port: Number(process.env.GORK_PORT ?? 7777),
-  });
+  const port = Number(process.env.GORK_PORT ?? 7777);
+  const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
   console.log(`gorkd listening on ${server.url}`);
+  // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
+  const self: Tailnet | null = process.env.GORK_REMOTE === "0" ? null : await tailnet();
+  if (self) {
+    try {
+      const r = createServer(db, { hostname: self.ip, port, scheduler: false, guard: (ip) => allowed(self, ip) });
+      remote = { url: r.url.origin, owner: self.login };
+      console.log(`gorkd on your tailnet at ${r.url} (only ${self.login}'s devices)`);
+    } catch (e) {
+      console.log(`Not listening on the tailnet: ${(e as Error).message}`);
+    }
+  }
   // Take the Gork Chrome down with us.
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => closeBrowser().finally(() => process.exit(0)));
 }

@@ -9,11 +9,13 @@ import { askApproval as ask, type ShellCard } from "./shell";
 // One Chrome with its own profile (logins stick between runs), one tab per conversation.
 export const browserConfig = {
   profile: process.env.GORK_BROWSER_PROFILE ?? join(process.env.GORK_DATA ?? join(homedir(), ".gork"), "chrome"),
-  headless: process.env.GORK_BROWSER_HEADLESS === "1",
+  // Headless when asked, or on a Linux machine with no screen (a VM or homelab box).
+  headless: process.env.GORK_BROWSER_HEADLESS === "1" || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
   idleMs: 15 * 60_000,
 };
 
-const BRAVE = ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser"];
+// Installed browsers to try after Chrome, in order: Brave, then a system Chromium (Linux).
+const BROWSERS = ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
 
 let ctx: Promise<BrowserContext> | null = null;
 let idle: Timer | undefined;
@@ -24,11 +26,11 @@ const shots = new Map<number, { jpeg: Buffer; live: BrowserLive }>();
 function context(): Promise<BrowserContext> {
   ctx ??= (async () => {
     const opts = { headless: browserConfig.headless, viewport: { width: 1280, height: 860 }, args: ["--no-first-run", "--no-default-browser-check"] };
-    // A real browser (fewer bot walls): GORK_BROWSER_PATH, else Chrome, else Brave, else Playwright's own Chromium.
+    // A real browser (fewer bot walls): GORK_BROWSER_PATH, else Chrome, else Brave or system Chromium, else Playwright's own.
     const tries = [
       ...(process.env.GORK_BROWSER_PATH ? [{ executablePath: process.env.GORK_BROWSER_PATH }] : []),
       { channel: "chrome" },
-      ...BRAVE.filter(existsSync).map((executablePath) => ({ executablePath })),
+      ...BROWSERS.filter(existsSync).map((executablePath) => ({ executablePath })),
       {},
     ];
     let c: BrowserContext | undefined, first: unknown;

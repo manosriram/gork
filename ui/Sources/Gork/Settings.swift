@@ -111,6 +111,7 @@ struct SettingsPage: View {
     private var server: some View {
         section("Gork server", "Where gorkd runs. Use its Tailscale name to reach another machine.") {
             FieldBox { TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777").foregroundStyle(t.muted)) }
+            RemoteStatus()
         }
     }
 
@@ -188,5 +189,30 @@ private struct ThemeSwatch: View {
         .frame(width: 110, height: 58)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#E7E3DB")))
+    }
+}
+
+/// Where your other devices (the phone app, another Mac) can reach this gorkd over Tailscale.
+private struct RemoteStatus: View {
+    struct Info: Decodable { let enabled: Bool; let url: String?; let owner: String? }
+    @Environment(\.theme) private var t
+    @State private var info: Info?
+
+    var body: some View {
+        Group {
+            if let info, info.enabled, let url = info.url {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(hex: "#2B8A3E")).frame(width: 8, height: 8)
+                    Text("Your other devices can reach it at ").font(.ui(size: 13)).foregroundStyle(t.muted)
+                        + Text(url).font(.system(size: 13, design: .monospaced)).foregroundStyle(t.ink)
+                }
+                .textSelection(.enabled)
+                Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: 12)).foregroundStyle(t.muted)
+            } else if info != nil {
+                Text("Only this computer can reach it. Start Tailscale and restart gorkd to use it from your phone.")
+                    .font(.ui(size: 13)).foregroundStyle(t.muted)
+            }
+        }
+        .task { info = try? await API.get("api/remote") }
     }
 }
