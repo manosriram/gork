@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -10,8 +12,30 @@ android {
         applicationId = "app.gork.android"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
+        // Each commit is a newer version, so a new APK installs over the old one.
+        versionCode = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
         versionName = "0.1"
+    }
+    // Release key lives outside the repo (~/.gork); `make apk` creates it once. Keep it: Android only installs updates signed with the same key.
+    val keyProps = Properties().apply {
+        val f = file(System.getProperty("user.home") + "/.gork/android-release.properties")
+        if (f.exists()) f.inputStream().use(::load)
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = keyProps.getProperty("storeFile")?.let(::file)
+            storePassword = keyProps.getProperty("password")
+            keyAlias = "gork"
+            keyPassword = keyProps.getProperty("password")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     buildFeatures { compose = true }
 }
