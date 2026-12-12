@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +51,16 @@ fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modif
         rememberInfiniteTransition(label = "hop").animateFloat(0f, 3 * HOP, infiniteRepeatable(tween((3 * HOP * 1000).toInt(), easing = LinearEasing), RepeatMode.Restart), label = "t").value
     } else null
     Canvas(modifier.size(size)) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, t) }
+}
+
+/** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
+fun avatarBitmap(bot: Bot, px: Int): android.graphics.Bitmap {
+    val img = androidx.compose.ui.graphics.ImageBitmap(px, px)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+        androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
+    ) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, null) }
+    return img.asAndroidBitmap()
 }
 
 /** Squash-and-stretch hop, as on the Mac: up, land with a wobble, rest. */

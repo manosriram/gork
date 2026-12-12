@@ -1,6 +1,8 @@
 package app.gork.android
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -35,6 +37,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -55,9 +61,18 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
 class MainActivity : FragmentActivity() {
+    /** A gork:// link from a widget: gork://chat/<bot>?text=…, gork://tasks, gork://approve/<id>. */
+    private val link = mutableStateOf<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        link.value = intent.data
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) link.value = intent?.data
         val prefs = getSharedPreferences("gork", Context.MODE_PRIVATE)
         EventService.start(this)
         setContent {
@@ -80,7 +95,7 @@ class MainActivity : FragmentActivity() {
                             Api.base = server
                             App(onDisconnect = {
                                 prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
-                            }, confirm = ::confirm)
+                            }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
                         }
                     }
                 }
@@ -117,13 +132,15 @@ class ChatState {
     var busy by mutableStateOf(false)
     var startedAt by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
+    var input by mutableStateOf("") // kept here so a widget can prefill it
+    var focus by mutableStateOf(false)
 }
 
 private enum class Page { Chat, Tasks, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) {
+private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
     var sel by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf(Page.Chat) }
@@ -133,6 +150,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) 
     val chats = remember { mutableStateMapOf<String, ChatState>() }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     suspend fun refreshApprovals() {
         runCatching { Api.arr("api/approvals").list(Approval::of) }.onSuccess { approvals.clear(); approvals.addAll(it) }
@@ -150,6 +168,39 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) 
             runCatching { Api.stream("api/events").collect { if (it.optString("type").startsWith("approval")) refreshApprovals() } }
             delay(3_000)
         }
+    }
+
+    suspend fun answer(a: Approval, yes: Boolean) {
+        if (yes && !confirm("Let ${a.botName} do this?")) return
+        runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
+            .onFailure { snack.showSnackbar("Couldn't answer: ${it.message}") }
+        refreshApprovals()
+        GorkWidgets.refresh(ctx)
+    }
+    // Widget taps land here once the bots are loaded.
+    LaunchedEffect(link, bots) {
+        val l = link ?: return@LaunchedEffect
+        if (bots.isEmpty()) return@LaunchedEffect
+        // Clear the link only once handled: clearing it restarts this effect and would cancel the approve.
+        try { when (l.host) {
+            "tasks" -> page = Page.Tasks
+            "chat" -> {
+                page = Page.Chat
+                val id = l.pathSegments.firstOrNull()?.takeIf { b -> bots.any { it.id == b } } ?: sel ?: return@LaunchedEffect linkDone()
+                sel = id
+                chats.getOrPut(id) { ChatState() }.apply {
+                    if (l.getQueryParameter("new") != null && !busy) { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
+                    l.getQueryParameter("text")?.let { input = it }
+                    focus = l.getQueryParameter("new") != null // Ask, not a tap on a bot
+                }
+            }
+            "approve" -> {
+                page = Page.Chat
+                refreshApprovals()
+                val a = approvals.firstOrNull { it.id == l.pathSegments.firstOrNull() }
+                if (a == null) snack.showSnackbar("That request was already answered.") else answer(a, true)
+            }
+        } } finally { linkDone() }
     }
 
     BackHandler(page != Page.Chat) { page = Page.Chat }
@@ -178,14 +229,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean) 
                             ChatBar(s, onHistory = { history = true }) {
                                 if (!s.busy) { s.conversation = null; s.title = "New chat"; s.messages.clear(); s.error = null; s.loaded = true }
                             }
-                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes ->
-                                scope.launch {
-                                    if (yes && !confirm("Let ${a.botName} do this?")) return@launch
-                                    runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
-                                        .onFailure { snack.showSnackbar("Couldn't answer: ${it.message}") }
-                                    refreshApprovals()
-                                }
-                            }
+                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes -> scope.launch { answer(a, yes) } }
                             Chat(bot, s, Modifier.weight(1f))
                         }
                     }
@@ -351,7 +395,12 @@ private fun suggestions(bot: Bot): List<String> {
 private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
-    var input by remember(bot.id) { mutableStateOf("") }
+    var input by s::input
+    // The composer's own value, so a prefilled text (from a widget) puts the cursor at its end.
+    var value by remember(bot.id) { mutableStateOf(TextFieldValue(input, TextRange(input.length))) }
+    if (value.text != input) value = TextFieldValue(input, TextRange(input.length))
+    val field = remember { FocusRequester() }
+    LaunchedEffect(s.focus) { if (s.focus) { s.focus = false; runCatching { field.requestFocus() } } }
 
     LaunchedEffect(bot.id) {
         if (s.loaded || s.busy) return@LaunchedEffect
@@ -408,7 +457,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
             if (s.busy) item { Live(bot, s) }
             s.error?.let { item { ErrorCard(it) } }
         }
-        Composer(bot, input, { input = it }, s.busy, { send() }) {
+        Composer(bot, value, { value = it; input = it.text }, s.busy, { send() }, Modifier.focusRequester(field)) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
@@ -488,13 +537,13 @@ private fun Live(bot: Bot, s: ChatState) {
 }
 
 @Composable
-private fun Composer(bot: Bot, input: String, onInput: (String) -> Unit, busy: Boolean, send: () -> Unit, stop: () -> Unit) {
+private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), shape = RoundedCornerShape(28.dp), color = cs.surface, shadowElevation = 4.dp) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-            TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = Modifier.weight(1f), maxLines = 6,
+            TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = field.weight(1f), maxLines = 6,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-            val canSend = busy || input.isNotBlank()
+            val canSend = busy || input.text.isNotBlank()
             FilledIconButton(onClick = { if (busy) stop() else send() }, enabled = canSend, modifier = Modifier.padding(bottom = 4.dp).size(46.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (busy) cs.onSurface else cs.primary, contentColor = if (busy) cs.surface else cs.onPrimary)) {
                 Icon(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", Modifier.size(22.dp))
