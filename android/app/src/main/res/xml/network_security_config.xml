@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- gorkd is reached over Tailscale (WireGuard already encrypts it), at a plain http:// 100.x address.
+     ponytail: Android can't scope cleartext to an IP range, so it's allowed app-wide; the app only ever talks to gorkd. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
