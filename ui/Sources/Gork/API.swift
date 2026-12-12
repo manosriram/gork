@@ -1,0 +1,164 @@
+import Foundation
+
+struct Bot: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let persona: String
+    let tone: String
+    let shape: String
+    let mood: String
+    let character: String
+    let skills: [String]
+    let autonomy: String
+    let model: String?
+    let is_master: Int
+    var isMaster: Bool { is_master == 1 }
+}
+
+/// Fields sent when creating or updating a bot.
+struct BotDraft: Encodable {
+    var name = ""
+    var persona = ""
+    var tone = "#FFD166"
+    var shape = "circle"
+    var mood = "happy"
+    var character = "none"
+    var skills: [String] = []
+    var autonomy = "auto"
+    var model: String? = nil
+
+    init() {}
+    init(_ b: Bot) {
+        name = b.name; persona = b.persona; tone = b.tone; shape = b.shape; mood = b.mood
+        character = b.character; skills = b.skills; autonomy = b.autonomy; model = b.model
+    }
+
+    enum CodingKeys: String, CodingKey { case name, persona, tone, shape, mood, character, skills, autonomy, model }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name); try c.encode(persona, forKey: .persona); try c.encode(tone, forKey: .tone)
+        try c.encode(shape, forKey: .shape); try c.encode(mood, forKey: .mood); try c.encode(character, forKey: .character)
+        try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy)
+        try c.encode(model, forKey: .model) // explicit null clears a per-bot model override
+    }
+}
+
+struct Delegation: Codable, Hashable, Identifiable {
+    let id: String
+    let bot: String
+    let task: String
+    let conversation_id: Int
+    let result: String
+}
+
+/// A handoff in progress, as streamed by the server.
+struct LiveDelegation: Decodable, Identifiable {
+    let id: String
+    let bot: String
+    let task: String
+    let conversation_id: Int
+    let result: String
+    let status: String // working | done | error
+}
+
+struct Conversation: Codable, Identifiable, Hashable {
+    let id: Int
+    let bot_id: String
+    let title: String
+}
+
+struct Message: Codable, Identifiable, Hashable {
+    let id: Int
+    let role: String
+    let content: String
+    var delegations: [Delegation]? = nil
+}
+
+struct ModelSettings: Codable {
+    var baseUrl: String
+    var model: String
+    var hasApiKey: Bool
+}
+
+/// One `data:` event from POST /api/conversations/:id/messages.
+struct StreamEvent: Decodable {
+    let user: Message?
+    let delta: String?
+    let done: Message?
+    let error: String?
+    let delegate: LiveDelegation?
+    let delegateDelta: DelegateDelta?
+    /// A round's stream broke and is being re-run: reset the streamed text to this.
+    let rewind: String?
+
+    struct DelegateDelta: Decodable {
+        let id: String
+        let delta: String
+    }
+}
+
+struct APIError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+enum API {
+    static let serverKey = "serverURL"
+    static var base: URL {
+        URL(string: UserDefaults.standard.string(forKey: serverKey) ?? "") ?? URL(string: "http://127.0.0.1:7777")!
+    }
+
+    private static func request(_ method: String, _ path: String, body: Encodable? = nil) throws -> URLRequest {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.httpMethod = method
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "content-type")
+            req.httpBody = try JSONEncoder().encode(body)
+        }
+        return req
+    }
+
+    private static func check(_ data: Data, _ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
+        let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+        throw APIError(message: msg ?? "Server error (\(http.statusCode))")
+    }
+
+    static func get<T: Decodable>(_ path: String) async throws -> T {
+        let (data, resp) = try await URLSession.shared.data(for: request("GET", path))
+        try check(data, resp)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    @discardableResult
+    static func send<T: Decodable>(_ method: String, _ path: String, body: Encodable? = nil) async throws -> T {
+        let (data, resp) = try await URLSession.shared.data(for: request(method, path, body: body))
+        try check(data, resp)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func chat(conversation: Int, content: String) -> AsyncThrowingStream<StreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var req = try request("POST", "api/conversations/\(conversation)/messages", body: ["content": content])
+                    req.timeoutInterval = 300 // idle limit; gorkd sends a heartbeat every 15s during long work
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+                        var data = Data()
+                        for try await b in bytes { data.append(b) }
+                        try check(data, resp)
+                    }
+                    for try await line in bytes.lines where line.hasPrefix("data: ") {
+                        let event = try JSONDecoder().decode(StreamEvent.self, from: Data(line.dropFirst(6).utf8))
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}

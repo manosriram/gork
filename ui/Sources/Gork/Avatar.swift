@@ -1,0 +1,351 @@
+import SwiftUI
+
+/// Bot avatar: head shape + face + optional character extras, drawn in a 50×50 grid (faces in 40×40),
+/// matching the design canvas. `working` adds bob / blink / wiggle and a typing bubble.
+struct AvatarView: View {
+    var tone: String
+    var shape: String
+    var mood: String
+    var character: String
+    var size: CGFloat
+    var working = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(bot: Bot, size: CGFloat, working: Bool = false) {
+        self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.character, size: size, working: working)
+    }
+
+    init(tone: String, shape: String, mood: String, character: String, size: CGFloat, working: Bool = false) {
+        self.tone = tone; self.shape = shape; self.mood = mood; self.character = character; self.size = size; self.working = working
+    }
+
+    var body: some View {
+        Group {
+            if working && !reduceMotion {
+                TimelineView(.animation) { tl in frame(t: tl.date.timeIntervalSinceReferenceDate) }
+            } else {
+                frame(t: nil)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private func frame(t: Double?) -> some View {
+        let bob: CGFloat = t.map { -size * 0.08 * CGFloat(0.5 - 0.5 * cos($0 * 2 * .pi / 1.1)) } ?? 0
+        return ZStack(alignment: .topTrailing) {
+            Canvas { ctx, s in AvatarArt.draw(ctx, size: s.width, tone: Color(hex: tone), shape: shape, mood: mood, character: character, t: t) }
+            if working {
+                if size >= 40 { TypingBubble(size: size, t: t) } else { PulseRing(t: t) }
+            }
+        }
+        .offset(y: bob)
+    }
+}
+
+private struct TypingBubble: View {
+    let size: CGFloat
+    let t: Double?
+    var body: some View {
+        let d = max(3, (size * 0.06).rounded())
+        HStack(spacing: max(2, d * 0.6)) {
+            ForEach(0..<3) { i in
+                let phase = t.map { (($0 - Double(i) * 0.15).truncatingRemainder(dividingBy: 1.0) + 1).truncatingRemainder(dividingBy: 1.0) } ?? 0
+                let up = phase < 0.6 ? sin(phase / 0.6 * .pi) : 0
+                Circle().fill(Color.indigo).frame(width: d, height: d)
+                    .offset(y: -d * 0.45 * up).opacity(0.35 + 0.65 * up)
+            }
+        }
+        .padding(.horizontal, d * 1.2).padding(.vertical, d * 0.9)
+        .background(.white, in: Capsule())
+        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+        .offset(x: size * 0.14, y: -size * 0.06)
+    }
+}
+
+private struct PulseRing: View {
+    let t: Double?
+    var body: some View {
+        let p = t.map { $0.truncatingRemainder(dividingBy: 1.2) / 1.2 } ?? 0
+        Circle().strokeBorder(Color.indigo.opacity(0.6 * (1 - p)), lineWidth: 2)
+            .scaleEffect(1 + 0.35 * p)
+    }
+}
+
+enum AvatarArt {
+    static let ink = Color(white: 0.11)
+    static let shade = Color.black.opacity(0.16)
+
+    static let shapes = ["circle", "squircle", "blob", "flower"]
+    static let moods = ["happy", "dots", "wink", "cool"]
+    static let tones = ["#FF9F5A", "#FFD166", "#B6E58A", "#8CCBFF", "#C9B8FF", "#FFB8D6", "#FF8787", "#A6F0D6", "#E0B48A", "#E9ECEF"]
+    static let characters: [(id: String, label: String)] = [
+        ("none", "Plain"), ("cat", "Cat"), ("bear", "Bear"), ("bunny", "Bunny"), ("frog", "Frog"),
+        ("antenna", "Antenna bot"), ("visor", "Visor bot"), ("boxy", "Box bot"),
+        ("cyclops", "Cyclops"), ("horns", "Horned"), ("alien", "Alien"),
+        ("berry", "Strawberry"), ("shroom", "Mushroom"), ("puff", "Cupcake"),
+        ("axolotl", "Axolotl"), ("fish", "Fish"), ("whale", "Whale"),
+        ("wizard", "Wizard"), ("unicorn", "Unicorn"), ("angel", "Angel"),
+        ("sunny", "Sun"), ("nimbus", "Cloud"), ("moon", "Moon"),
+    ]
+    private static let ownFace = ["frog": "frog", "visor": "visor", "boxy": "boxy", "cyclops": "cyclops", "horns": "fangs", "alien": "alien",
+                                  "berry": "blush", "axolotl": "blush", "puff": "blush", "moon": "sleepy", "sunny": "cool"]
+
+    static func draw(_ ctx: GraphicsContext, size: CGFloat, tone: Color, shape: String, mood: String, character ch: String, t: Double?) {
+        var c = ctx
+        c.scaleBy(x: size / 50, y: size / 50)
+        let has = ch != "none"
+        let head = has ? CGRect(x: 4.5, y: 9, width: 41, height: 41) : CGRect(x: 0, y: 0, width: 50, height: 50)
+
+        // Back extras (ears, antennas…), wiggling while working.
+        var back = c
+        if let t {
+            let a = Angle.degrees(5 * sin(t * 2 * .pi / 1.1))
+            back.translateBy(x: 25, y: 45); back.rotate(by: a); back.translateBy(x: -25, y: -45)
+        }
+        drawBack(back, ch, tone)
+
+        c.fill(headPath(head, shape: shape, character: ch), with: .color(tone))
+        c.fill(Path(roundedRect: CGRect(x: head.minX + head.width * 0.2, y: head.maxY - head.height * 0.07, width: head.width * 0.6, height: head.height * 0.05), cornerRadius: 2), with: .color(.black.opacity(0.05)))
+
+        // Face, blinking while working.
+        let face = ownFace[ch] ?? mood
+        let p = faceScale[face] ?? 0.7
+        var f = c
+        f.translateBy(x: head.midX, y: head.midY)
+        if let t {
+            let ph = t.truncatingRemainder(dividingBy: 3) / 3
+            let blink = ph > 0.88 && ph < 0.98 ? max(0.1, abs(ph - 0.93) / 0.05) : 1
+            f.scaleBy(x: 1, y: blink)
+        }
+        let k = head.width * p / 40
+        f.scaleBy(x: k, y: k)
+        f.translateBy(x: -20, y: -20)
+        drawFace(f, face)
+
+        drawFront(c, ch, tone)
+    }
+
+    private static func headPath(_ r: CGRect, shape: String, character: String) -> Path {
+        let w = r.width
+        switch character {
+        case "visor": return Path(roundedRect: r, cornerRadius: w * 0.34, style: .continuous)
+        case "boxy": return Path(roundedRect: r, cornerRadius: w * 0.2, style: .continuous)
+        case "puff": return Path(roundedRect: r, cornerRadius: w * 0.28, style: .continuous)
+        case "shroom": return Path(roundedRect: r, cornerRadius: w * 0.46, style: .continuous)
+        case "none": break
+        default: return Path(ellipseIn: r)
+        }
+        switch shape {
+        case "squircle": return Path(roundedRect: r, cornerRadius: w * 0.32, style: .continuous)
+        case "blob", "flower": return Path(roundedRect: r, cornerRadius: w * 0.44, style: .continuous)
+        default: return Path(ellipseIn: r)
+        }
+    }
+
+    // MARK: drawing helpers
+
+    private static func fill(_ c: GraphicsContext, _ p: Path, _ color: Color) { c.fill(p, with: .color(color)) }
+    private static func stroke(_ c: GraphicsContext, _ p: Path, _ color: Color = ink, _ w: CGFloat) {
+        c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
+    }
+    private static func outlined(_ c: GraphicsContext, _ p: Path, _ color: Color, _ w: CGFloat = 1.2) { fill(c, p, color); stroke(c, p, ink, w) }
+    private static func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)) }
+    private static func ellipse(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ deg: CGFloat = 0) -> Path {
+        Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
+            .applying(CGAffineTransform(rotationAngle: deg * .pi / 180).concatenating(CGAffineTransform(translationX: x, y: y)))
+    }
+    private static func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat = 0) -> Path {
+        Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r)
+    }
+
+    /// Minimal SVG path reader for the absolute M / L / Q / Z commands the avatar art uses.
+    static func svg(_ d: String) -> Path {
+        var toks: [String] = []
+        var cur = ""
+        for ch in d {
+            if ch.isLetter {
+                if !cur.isEmpty { toks.append(cur); cur = "" }
+                toks.append(String(ch))
+            } else if ch == " " || ch == "," {
+                if !cur.isEmpty { toks.append(cur); cur = "" }
+            } else if ch == "-" && !cur.isEmpty {
+                toks.append(cur); cur = "-"
+            } else {
+                cur.append(ch)
+            }
+        }
+        if !cur.isEmpty { toks.append(cur) }
+        var p = Path()
+        var i = 0
+        var cmd = "M"
+        func n() -> CGFloat { defer { i += 1 }; return CGFloat(Double(toks[i]) ?? 0) }
+        while i < toks.count {
+            if toks[i].first!.isLetter {
+                cmd = toks[i]; i += 1
+                if cmd == "Z" { p.closeSubpath(); continue }
+            }
+            switch cmd {
+            case "M": p.move(to: CGPoint(x: n(), y: n()))
+            case "L": p.addLine(to: CGPoint(x: n(), y: n()))
+            case "Q":
+                let ctrl = CGPoint(x: n(), y: n())
+                p.addQuadCurve(to: CGPoint(x: n(), y: n()), control: ctrl)
+            default: i += 1
+            }
+        }
+        return p
+    }
+
+    // MARK: art
+
+    private static let faceScale: [String: CGFloat] = ["blush": 0.72, "frog": 0.76, "visor": 0.8, "boxy": 0.72, "cyclops": 0.76, "fangs": 0.72, "alien": 0.78]
+
+    private static func drawFace(_ c: GraphicsContext, _ face: String) {
+        let pink = Color(hex: "#FF8FA3")
+        switch face {
+        case "dots":
+            fill(c, circle(14, 17, 3.2), ink); fill(c, circle(26, 17, 3.2), ink)
+            stroke(c, svg("M16 26 Q20 29 24 26"), ink, 2.6)
+        case "wink":
+            fill(c, circle(14, 17, 3.2), ink)
+            stroke(c, svg("M23 17 L29 17"), ink, 2.6); stroke(c, svg("M14 25 Q20 31 26 25"), ink, 2.6)
+        case "cool":
+            fill(c, rect(9, 14, 9, 6, 2.5), ink); fill(c, rect(22, 14, 9, 6, 2.5), ink)
+            stroke(c, svg("M18 17 L22 17"), ink, 2); stroke(c, svg("M15 26 L25 26"), ink, 2.6)
+        case "blush":
+            fill(c, circle(14, 18, 2.9), ink); fill(c, circle(26, 18, 2.9), ink)
+            fill(c, circle(14.8, 17, 0.9), .white); fill(c, circle(26.8, 17, 0.9), .white)
+            fill(c, ellipse(9.5, 24, 3, 1.8), pink.opacity(0.8)); fill(c, ellipse(30.5, 24, 3, 1.8), pink.opacity(0.8))
+            stroke(c, svg("M16 24 Q18 27 20 24 Q22 27 24 24"), ink, 2)
+        case "sleepy":
+            stroke(c, svg("M10 18 Q14 22 18 18"), ink, 2.4); stroke(c, svg("M22 18 Q26 22 30 18"), ink, 2.4)
+            stroke(c, circle(20, 27, 2.2), ink, 2)
+        case "frog":
+            stroke(c, svg("M9 24 Q20 33 31 24"), ink, 2.6)
+            fill(c, circle(8, 20, 2.4), pink.opacity(0.7)); fill(c, circle(32, 20, 2.4), pink.opacity(0.7))
+        case "visor":
+            fill(c, rect(5, 11, 30, 13, 6.5), ink)
+            fill(c, circle(14, 17.5, 2.8), Color(hex: "#63E6BE")); fill(c, circle(26, 17.5, 2.8), Color(hex: "#63E6BE"))
+            stroke(c, svg("M16 30 L24 30"), ink, 2.6)
+        case "boxy":
+            fill(c, rect(9, 11, 8, 8, 1.5), ink); fill(c, rect(23, 11, 8, 8, 1.5), ink)
+            fill(c, rect(11, 13, 3, 3), .white); fill(c, rect(25, 13, 3, 3), .white)
+            stroke(c, rect(12, 24, 16, 7, 1.5), ink, 2); stroke(c, svg("M16.5 24 L16.5 31 M20 24 L20 31 M23.5 24 L23.5 31"), ink, 1.6)
+        case "cyclops":
+            fill(c, circle(20, 16, 8.5), .white); stroke(c, circle(20, 16, 8.5), ink, 2)
+            fill(c, circle(21, 17, 4.2), ink); fill(c, circle(22.5, 15.2, 1.4), .white)
+            stroke(c, svg("M14 29 Q20 33 26 29"), ink, 2.6)
+        case "fangs":
+            stroke(c, svg("M9 14 L17 17"), ink, 2.4); stroke(c, svg("M31 14 L23 17"), ink, 2.4)
+            fill(c, circle(14, 20, 2.8), ink); fill(c, circle(26, 20, 2.8), ink)
+            stroke(c, svg("M11 27 Q20 33 29 27"), ink, 2.6)
+            outlined(c, svg("M14 28.5 L15.5 33 L17.5 30 Z"), .white, 1); outlined(c, svg("M26 28.5 L24.5 33 L22.5 30 Z"), .white, 1)
+        case "alien":
+            fill(c, ellipse(13, 18, 5, 7, -25), ink); fill(c, ellipse(27, 18, 5, 7, 25), ink)
+            fill(c, circle(12, 15.5, 1.5), .white); fill(c, circle(26, 15.5, 1.5), .white)
+            stroke(c, svg("M18 30 Q20 31.5 22 30"), ink, 2.2)
+        default: // happy
+            stroke(c, svg("M11 18 Q14 14 17 18"), ink, 2.6); stroke(c, svg("M23 18 Q26 14 29 18"), ink, 2.6)
+            stroke(c, svg("M14 25 Q20 31 26 25"), ink, 2.6)
+        }
+    }
+
+    private static func drawBack(_ c: GraphicsContext, _ ch: String, _ tone: Color) {
+        switch ch {
+        case "cat":
+            fill(c, svg("M7 26 L9 3 L24 13 Z"), tone); fill(c, svg("M43 26 L41 3 L26 13 Z"), tone)
+            fill(c, svg("M11 18 L12 9 L18 13 Z"), shade); fill(c, svg("M39 18 L38 9 L32 13 Z"), shade)
+        case "bear":
+            fill(c, circle(11, 12, 7.5), tone); fill(c, circle(39, 12, 7.5), tone)
+            fill(c, circle(11, 12, 3.8), shade); fill(c, circle(39, 12, 3.8), shade)
+        case "bunny":
+            fill(c, ellipse(17, 9, 5, 10, -12), tone); fill(c, ellipse(33, 9, 5, 10, 12), tone)
+            fill(c, ellipse(17, 9, 2.2, 6.5, -12), shade); fill(c, ellipse(33, 9, 2.2, 6.5, 12), shade)
+        case "antenna":
+            stroke(c, svg("M25 10 L25 3"), ink, 2); fill(c, circle(25, 3, 3), Color(hex: "#FF6B6B"))
+            fill(c, rect(0.5, 25, 5, 10, 2), ink); fill(c, rect(44.5, 25, 5, 10, 2), ink)
+        case "boxy":
+            fill(c, rect(20, 4, 10, 6, 1.5), ink); fill(c, circle(2.5, 30, 2.5), ink); fill(c, circle(47.5, 30, 2.5), ink)
+        case "visor":
+            stroke(c, svg("M14 12 L10 4"), ink, 2); stroke(c, svg("M36 12 L40 4"), ink, 2)
+        case "horns":
+            outlined(c, svg("M11 17 Q6 6 13 1 Q13 9 20 12 Z"), Color(hex: "#FFF4E0"), 1.4)
+            outlined(c, svg("M39 17 Q44 6 37 1 Q37 9 30 12 Z"), Color(hex: "#FFF4E0"), 1.4)
+        case "alien":
+            stroke(c, svg("M18 11 L12 3"), ink, 2); stroke(c, svg("M32 11 L38 3"), ink, 2)
+            outlined(c, circle(12, 3, 3), tone, 1.4); outlined(c, circle(38, 3, 3), tone, 1.4)
+        case "cyclops":
+            outlined(c, svg("M25 10 Q22 4 25 1 Q28 4 25 10 Z"), tone, 1.4)
+        case "axolotl":
+            let pink = Color(hex: "#FF8FB1")
+            for (x, y, a) in [(6.0, 19.0, -35.0), (3.5, 27, 0), (6, 35, 35), (44, 19, 35), (46.5, 27, 0), (44, 35, -35)] {
+                fill(c, ellipse(x, y, 6, 2.4, a), pink)
+            }
+        case "fish":
+            let fin = svg("M17 12 Q24 -1 34 12 Z")
+            fill(c, fin, tone); fill(c, fin, .black.opacity(0.14))
+            outlined(c, svg("M6 30 L-1 24 L0 37 Z"), tone); outlined(c, svg("M44 30 L51 24 L50 37 Z"), tone)
+        case "whale":
+            let water = Color(hex: "#4DABF7")
+            for d in ["M25 11 L25 5", "M25 5 Q20 -1 14 3", "M25 5 Q30 -1 36 3"] { stroke(c, svg(d), water, 2.2) }
+            fill(c, circle(12.5, 5, 1.6), water); fill(c, circle(37.5, 5, 1.6), water)
+        case "unicorn":
+            outlined(c, svg("M21 12 L25 -4 L29 12 Z"), Color(hex: "#FFE066"))
+            stroke(c, svg("M22.2 7.5 L27.8 5.5 M21.5 10.5 L28.5 8.5"), ink, 1)
+        case "angel":
+            stroke(c, ellipse(25, 4, 10, 3), Color(hex: "#FAB005"), 2.4)
+            outlined(c, svg("M7 32 Q-7 24 -3 11 Q3 19 10 21 Z"), .white); outlined(c, svg("M43 32 Q57 24 53 11 Q47 19 40 21 Z"), .white)
+        case "sunny":
+            stroke(c, svg("M3 29.5 L-2 29.5 M9.4 13.9 L5.9 10.4 M25 7.5 L25 2.5 M40.6 13.9 L44.1 10.4 M47 29.5 L52 29.5 M6 44 L1.5 47 M44 44 L48.5 47"), Color(hex: "#FAB005"), 3)
+        case "nimbus":
+            fill(c, circle(13, 17, 8.5), tone); fill(c, circle(25, 11, 10), tone); fill(c, circle(37, 17, 8.5), tone)
+        default: break
+        }
+    }
+
+    private static func drawFront(_ c: GraphicsContext, _ ch: String, _ tone: Color) {
+        switch ch {
+        case "frog":
+            for x in [15.0, 35.0] {
+                fill(c, circle(x, 11, 7.5), tone); fill(c, circle(x, 11, 4.6), .white); fill(c, circle(x + 1, 12, 2.4), ink)
+            }
+        case "berry":
+            fill(c, ellipse(17, 11, 7, 3.2, -25), Color(hex: "#40C057")); fill(c, ellipse(33, 11, 7, 3.2, 25), Color(hex: "#40C057"))
+            fill(c, ellipse(25, 9, 3.4, 6), Color(hex: "#2F9E44")); stroke(c, svg("M25 5 L25 0"), Color(hex: "#2F9E44"), 2)
+            for (x, y) in [(11.0, 38.0), (39, 38), (17, 45), (33, 45), (25, 47.5), (9, 28), (41, 28)] {
+                fill(c, ellipse(x, y, 0.9, 1.5), Color(hex: "#FFE08A"))
+            }
+        case "shroom":
+            outlined(c, svg("M2 23 Q2 2 25 2 Q48 2 48 23 Q25 18 2 23 Z"), Color(hex: "#FF6B6B"))
+            for (x, y, r) in [(14.0, 12.0, 3.2), (29, 7.5, 2.6), (38, 15, 2.6), (23, 16, 1.8)] { fill(c, circle(x, y, r), .white) }
+        case "puff":
+            outlined(c, svg("M5 22 Q4 12 14 12 Q16 4 25 6 Q34 3 36 12 Q46 12 45 22 Q25 17 5 22 Z"), Color(hex: "#FFF0F6"))
+            stroke(c, svg("M26 3 Q27 -1 30 -2"), Color(hex: "#2F9E44"), 1.4)
+            fill(c, circle(25.5, 4, 3.3), Color(hex: "#E03131"))
+            stroke(c, svg("M14 40 L14 49 M21 41 L21 50 M29 41 L29 50 M36 40 L36 49"), .black.opacity(0.14), 1.6)
+        case "wizard":
+            outlined(c, svg("M11 20 L24 -7 L39 20 Z"), Color(hex: "#5F3DC4"))
+            outlined(c, ellipse(25, 20, 19, 3.6), Color(hex: "#5F3DC4"))
+            fill(c, svg("M26 5 L27.2 8 L30.4 8.2 L27.9 10.2 L28.8 13.3 L26 11.5 L23.2 13.3 L24.1 10.2 L21.6 8.2 L24.8 8 Z"), Color(hex: "#FFD43B"))
+        case "unicorn":
+            fill(c, circle(15, 10.5, 4.2), Color(hex: "#FFB8D6")); fill(c, circle(9.5, 16, 3.8), Color(hex: "#C9B8FF"))
+            fill(c, circle(7, 23, 3.4), Color(hex: "#A5D8FF"))
+        case "moon":
+            outlined(c, svg("M8 20 Q11 5 29 7 L45 1 L41 19 Q25 15 8 20 Z"), Color(hex: "#748FFC"))
+            outlined(c, circle(45, 1.5, 3.6), .white)
+            c.draw(Text("Z").font(.system(size: 7, weight: .bold)).foregroundStyle(ink), at: CGPoint(x: 44, y: 30), anchor: .bottomLeading)
+            c.draw(Text("z").font(.system(size: 5, weight: .bold)).foregroundStyle(ink), at: CGPoint(x: 48.5, y: 24), anchor: .bottomLeading)
+        case "fish":
+            outlined(c, circle(45, 9, 2), .white, 1); outlined(c, circle(48, 3.5, 1.3), .white, 1)
+        default: break
+        }
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let v = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x888888
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}
