@@ -13,7 +13,7 @@ test("tool calls read as plain words, before and after", () => {
   expect(stepLabel(call("email_search", { account: "me@x.com", query: "invoice" }), bots, "[me@x.com uid 1] a\n[me@x.com uid 2] b")).toEqual({ label: "Searched me@x.com for “invoice”", detail: "2 messages" });
   expect(stepLabel(call("email_read", { account: "me@x.com", uid: 3 }), bots, "From: Ann <a@x.com>\nTo: me\nSubject: Lunch?\n\nhi")).toEqual({ label: "Read “Lunch?”", detail: "Ann <a@x.com>" });
   expect(stepLabel(call("email_send", { to: ["a@x.com"] }), bots, "The user did not approve sending this email")).toEqual({ label: "Didn't send email to a@x.com", detail: "You said no" });
-  expect(stepLabel(call("delegate", { bot: "planner" }), bots).label).toBe("Asking Planner");
+  expect(stepLabel(call("delegate", { bot: "homelab" }), bots).label).toBe("Asking Homelab");
   expect(stepLabel(call("shell", { command: "df -h", reason: "Check disk space" }), bots, "Error: boom")).toEqual({ label: "Check disk space", detail: "boom" });
 });
 

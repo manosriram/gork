@@ -1,4 +1,6 @@
 import Foundation
+import PDFKit
+import UniformTypeIdentifiers
 
 struct Bot: Codable, Identifiable, Hashable {
     let id: String
@@ -78,6 +80,14 @@ struct Message: Codable, Identifiable, Hashable {
     var shell: [ShellCard]? = nil
     var steps: [Step]? = nil
     var stopped: Bool? = nil
+    var files: [FileRef]? = nil
+}
+
+/// A file attached to a chat message, stored on gorkd at `url` (/api/files/…).
+struct FileRef: Codable, Hashable {
+    let name: String
+    let url: String
+    let size: Int
 }
 
 /// One thing a bot did during a reply ("Searched all inboxes · 12 messages").
@@ -287,11 +297,42 @@ enum API {
         }
     }
 
-    static func chat(conversation: Int, content: String) -> AsyncThrowingStream<StreamEvent, Error> {
+    /// Uploads a file to attach. PDFs go with their text, read here, so the bot can read them.
+    static func upload(_ file: URL) async throws -> FileRef {
+        let bytes = try Data(contentsOf: file)
+        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        let text = file.pathExtension.lowercased() == "pdf" ? PDFDocument(url: file)?.string : nil
+        let boundary = "gork-\(UUID().uuidString)"
+        var body = Data()
+        func part(_ header: String, _ data: Data) {
+            body.append("--\(boundary)\r\n\(header)\r\n\r\n".data(using: .utf8)!)
+            body.append(data)
+            body.append("\r\n".data(using: .utf8)!)
+        }
+        let name = file.lastPathComponent.replacingOccurrences(of: "\"", with: "")
+        part("Content-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: \(mime)", bytes)
+        if let text, !text.isEmpty { part("Content-Disposition: form-data; name=\"text\"", Data(text.utf8)) }
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        var req = try request("POST", "api/files")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "content-type")
+        req.httpBody = body
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        try check(data, resp)
+        return try JSONDecoder().decode(FileRef.self, from: data)
+    }
+
+    /// The full address of a gorkd file link.
+    static func fileURL(_ ref: FileRef) -> URL? {
+        URL(string: base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + ref.url)
+    }
+
+    private struct ChatBody: Encodable { let content: String; let attachments: [FileRef] }
+
+    static func chat(conversation: Int, content: String, files: [FileRef] = []) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    var req = try request("POST", "api/conversations/\(conversation)/messages", body: ["content": content])
+                    var req = try request("POST", "api/conversations/\(conversation)/messages", body: ChatBody(content: content, attachments: files))
                     req.timeoutInterval = 300 // idle limit; gorkd sends a heartbeat every 15s during long work
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     if let http = resp as? HTTPURLResponse, http.statusCode != 200 {

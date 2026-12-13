@@ -15,7 +15,7 @@ import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
-import { filesDir, phone } from "./phone";
+import { fileAt, filesDir, phone, saveUpload } from "./phone";
 
 const SECRET = "model-api-key";
 
@@ -130,15 +130,18 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const id = Number(req.params.id);
           const convo = db.conversation(id);
           if (!convo) return bad("Unknown conversation", 404);
-          const body = (await req.json().catch(() => null)) as { content?: unknown } | null;
+          const body = (await req.json().catch(() => null)) as { content?: unknown; attachments?: unknown } | null;
           const content = typeof body?.content === "string" ? body.content.trim() : "";
-          if (!content) return bad("content is required");
+          const files = Array.isArray(body?.attachments) ? (body.attachments as unknown[]).slice(0, 10) : [];
+          if (!files.every((f: any) => f && typeof f.url === "string" && typeof f.name === "string" && fileAt(f.url))) return bad("An attached file is missing; attach it again");
+          if (!content && !files.length) return bad("content is required");
           if (content.length > 20_000) return bad("content is too long");
 
           if (!(await getApiKey())) return bad("No API key set. Add one in Settings.", 412);
           const bot = db.bot(convo.bot_id)!;
-          const userMsg = db.addMessage(id, "user", content);
-          if (db.messages(id).length === 1) db.setTitle(id, content.slice(0, 60));
+          const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
+          const userMsg = db.addMessage(id, "user", content, { files: refs });
+          if (db.messages(id).length === 1) db.setTitle(id, (content || refs.map((f) => f.name).join(", ")).slice(0, 60));
 
           const enc = new TextEncoder();
           // The turn is not tied to the request: if the app disconnects, the bot keeps going and saves its reply.
@@ -427,6 +430,17 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       // Files bots copied from the phone (phone_file_get).
+      "/api/files": {
+        // An attachment from the app: multipart "file", plus "text" the app read out of it (PDFs).
+        POST: async (req) => {
+          const form = await req.formData().catch(() => null);
+          const file = form?.get("file");
+          if (!form || !(file instanceof Blob)) return bad("Send the file as multipart field \"file\"");
+          const text = form.get("text");
+          const saved = saveUpload((file as File).name || "file", new Uint8Array(await file.arrayBuffer()), file.type, typeof text === "string" ? text : undefined);
+          return typeof saved === "string" ? bad(saved, 413) : json(saved);
+        },
+      },
       "/api/files/:name": {
         GET: (req) => {
           const name = basename(decodeURIComponent(req.params.name));

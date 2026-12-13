@@ -136,6 +136,8 @@ class ChatState {
     var startedAt by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
     var input by mutableStateOf("") // kept here so a widget can prefill it
+    val attachments = mutableStateListOf<FileRef>() // files waiting to go with the next message
+    var uploading by mutableIntStateOf(0)
     var focus by mutableStateOf(false)
 }
 
@@ -426,14 +428,25 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     val count = s.messages.size + s.steps.size + (if (s.streaming.isEmpty()) 0 else 1)
     LaunchedEffect(count, s.streaming.length / 80) { if (count > 0) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        for (u in uris) scope.launch {
+            s.uploading++
+            runCatching { Api.upload(ctx, u) }.onSuccess { s.attachments.add(it) }.onFailure { s.error = "Couldn't attach that file: ${it.message}" }
+            s.uploading--
+        }
+    }
+
     fun send(text: String = input.trim()) {
-        if (text.isEmpty() || s.busy) return
+        if ((text.isEmpty() && s.attachments.isEmpty()) || s.uploading > 0 || s.busy) return
+        val files = s.attachments.toList()
+        s.attachments.clear()
         input = ""
         s.busy = true; s.error = null; s.startedAt = System.currentTimeMillis()
         scope.launch {
             try {
-                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST").getInt("id").also { s.conversation = it; s.title = text.take(40) }
-                Api.stream("api/conversations/$id/messages", JSONObject().put("content", text)).collect { e ->
+                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST").getInt("id").also { s.conversation = it; s.title = text.ifEmpty { files.joinToString { f -> f.name } }.take(40) }
+                Api.stream("api/conversations/$id/messages", JSONObject().put("content", text).put("attachments", org.json.JSONArray(files.map { it.json() }))).collect { e ->
                     e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
                     if (e.has("rewind")) s.streaming = e.getString("rewind")
@@ -467,7 +480,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
             if (s.busy) item { Live(bot, s) }
             s.error?.let { item { ErrorCard(it) } }
         }
-        Composer(bot, value, { value = it; input = it.text }, s.busy, { send() }, Modifier.focusRequester(field)) {
+        Composer(bot, value, { value = it; input = it.text }, s.busy, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
@@ -477,6 +490,13 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
 private fun Bubble(bot: Bot, m: Msg) {
     val mine = m.role == "user"
     val cs = MaterialTheme.colorScheme
+    if (mine && m.files.isNotEmpty()) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Column(Modifier.fillMaxWidth().padding(bottom = if (m.content.isEmpty()) 0.dp else 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (f in m.files) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } })
+        }
+    }
+    if (m.content.isEmpty()) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
         if (!mine) { Avatar(bot, 40.dp); Spacer(Modifier.width(8.dp)) }
         val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = if (mine) 22.dp else 8.dp, bottomEnd = if (mine) 8.dp else 22.dp)
@@ -546,17 +566,49 @@ private fun Live(bot: Bot, s: ChatState) {
 }
 
 @Composable
-private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, stop: () -> Unit) {
+private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(30.dp)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).clay(shape, 12.dp).clip(shape).background(cs.surface)) {
-        Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).clay(shape, 12.dp).clip(shape).background(cs.surface)) {
+        if (s.attachments.isNotEmpty() || s.uploading > 0) LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            items(s.attachments.toList(), key = { it.url }) { f -> FileChip(f, remove = { s.attachments.remove(f) }) }
+            if (s.uploading > 0) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+        }
+        Row(Modifier.padding(start = 2.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.padding(bottom = 6.dp).size(40.dp).clip(CircleShape).clickable(onClickLabel = "Attach files", onClick = attach), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.AttachFile, "Attach files", Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+            }
             TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = field.weight(1f), maxLines = 6,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-            val canSend = busy || input.text.isNotBlank()
+            val canSend = busy || ((input.text.isNotBlank() || s.attachments.isNotEmpty()) && s.uploading == 0)
             Box(Modifier.padding(bottom = 4.dp)) {
-                ClayIconButton(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", { if (busy) stop() else send() }, filled = canSend, enabled = canSend)
+                ClayIconButton(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", { if (busy) stop() else send() }, filled = true, enabled = canSend)
             }
+        }
+    }
+}
+
+/** A file as a small clay card: icon, name and size; ✕ to remove it before sending, or tap to open it once sent. */
+@Composable
+private fun FileChip(f: FileRef, remove: (() -> Unit)? = null, open: (() -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val ext = f.name.substringAfterLast('.', "").lowercase()
+    val icon = when (ext) {
+        "pdf" -> Icons.Outlined.PictureAsPdf
+        "png", "jpg", "jpeg", "gif", "heic", "webp" -> Icons.Outlined.Image
+        else -> Icons.Outlined.Description
+    }
+    Row(Modifier.widthIn(max = 240.dp).clay(shape, 5.dp).clip(shape).background(cs.surface)
+        .then(if (open != null) Modifier.clickable(onClickLabel = "Open ${f.name}", onClick = open) else Modifier)
+        .padding(start = 6.dp, end = if (remove != null) 2.dp else 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ClayTile(icon, 32.dp)
+        Column(Modifier.padding(start = 8.dp).weight(1f, fill = false)) {
+            Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, f.size), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
+        if (remove != null) Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = "Remove ${f.name}", onClick = remove), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Close, "Remove ${f.name}", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
         }
     }
 }
