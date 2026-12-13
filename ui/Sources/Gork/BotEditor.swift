@@ -13,7 +13,7 @@ final class BotEditorModel: ObservableObject {
     init(bot: Bot?) {
         original = bot
         var d = bot.map(BotDraft.init) ?? BotDraft()
-        if bot == nil, let first = AvatarArt.presetSets.dropFirst().first?.items.first { // first non-Classics avatar
+        if bot == nil, let first = AvatarArt.presetSets(tone: "", character: "").first?.items.first {
             d.tone = first.tone; d.shape = first.shape; d.mood = first.mood; d.character = first.character
         }
         draft = d
@@ -46,7 +46,7 @@ final class BotEditorModel: ObservableObject {
     }
 
     func isPicked(_ p: AvatarPreset) -> Bool {
-        p.matches(tone: draft.tone, shape: draft.shape, mood: draft.mood, character: draft.character)
+        p.tone.caseInsensitiveCompare(draft.tone) == .orderedSame && p.character == draft.character
     }
 
     func toggle(_ skill: String) {
@@ -110,7 +110,11 @@ struct BotEditor: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
                         .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
-                    looks
+                    if m.original?.isMaster == true { // Gork keeps its own avatar
+                        AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: m.draft.character, size: 96)
+                    } else {
+                        looks
+                    }
                     field("Name") {
                         FieldBox { TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy").foregroundStyle(t.muted)) }
                     }
@@ -260,20 +264,22 @@ struct BotEditor: View {
             }
             .padding(.top, 10)
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(AvatarArt.presetSets, id: \.title) { set in
-                    HStack(spacing: 8) {
-                        Text(set.title).font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 66, alignment: .leading)
+                ForEach(AvatarArt.presetSets(tone: m.draft.tone, character: m.draft.character), id: \.title) { set in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(set.title).font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 52, alignment: .leading).padding(.top, 18)
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 8), count: 5), spacing: 8) {
                         ForEach(set.items) { preset in
                             let on = m.isPicked(preset)
                             Button { m.pick(preset) } label: {
-                                AvatarView(tone: preset.tone, shape: preset.shape, mood: preset.mood, character: preset.character, size: 46)
-                                    .frame(width: 60, height: 60)
+                                AuraAvatar(tone: preset.tone, shape: preset.character, size: 44)
+                                    .frame(width: 58, height: 58)
                                     .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 14))
                                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 2 : 1))
                             }
                             .buttonStyle(.plain).pointerCursor()
                             .help("\(preset.name) · \(preset.kind)")
                             .accessibilityLabel("\(preset.name), \(preset.kind)")
+                        }
                         }
                     }
                 }

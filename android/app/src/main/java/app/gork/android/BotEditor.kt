@@ -33,10 +33,9 @@ private val AUTONOMY = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> Unit) {
-    val first = snackPresets.first()
     var name by remember { mutableStateOf(bot?.name ?: "") }
     var persona by remember { mutableStateOf(bot?.persona ?: "") }
-    var look by remember { mutableStateOf(bot?.let { listOf(it.character, it.tone, it.mood) } ?: listOf(first[0], first[2], first[3])) }
+    var look by remember { mutableStateOf(bot?.let { listOf(it.character, it.tone, it.mood) } ?: listOf(auraShapes[0].first, auraPalettes[0][1], "happy")) }
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }
     var autonomy by remember { mutableStateOf(bot?.autonomy ?: "balanced") }
     var saving by remember { mutableStateOf(false) }
@@ -62,15 +61,19 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
+        if (bot?.isMaster != true) { // Gork keeps its own avatar
         Label("Avatar")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for ((id, label, tone, mood) in snackPresets) {
-                val on = look[0] == id && look[2] == mood
+        // The ten auras as designed, each shape with its own colour.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((shape, pal) in auraShapes.zip(auraPalettes)) {
+                val (id, label) = shape; val tone = pal[1]
+                val on = look[0] == id && look[1].equals(tone, true)
                 Box(Modifier.size(60.dp).then(if (on) Modifier.clay(CircleShape, 8.dp, cs.primary).background(cs.surface, CircleShape).border(3.dp, cs.primary, CircleShape) else Modifier)
-                    .clip(CircleShape).clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, mood) }.padding(7.dp)) {
-                    Avatar(Bot("p$id", label, tone, "circle", mood, id, false), 46.dp)
+                    .clip(CircleShape).clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, "happy") }.padding(6.dp)) {
+                    AuraAvatar(tone, id, 48.dp)
                 }
             }
+        }
         }
         Label("Name")
         ClayField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")

@@ -1,7 +1,5 @@
-<!-- Themed (monochrome) launcher icon: the orange's silhouette with its face cut out. -->
+<!-- Themed (monochrome) icon: Gork's glass orb as a silhouette, face cut out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="9" android:translateY="32.4" android:scaleX="0.9" android:scaleY="0.9">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z M33,56 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 M59,56 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 M46,61 Q50,67 54,61 Q50,64 46,61 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z" />
-    </group>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,32 a22,22 0 1,0 0.01,0 Z M45,51 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M57,51 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M50,58 Q54,62 58,58 Q54,60 50,58 Z" />
 </vector>

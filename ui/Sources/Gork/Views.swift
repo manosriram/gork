@@ -367,7 +367,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id))
+            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(bot.name).font(.ui(size: 16, weight: .bold))
