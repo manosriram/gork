@@ -109,9 +109,9 @@ data class FileRef(val name: String, val url: String, val size: Long) {
     companion object { fun of(j: JSONObject) = FileRef(j.getString("name"), j.getString("url"), j.optLong("size")) }
 }
 
-data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList()) {
+data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0) {
     companion object {
-        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of))
+        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"))
     }
 }
 

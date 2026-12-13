@@ -342,3 +342,13 @@ test("files attached in chat are saved, linked on the message, and read by the m
   expect(saveUpload("big.bin", new Uint8Array(21 * 1024 * 1024), "")).toBe("Files can be up to 20 MB");
   expect(fileAt("/api/files/..%2F..%2Fgork.db")).toBeNull();
 });
+
+test("messages come in pages, newest page first, for scrolling back", () => {
+  const db = openDb(":memory:");
+  const c = db.createConversation("gork");
+  for (let i = 1; i <= 5; i++) db.addMessage(c.id, "user", `m${i}`);
+  const last = db.messagePage(c.id, 2);
+  expect(last.map((m) => m.content)).toEqual(["m4", "m5"]);
+  expect(db.messagePage(c.id, 2, last[0].id).map((m) => m.content)).toEqual(["m2", "m3"]);
+  expect(db.messagePage(c.id, 2, db.messagePage(c.id, 2, last[0].id)[0].id).map((m) => m.content)).toEqual(["m1"]);
+});
