@@ -123,10 +123,12 @@ private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: 
 fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
     var remote by remember { mutableStateOf<JSONObject?>(null) }
     var online by remember { mutableStateOf<Boolean?>(null) }
+    var health by remember { mutableStateOf<JSONObject?>(null) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     val c = LocalContext.current
     LaunchedEffect(Unit) {
-        online = runCatching { Api.obj("api/health") }.isSuccess
+        health = runCatching { Api.obj("api/health") }.getOrNull()
+        online = health != null
         remote = runCatching { Api.obj("api/remote") }.getOrNull()
     }
     PageHeader("Settings", back)
@@ -149,7 +151,8 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         PermissionList()
         Section("About")
         val info = remember { c.packageManager.getPackageInfo(c.packageName, 0) }
-        Text("Gork ${info.versionName} (build ${info.longVersionCode})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 24.dp))
+        val server = health?.optString("version")?.takeIf { it.isNotEmpty() }?.let { " · gorkd $it (build ${health?.optString("build")})" } ?: ""
+        Text("Gork ${info.versionName} (build ${info.longVersionCode})$server", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 24.dp))
     }
     if (confirmDisconnect) AlertDialog(
         onDismissRequest = { confirmDisconnect = false },

@@ -63,6 +63,7 @@ struct GoogleSettings: View {
                     Text("Calendar for your bots. Inviting people or deleting events asks you first, unless Auto mode is on.")
                         .font(.ui(size: 13)).foregroundStyle(t.muted)
                 }
+                .textSelection(.enabled)
                 Spacer(minLength: 16)
                 if m.state?.client_id != nil && !m.editingClient {
                     Button { Task { await m.connect() } } label: { Label(m.busy ? "Opening…" : "Connect Google", systemImage: "plus") }
@@ -125,7 +126,7 @@ struct GoogleSettings: View {
                     .frame(maxWidth: 260)
             }
             Text("From Google Cloud › Google Auth Platform › Clients (a Desktop app client). Stored in your Keychain.")
-                .font(.ui(size: 12)).foregroundStyle(t.muted)
+                .font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
             HStack(spacing: 8) {
                 Button("Save") { Task { await m.saveClient() } }
                     .buttonStyle(PrimaryButton(height: 34))

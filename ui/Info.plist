@@ -8,8 +8,7 @@
 	<key>CFBundleExecutable</key><string>Gork</string>
 	<key>CFBundleIconFile</key><string>Gork</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.1</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<!-- CFBundleShortVersionString and CFBundleVersion are added by `make app` from VERSION and the commit count. -->
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { parseSse, type ChatFn } from "./llm";
 import { createServer } from "./main";
@@ -313,4 +314,13 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
   } finally {
     srv.stop(true);
   }
+});
+
+test("bots move onto snack avatars once, and keep later changes", () => {
+  const path = `${tmpdir()}/gork-snacks-${Date.now()}.db`;
+  const first = openDb(path);
+  expect(first.bot("gork")).toMatchObject({ character: "orange", tone: "#FFB27A" });
+  expect(first.bot("mail")!.character).toBe("onigiri");
+  first.updateBot("mail", { character: "donut" });
+  expect(openDb(path).bot("mail")!.character).toBe("donut"); // reopening doesn't redo it
 });

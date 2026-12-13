@@ -7,7 +7,13 @@ export const CHARACTERS = [
   "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
   "sprout", "tuft", "bow", "halo",
+  ...["orange", "onigiri", "avocado", "strawberry", "boba", "toast", "donut", "egg", "bao", "cupcake"],
 ] as const;
+/** The snack doodles (the current avatar style) and their main colors, which become the bot's tone. */
+export const SNACKS: Record<string, string> = {
+  orange: "#FFB27A", onigiri: "#E9E4DA", avocado: "#7CC45A", strawberry: "#FF98AB", boba: "#C9B8FF",
+  toast: "#F2BE7E", donut: "#FFC7DE", egg: "#FFD166", bao: "#FFF0DC", cupcake: "#FFC7DE",
+};
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
@@ -146,6 +152,19 @@ export function openDb(path: string) {
   );
   const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, skills) VALUES (?, ?, ?, ?, ?, ?, ?)");
   for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, JSON.stringify(skills));
+
+  // Avatars became snack doodles: move every bot onto a snack, once. The starter bots get their own; the rest take turns.
+  if (!db.query("SELECT 1 FROM settings WHERE key = 'avatar_style'").get()) {
+    const own: Record<string, string> = { gork: "orange", mail: "onigiri", planner: "avocado", concierge: "strawberry" };
+    const rest = ["boba", "toast", "donut", "egg", "bao", "cupcake"];
+    const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
+    let i = 0;
+    for (const { id } of bots) {
+      const snack = own[id] ?? rest[i++ % rest.length];
+      db.run("UPDATE bots SET character = ?, tone = ? WHERE id = ?", [snack, SNACKS[snack], id]);
+    }
+    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'snacks')");
+  }
 
   const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });
   const toMessage = (r: any): Message => {

@@ -152,7 +152,7 @@ test("a read-only command runs straight away and its card is saved on the reply"
   const sent: any[] = [];
   const { message } = await runTurn({ db, chat: shellModel("echo hi"), cfgFor, bot, conversationId: convo.id, send: (e) => sent.push(e) });
   expect(message!.content).toBe("Result: exit code: 0\nhi");
-  expect(message!.shell).toEqual([{ id: "s1", command: "echo hi", reason: "Testing", status: "done", exit_code: 0, output: "hi" }]);
+  expect(message!.shell).toEqual([{ id: "s1", command: "echo hi", reason: "Testing", status: "done", exit_code: 0, output: "hi", at: 0 }]);
   expect(sent.filter((e) => e.shell).map((e) => e.shell.status)).toEqual(["running", "done"]);
   expect(approvals.list()).toEqual([]);
 });

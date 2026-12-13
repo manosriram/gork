@@ -113,3 +113,19 @@ test("Gork can't hand a browser job to a bot without the browser skill", async (
   expect(results[0]).toContain("Concierge can't do this: it doesn't have the browser skill");
   expect(db.conversations("concierge")).toHaveLength(0); // nothing was handed over
 });
+
+test("a call card keeps where it happened in the reply, so text after it shows below it", async () => {
+  const db = openDb(":memory:");
+  const chat: ChatFn = async function* (_c, messages) {
+    if (messages.at(-1)!.role === "tool") return void (yield { text: "All there." });
+    yield { text: "  Let me look." };
+    yield { toolCalls: [{ id: "s1", name: "shell", arguments: JSON.stringify({ command: "ls /", reason: "List the disk" }) }] };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "what's on the disk?");
+  const events: any[] = [];
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
+  expect(events.find((e) => e.shell)!.shell.at).toBe("  Let me look.".length); // live: offset in the streamed text
+  expect(message!.content).toMatch(/^Let me look\.\s+All there\.$/);
+  expect(message!.shell![0].at).toBe("Let me look.".length); // saved: offset in the trimmed text
+});
