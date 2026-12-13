@@ -350,8 +350,10 @@ private struct Sidebar: View {
                 AvatarView(bot: bot, size: 36, working: root.working.contains(bot.id))
                 Text(bot.name).lineLimit(1)
                 Spacer(minLength: 0)
-                if root.working.contains(bot.id) {
-                    Circle().fill(Color(hex: "#2F9E44")).frame(width: 7, height: 7)
+                if root.approvals.contains(where: { $0.bot_id == bot.id }) {
+                    Circle().fill(Color(hex: "#F5B700")).frame(width: 7, height: 7).help("Waiting for you")
+                } else if root.working.contains(bot.id) {
+                    BlinkDot()
                 }
             }
         }
@@ -428,5 +430,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { sender.windows.first?.makeKeyAndOrderFront(nil) }
         return true
+    }
+}
+
+/// Green dot that pulses while a bot is working.
+struct BlinkDot: View {
+    @State private var dim = false
+    var body: some View {
+        Circle().fill(Color(hex: "#2F9E44")).frame(width: 7, height: 7)
+            .opacity(dim ? 0.25 : 1)
+            .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dim)
+            .onAppear { dim = true }
     }
 }
