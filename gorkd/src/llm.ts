@@ -1,4 +1,4 @@
-// OpenAI-compatible chat completions with streaming + tool calls. Plain fetch: no SDK needed for one endpoint.
+// OpenAI-compatible chat completions, or the OpenAI Responses API, with streaming + tool calls. Plain fetch: no SDK.
 
 export type ToolCall = { id: string; name: string; arguments: string };
 export type ChatMessage =
@@ -7,7 +7,7 @@ export type ChatMessage =
   | { role: "tool"; tool_call_id: string; content: string };
 export type Tool = { type: "function"; function: { name: string; description: string; parameters: object } };
 /** `session` is a stable id per conversation; OpenCode Go requires it (x-opencode-session) for routing and caching. */
-export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string };
+export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string; api?: "chat" | "responses" };
 export type ChatEvent = { text: string } | { toolCalls: ToolCall[] };
 export type ChatFn = (cfg: ModelConfig, messages: ChatMessage[], tools?: Tool[], signal?: AbortSignal) => AsyncGenerator<ChatEvent>;
 
@@ -32,7 +32,7 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
-      res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
+      res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + (cfg.api === "responses" ? "/responses" : "/chat/completions"), {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -40,7 +40,7 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
           "user-agent": "gork/0.1",
           ...(cfg.session ? { "x-opencode-session": cfg.session } : {}),
         },
-        body: JSON.stringify({ model: cfg.model, messages, stream: true, ...(tools?.length ? { tools } : {}) }),
+        body: JSON.stringify(cfg.api === "responses" ? responsesBody(cfg.model, messages, tools) : { model: cfg.model, messages, stream: true, ...(tools?.length ? { tools } : {}) }),
         signal,
       });
     } catch (e) {
@@ -61,7 +61,26 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
   }
 };
 
-// Turns an OpenAI-style SSE stream into text events, then one toolCalls event (if any) at the end.
+/** The same conversation as an OpenAI Responses request: system → instructions, tool calls and results → their own items. */
+export function responsesBody(model: string, messages: ChatMessage[], tools?: Tool[]) {
+  const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const input = messages.flatMap((m): object[] => {
+    if (m.role === "system") return [];
+    if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: m.content }];
+    if (m.role === "user") return [{ role: "user", content: m.content }];
+    return [
+      ...(m.content ? [{ role: "assistant", content: m.content }] : []),
+      ...(m.tool_calls ?? []).map((c) => ({ type: "function_call", call_id: c.id, name: c.function.name, arguments: c.function.arguments })),
+    ];
+  });
+  return {
+    model, input, stream: true, store: false,
+    ...(instructions ? { instructions } : {}),
+    ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })) } : {}),
+  };
+}
+
+// Turns an OpenAI-style SSE stream (chat completions or Responses) into text events, then one toolCalls event (if any) at the end.
 export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatEvent> {
   const decoder = new TextDecoder();
   const calls: ToolCall[] = []; // tool call pieces arrive spread over many chunks, keyed by index
@@ -82,6 +101,16 @@ export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerato
         continue; // ignore keep-alives / partial junk
       }
       if (json.error) throw new Error(json.error.message ?? JSON.stringify(json.error));
+      // Responses API: text deltas, and each function call whole once its item is done.
+      if (typeof json.type === "string") {
+        if (json.type === "response.output_text.delta" && json.delta) yield { text: json.delta };
+        else if (json.type === "response.output_item.done" && json.item?.type === "function_call")
+          calls.push({ id: json.item.call_id ?? json.item.id ?? "", name: json.item.name ?? "", arguments: json.item.arguments ?? "" });
+        else if (json.type === "response.failed" || json.type === "error")
+          throw new Error(json.response?.error?.message ?? json.message ?? "The model failed to answer");
+        else if (json.type === "response.completed") break outer;
+        continue;
+      }
       const delta = json.choices?.[0]?.delta;
       if (delta?.content) yield { text: delta.content };
       for (const tc of delta?.tool_calls ?? []) {

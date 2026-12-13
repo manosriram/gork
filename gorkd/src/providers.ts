@@ -1,6 +1,7 @@
 import type { Db } from "./db";
 
-export type ModelInfo = { id: string; name: string };
+/** `api`: how gorkd talks to it, chat completions or OpenAI Responses. */
+export type ModelInfo = { id: string; name: string; api: "chat" | "responses" };
 type Provider = { id: string; name: string; baseUrl: string; modelsUrl: string; defaultModel: string };
 
 // Only OpenCode Go for now. Its model list is public; inference needs a Go subscription key.
@@ -24,7 +25,7 @@ const TTL = 60 * 60 * 1000;
 const cache = new Map<string, { at: number; models: ModelInfo[] }>();
 
 /**
- * Chat models that support tools over the OpenAI chat-completions API (what gorkd speaks).
+ * Chat models that support tools over an API gorkd speaks: OpenAI chat completions (preferred) or OpenAI Responses.
  * Cached for an hour; the last good list is kept in the db so the app works while the list endpoint is down.
  */
 export async function listModels(db: Db, p: Provider): Promise<ModelInfo[]> {
@@ -36,15 +37,15 @@ export async function listModels(db: Db, p: Provider): Promise<ModelInfo[]> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = (await res.json()) as { data?: any[] };
     const models = (json.data ?? [])
-      .filter((m) => m.type === "chat" && m.capabilities?.tools?.supported && m.api?.["chat-completions"] && !m.deprecated)
-      .map((m) => ({ id: String(m.id), name: String(m.name ?? m.id) }));
+      .filter((m) => m.type === "chat" && m.capabilities?.tools?.supported && (m.api?.["chat-completions"] || m.api?.responses) && !m.deprecated)
+      .map((m): ModelInfo => ({ id: String(m.id), name: String(m.name ?? m.id), api: m.api["chat-completions"] ? "chat" : "responses" }));
     if (!models.length) throw new Error("no usable models in the list");
     cache.set(p.id, { at: Date.now(), models });
     db.setSetting(key, JSON.stringify(models));
     return models;
   } catch (e) {
     const saved = db.getSetting(key);
-    if (saved) return JSON.parse(saved);
+    if (saved) return (JSON.parse(saved) as ModelInfo[]).map((m) => ({ ...m, api: m.api ?? "chat" })); // lists saved before Responses support
     throw new Error(`Couldn't load ${p.name}'s model list: ${(e as Error).message}`);
   }
 }

@@ -85,7 +85,7 @@ const withShellBot = (extra: Record<string, unknown> = {}) => {
   return { db, bot };
 };
 
-test("no bots are created behind the user's back; Gork and Shell-skill bots get the shell tool, others don't", async () => {
+test("no bots are created behind the user's back; Shell-skill bots get the shell tool, Gork routes to them and others don't get it", async () => {
   const db = openDb(":memory:");
   expect(db.bots().map((b) => b.id).sort()).toEqual(["android", "concierge", "gork", "homelab", "mail"]);
   const tools: Record<string, string[]> = {};
@@ -93,13 +93,15 @@ test("no bots are created behind the user's back; Gork and Shell-skill bots get 
     tools.last = (t ?? []).map((x) => x.function.name);
     yield { text: "ok" };
   };
-  for (const id of ["gork", "mail"]) {
+  for (const id of ["gork", "homelab", "mail"]) {
     const convo = db.createConversation(id);
     db.addMessage(convo.id, "user", "hi");
     await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
     tools[id] = tools.last;
   }
-  expect(tools.gork).toContain("shell");
+  expect(tools.homelab).toContain("shell");
+  expect(tools.gork).not.toContain("shell"); // Homelab has Machines, so that work is Homelab's
+  expect(tools.gork).toContain("delegate");
   expect(tools.mail).not.toContain("shell");
   expect(db.bots()).toHaveLength(5);
 });
@@ -114,7 +116,7 @@ test("Gork is told to use the bots that have the skill, and only the bots that e
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "hi");
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
-  expect(system).toContain("delegate the task to that bot instead of doing it yourself");
+  expect(system).toContain("delegate the whole request to that bot right away");
   expect(system).toContain("never invent, create or suggest new bots");
 });
 

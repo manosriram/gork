@@ -32,7 +32,9 @@ async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig
   const apiKey = await getApiKey();
   if (!apiKey) throw new Error("No API key set. Add one in Settings.");
   const p = provider(db.getSetting("provider"));
-  return { baseUrl: baseUrl(p), model: botModel ?? db.getSetting("model") ?? p.defaultModel, apiKey };
+  const model = botModel ?? db.getSetting("model") ?? p.defaultModel;
+  const api = (await listModels(db, p).catch(() => [])).find((m) => m.id === model)?.api ?? "chat";
+  return { baseUrl: baseUrl(p), model, apiKey, api };
 }
 
 /** Returns an error message if `model` isn't offered by the current provider. */
