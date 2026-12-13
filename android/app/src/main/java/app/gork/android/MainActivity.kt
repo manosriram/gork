@@ -20,6 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -136,7 +138,7 @@ class ChatState {
     var focus by mutableStateOf(false)
 }
 
-private enum class Page { Chat, Tasks, Settings }
+private enum class Page { Chat, Tasks, Settings, Edit }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -146,6 +148,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     var page by remember { mutableStateOf(Page.Chat) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
     val approvals = remember { mutableStateListOf<Approval>() }
     val chats = remember { mutableStateMapOf<String, ChatState>() }
     val scope = rememberCoroutineScope()
@@ -171,7 +174,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     }
 
     suspend fun answer(a: Approval, yes: Boolean) {
-        if (yes && !confirm("Let ${a.botName} do this?")) return
+        if (yes && !confirm(if (a.kind == "payment") "Approve this payment?" else "Let ${a.botName} do this?")) return
         runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
             .onFailure { snack.showSnackbar("Couldn't answer: ${it.message}") }
         refreshApprovals()
@@ -216,9 +219,18 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                 when (page) {
                     Page.Tasks -> TasksPage(bots, snack) { page = Page.Chat }
                     Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
+                    Page.Edit -> BotEditor(editing, snack) { id, changed ->
+                        page = Page.Chat
+                        if (changed) scope.launch {
+                            if (id == null) { chats.remove(editing?.id); sel = null } else sel = id
+                            loadBots()
+                            GorkWidgets.refresh(ctx)
+                        }
+                    }
                     Page.Chat -> {
                         TopBar(onTasks = { page = Page.Tasks }, onSettings = { page = Page.Settings })
-                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys) { sel = it }
+                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys, pick = { sel = it },
+                            edit = { editing = it; page = Page.Edit })
                         if (bot == null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
@@ -284,16 +296,27 @@ fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp =
 }
 
 @Composable
-private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: (String) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(bots, key = { it.id }) { b ->
             val on = b.id == sel
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Chat with ${b.name}") { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(58.dp).border(2.5.dp, if (on) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
-                    Avatar(b, 48.dp, working = b.id in working)
+            // Tap: chat. Long press: edit.
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(onClickLabel = "Chat with ${b.name}", onLongClickLabel = "Edit ${b.name}", onLongClick = { edit(b) }) { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(68.dp).border(2.5.dp, if (on) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
+                    Avatar(b, 58.dp, working = b.id in working)
                 }
                 Text(b.name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        // Only once the bots are in: a lone first item would keep the row scrolled to it when they load.
+        if (bots.isNotEmpty()) item(key = "+new") {
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "New bot") { edit(null) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(68.dp).padding(5.dp).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("New", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -325,7 +348,7 @@ private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -
     LaunchedEffect(bot.id) { runCatching { Api.arr("api/bots/${bot.id}/conversations").list(Conversation::of) }.onSuccess { list = it }.onFailure { error = it.message } }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(bot, 32.dp)
+            Avatar(bot, 38.dp)
             Text("Chats with ${bot.name}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
         }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -350,7 +373,7 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 34.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
+                if (bot != null) Avatar(bot, 40.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
                 Column(Modifier.padding(start = 12.dp)) {
                     Text("${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
                     if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -361,7 +384,7 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton({ answer(false) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Don't") }
                 Button({ answer(true) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Do it", maxLines = 1)
+                    Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (a.kind == "payment") "Pay" else "Do it", maxLines = 1)
                 }
             }
         }
@@ -444,7 +467,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (s.messages.isEmpty() && !s.busy) item {
                 Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(bot, 88.dp)
+                    Avatar(bot, 108.dp)
                     Text("Hi, I'm ${bot.name}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("Ask me anything, or try one of these:", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -468,7 +491,7 @@ private fun Bubble(bot: Bot, m: Msg) {
     val mine = m.role == "user"
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
-        if (!mine) { Avatar(bot, 32.dp); Spacer(Modifier.width(8.dp)) }
+        if (!mine) { Avatar(bot, 40.dp); Spacer(Modifier.width(8.dp)) }
         Surface(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (mine) 20.dp else 6.dp, bottomEnd = if (mine) 6.dp else 20.dp),
             color = if (mine) cs.primary else cs.surface, shadowElevation = if (mine) 0.dp else 1.dp,
@@ -522,7 +545,7 @@ private fun Live(bot: Bot, s: ChatState) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     Row(verticalAlignment = Alignment.Top) {
-        Avatar(bot, 32.dp, working = true)
+        Avatar(bot, 40.dp, working = true)
         Spacer(Modifier.width(8.dp))
         Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.widthIn(max = 330.dp)) {
             Column(Modifier.padding(14.dp)) {

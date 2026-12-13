@@ -1,7 +1,8 @@
 import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
 import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools } from "./web";
-import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, runBrowserTool } from "./browser";
+import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, payTool, runBrowserTool } from "./browser";
+import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
@@ -134,7 +135,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
   const searchKey = !!(await webSecrets.get());
-  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...phoneTools(bot, hasBrowser(bot)), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...(hasBrowser(bot) && hasPayments(bot) ? [payTool] : []), ...phoneTools(bot, hasBrowser(bot)), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -164,7 +165,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     const { summary, recent } = await compact(o, cfg);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), hasPhone(bot) ? PHONE_GUIDE : undefined, earlier].filter((x): x is string => !!x)));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), hasPhone(bot) ? PHONE_GUIDE : undefined, hasBrowser(bot) && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x)));
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
@@ -209,7 +210,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (BROWSER_TOOL_NAMES.has(call.name) && hasBrowser(bot)) {
-          const r = await runBrowserTool(bot, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal);
+          const r = await runBrowserTool(bot, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
           result = r.result;
           // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
@@ -430,6 +431,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`Pressing ${short(a.key, 20)}`);
     case "browser_back":
       return r("Going back");
+    case "browser_pay":
+      return r(`${denied ? "Didn't pay" : result ? "Paid" : "Paying"} ${short(a.amount ?? "", 20)} to ${short(a.merchant ?? "the site", 40)}`.replace("  ", " "), a.card);
     case "browser_ask_user":
       return r(result ? "You took over the browser" : "Waiting for you in the browser", short(a.reason, 80));
     case "schedule_task":

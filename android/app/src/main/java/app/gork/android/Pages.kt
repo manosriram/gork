@@ -24,6 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 private fun PageHeader(title: String, back: () -> Unit) {
@@ -85,7 +88,7 @@ private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: 
     Surface(onClick = { open = !open }, shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 38.dp, working = t.running)
+                if (bot != null) Avatar(bot, 44.dp, working = t.running)
                 Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
                     Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -142,10 +145,12 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
                 }
                 Text(Api.base, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                 remote?.optString("owner")?.takeIf { it.isNotEmpty() }?.let { Text("Only $it's devices can use it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text("Models, email, Google and bots are set up in Gork on your computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                Text("Models, email and Google are set up in Gork on your computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                 OutlinedButton({ confirmDisconnect = true }, Modifier.padding(top = 12.dp).fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Connect to a different Gork") }
             }
         }
+        Section("Cards")
+        CardList()
         Section("Phone access")
         Text("What your bots can use on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         PermissionList()
@@ -166,4 +171,75 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
 @Composable
 private fun Section(title: String) {
     Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
+}
+
+// ---------- Cards ----------
+// gorkd seals the number and code; the app only ever gets back the label, brand, last 4 and expiry.
+
+@Composable
+private fun CardList() {
+    var cards by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var number by remember { mutableStateOf("") }
+    var exp by remember { mutableStateOf("") }
+    var cvc by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    suspend fun load() { runCatching { Api.arr("api/cards").list { it } }.onSuccess { cards = it } }
+    LaunchedEffect(Unit) { load() }
+
+    Text("Bots with the Payments skill can pay with these in the browser. Every payment asks you first. Bots never see the number.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+    for (c in cards) Surface(shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CreditCard, null, tint = cs.primary)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                val brand = c.getString("brand").replaceFirstChar { it.uppercase() }
+                val label = c.getString("label").takeUnless { it.equals(brand, true) }?.let { "$it · " }.orEmpty()
+                Text("$label$brand ••${c.getString("last4")}", style = MaterialTheme.typography.titleMedium)
+                Text("Expires ${c.getString("exp")}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            IconButton({ removing = c }) { Icon(Icons.Outlined.Delete, "Remove card", tint = cs.onSurfaceVariant) }
+        }
+    }
+    if (adding) Surface(shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val digits = KeyboardOptions(keyboardType = KeyboardType.Number)
+            OutlinedTextField(number, { number = it.take(23) }, Modifier.fillMaxWidth(), label = { Text("Card number") }, singleLine = true, keyboardOptions = digits)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(exp, { exp = it.take(7) }, Modifier.weight(1f), label = { Text("MM/YY") }, singleLine = true)
+                OutlinedTextField(cvc, { cvc = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("CVC") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visualTransformation = PasswordVisualTransformation())
+            }
+            OutlinedTextField(label, { label = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Label (optional)") }, placeholder = { Text("Personal") }, singleLine = true)
+            error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({
+                    saving = true; error = null
+                    scope.launch {
+                        runCatching { Api.obj("api/cards", "POST", JSONObject().put("number", number).put("exp", exp).put("cvc", cvc).put("label", label)) }
+                            .onSuccess { adding = false; number = ""; exp = ""; cvc = ""; label = ""; load() }
+                            .onFailure { error = it.message }
+                        saving = false
+                    }
+                }, enabled = !saving && number.count(Char::isDigit) >= 12 && exp.length >= 4 && cvc.length >= 3) { Text(if (saving) "Saving…" else "Save card") }
+                OutlinedButton({ adding = false; error = null }) { Text("Cancel") }
+            }
+        }
+    } else OutlinedButton({ adding = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add card")
+    }
+    removing?.let { c ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${c.getString("label")}?") },
+            text = { Text("Bots won't be able to pay with it. Gork deletes its encrypted copy.") },
+            confirmButton = { TextButton({ removing = null; scope.launch { runCatching { Api.obj("api/cards/${c.getInt("id")}", "DELETE") }; load() } }) { Text("Remove", color = cs.error) } },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+        )
+    }
 }

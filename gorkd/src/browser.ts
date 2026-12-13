@@ -5,6 +5,8 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
+import { cardByHandle, handle, hasPayments, openCard } from "./payments";
+import type { Db } from "./db";
 
 // One Chrome with its own profile (logins stick between runs), one tab per conversation.
 export const browserConfig = {
@@ -84,8 +86,21 @@ async function settle(page: Page) {
 }
 
 const SNAPSHOT_CAP = 20_000;
+// Card details typed by browser_pay, per page: blanked out of every snapshot so they never reach the model.
+const typedSecrets = new WeakMap<Page, string[]>();
+const blank = (s: string, page: Page) => {
+  for (const v of typedSecrets.get(page) ?? []) {
+    const digits = v.replace(/\D/g, "");
+    // A card number shows up spaced or dashed; a CVC only as a field's value, so prices with the same digits stay.
+    s = digits.length > 4
+      ? s.replace(new RegExp(digits.split("").join("[ -]?"), "g"), "•••• (hidden)")
+      : s.replace(new RegExp(`(textbox[^\\n]*:\\s*)${digits}\\b`, "g"), "$1•••");
+  }
+  return s;
+};
 async function snapshot(page: Page) {
   let s = await page.ariaSnapshot({ mode: "ai" }).catch((e) => `(couldn't read the page: ${(e as Error).message.split("\n")[0]})`);
+  s = blank(s, page);
   if (s.length > SNAPSHOT_CAP) s = s.slice(0, SNAPSHOT_CAP) + "\n… (page cut off; scroll with browser_press PageDown and read again)";
   return `URL: ${page.url()}\nTitle: ${await page.title().catch(() => "")}\n\n${s}`;
 }
@@ -125,7 +140,24 @@ export const browserTools: Tool[] = [
   fn("browser_back", "Go back one page.", {}),
   fn("browser_ask_user", "Ask the user to do something in the browser window themselves (log in, solve a captcha, enter a code), then wait until they say they're done.", { reason: { type: "string", description: "What they need to do" } }, ["reason"]),
 ];
-export const BROWSER_TOOL_NAMES = new Set(browserTools.map((t) => t.function.name));
+export const payTool = fn(
+  "browser_pay",
+  "Pay on the current page with a saved card: asks the user first, then types the card into the form and clicks the pay button. Give the refs of the form's fields from the latest snapshot.",
+  {
+    card: { type: "string", description: "Card handle, like visa-4242" },
+    amount: { type: "string", description: "Total with currency, as the page shows it, like ₹1,250" },
+    merchant: { type: "string", description: "Who gets paid, like BookMyShow" },
+    number_ref: { type: "string", description: "Card number field" },
+    expiry_ref: { type: "string", description: "Expiry field (MM/YY), if it's one field" },
+    month_ref: { type: "string", description: "Expiry month field or dropdown, if separate" },
+    year_ref: { type: "string", description: "Expiry year field or dropdown, if separate" },
+    cvc_ref: { type: "string", description: "Security code (CVV/CVC) field" },
+    name_ref: { type: "string", description: "Name on card field, if there is one" },
+    pay_ref: { type: "string", description: "The button that pays" },
+  },
+  ["card", "amount", "merchant", "number_ref", "cvc_ref", "pay_ref"],
+);
+export const BROWSER_TOOL_NAMES = new Set([...browserTools, payTool].map((t) => t.function.name));
 export const hasBrowser = (bot: Bot) => bot.is_master || bot.skills.includes("browser");
 
 // Money always waits for the user, even in Auto mode. Other consequential steps ask unless Auto mode is on.
@@ -139,6 +171,7 @@ export async function runBrowserTool(
   card: (c: ShellCard) => void,
   live: (b: BrowserLive) => void,
   signal?: AbortSignal,
+  db?: Db,
 ): Promise<{ result: string; card?: ShellCard }> {
   let a: Record<string, any>;
   try {
@@ -174,6 +207,41 @@ export async function runBrowserTool(
       return { result: `${result}\n\n${await snapshot(page)}`, card: shown };
     };
     switch (call.name) {
+      case "browser_pay": {
+        if (!db || !hasPayments(bot)) return { result: "Error: this bot can't make payments (it needs the Payments skill)" };
+        const saved = cardByHandle(db, String(a.card ?? ""));
+        if (!saved) return { result: `Error: no card "${a.card}". Saved cards: ${db.cards().map(handle).join(", ") || "none (the user adds them in Settings › Cards)"}` };
+        const missing = ["number_ref", "cvc_ref", "pay_ref"].filter((k) => !a[k]);
+        if (missing.length || !(a.expiry_ref || (a.month_ref && a.year_ref))) return { result: `Error: give the refs of the card form's fields: ${[...missing, ...(a.expiry_ref || (a.month_ref && a.year_ref) ? [] : ["expiry_ref (or month_ref and year_ref)"])].join(", ")}` };
+        const refs = ["number_ref", "cvc_ref", "pay_ref", "expiry_ref", "month_ref", "year_ref", "name_ref"].filter((k) => a[k]);
+        const el = (k: string) => page.getByRef(String(a[k]).trim().replace(/^\[?ref=/, "").replace(/\]$/, ""));
+        for (const k of refs) if (!(await el(k).count().catch(() => 0))) return { result: `Error: ${k} "${a[k]}" isn't on the page any more; read the page and try again` };
+        // Money: always asks, Auto mode or not.
+        const c: ShellCard = { id: call.id, kind: "payment", command: `Pay ${a.amount} to ${a.merchant}\nCard: ${saved.label} (${saved.brand} ••${saved.last4})\nOn: ${page.url()}`, reason: "This spends money", status: "running" };
+        if (!(await ask(bot, c, conversationId, card))) return { result: "The user did not approve this payment. Nothing was typed or paid. Don't retry; ask them what to do.", card: { ...c, status: "denied" } };
+        shown = c;
+        const secret = await openCard(db, saved.id);
+        if (!secret) return { result: "Error: that card is gone", card: { ...c, status: "done", output: "Card not found" } };
+        typedSecrets.set(page, [secret.number, secret.cvc]);
+        const [mm, yy] = secret.exp.split("/");
+        const put = async (k: string, ...values: string[]) => {
+          if (!a[k]) return;
+          const field = el(k);
+          if ((await field.evaluate((e) => e.tagName).catch(() => "")) === "SELECT") {
+            for (const v of values) if (await field.selectOption(v).then(() => true, () => false)) return;
+            throw new Error(`couldn't pick ${k.replace("_ref", "")} in its dropdown`);
+          }
+          await field.fill(values[0]);
+        };
+        await put("number_ref", secret.number);
+        await put("expiry_ref", `${mm}/${yy}`);
+        await put("month_ref", mm, String(Number(mm)));
+        await put("year_ref", `20${yy}`, yy);
+        await put("cvc_ref", secret.cvc);
+        if (secret.name) await put("name_ref", secret.name);
+        await el("pay_ref").click();
+        return finish(`Filled ${handle(saved)} and clicked pay for ${a.amount} to ${a.merchant}. Read the page: if the bank asks for a code, get it with phone_otp or browser_ask_user; otherwise tell the user whether it went through.`);
+      }
       case "browser_open": {
         let url = String(a.url ?? "").trim();
         if (!url) return { result: "Error: url is required" };

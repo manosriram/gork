@@ -18,6 +18,9 @@ export const SNACKS: Record<string, string> = {
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
 
+/** A saved card as everyone but the payment step sees it: no number, no CVC. */
+export type Card = { id: number; label: string; brand: string; last4: string; exp: string };
+
 export type Bot = {
   id: string;
   name: string;
@@ -133,6 +136,10 @@ export function openDb(path: string) {
     status TEXT NOT NULL CHECK (status IN ('running','ok','error')), summary TEXT NOT NULL DEFAULT '',
     conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, id)");
+  // Payment cards: number, CVC, expiry and name are sealed together (AES-256-GCM, see payments.ts); the rest is for showing.
+  db.run(`CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY, label TEXT NOT NULL, brand TEXT NOT NULL, last4 TEXT NOT NULL, exp TEXT NOT NULL,
+    sealed BLOB NOT NULL, iv BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
 
   // Columns added after M1: add them to databases created before.
   const addColumn = (table: string, col: string, def: string) => {
@@ -197,6 +204,11 @@ export function openDb(path: string) {
       }
       return bot(id)!;
     },
+    cards: () => db.query("SELECT id, label, brand, last4, exp FROM cards ORDER BY id").all() as Card[],
+    sealedCard: (id: number) => db.query("SELECT sealed, iv FROM cards WHERE id = ?").get(id) as { sealed: Uint8Array; iv: Uint8Array } | null,
+    addCard: (c: Omit<Card, "id">, sealed: Uint8Array, iv: Uint8Array) =>
+      db.query("INSERT INTO cards (label, brand, last4, exp, sealed, iv) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, label, brand, last4, exp").get(c.label, c.brand, c.last4, c.exp, sealed, iv) as Card,
+    deleteCard: (id: number) => db.run("DELETE FROM cards WHERE id = ?", [id]).changes > 0,
     deleteBot: (id: string) => db.run("DELETE FROM bots WHERE id = ? AND is_master = 0", [id]).changes > 0,
     conversations: (botId: string) =>
       db.query("SELECT * FROM conversations WHERE bot_id = ? ORDER BY id DESC").all(botId) as Conversation[],

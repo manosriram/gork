@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -235,6 +236,10 @@ private val snacks = listOf(
     )
 private val snackById = snacks.associateBy { it.id }
 
+/** The avatars the bot editor offers: each snack with its own mood, like the Mac editor. (id, label, tone, mood) */
+val snackPresets: List<List<String>> = listOf("happy", "smile", "dots", "shy", "starry", "content", "blush", "sleepy", "wink", "surprised")
+    .zip(snacks) { mood, s -> listOf(s.id, s.label, s.tone, mood) }
+
 private fun DrawScope.snack(s: Snack, mood: String, t: Float?, line: Color) = scale(0.5f, 0.5f, pivot = Offset.Zero) {
     for ((d, fill) in s.parts) {
         val p = svg(d)
@@ -251,16 +256,32 @@ private fun DrawScope.snack(s: Snack, mood: String, t: Float?, line: Color) = sc
     translate(s.face.x - 20f, s.face.y - 17f) { scale(k, k * blink, pivot = Offset(20f, 17f)) { face(mood) } }
 }
 
-/** Peekaboo logo: a bot peeking up from the bottom edge of a teal tile. */
+/** Peekaboo orange logo: Gork, the orange snack doodle, rising from the bottom of a teal tile (as on the Mac). */
 @Composable
 fun Logo(size: Dp = 26.dp) {
     Canvas(Modifier.size(size)) {
-        val s = this.size.width
-        drawRoundRect(hex("#12B8A6"), size = this.size, cornerRadius = CornerRadius(s * 0.26f))
-        val head = Rect(s * 0.2f, s * 0.42f, s * 0.8f, s * 1.02f)
-        drawLine(Color(0xFFFFF4E0), Offset(s / 2, head.top), Offset(s / 2, s * 0.26f), s * 0.05f, StrokeCap.Round)
-        drawCircle(hex("#FF8A3D"), s * 0.07f, Offset(s / 2, s * 0.24f))
-        drawRoundRect(Color(0xFFFFF4E0), head.topLeft, head.size, CornerRadius(s * 0.24f))
-        drawCircle(ink, s * 0.055f, Offset(s * 0.4f, s * 0.62f)); drawCircle(ink, s * 0.055f, Offset(s * 0.6f, s * 0.62f))
+        val k = this.size.width / 100f
+        scale(k, k, pivot = Offset.Zero) {
+            val tile = Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, 100f, 100f), CornerRadius(23f))) }
+            drawPath(tile, hex("#12B8A6"))
+            clipPath(tile) {
+                translate(-12.5f, 20f) {
+                    scale(1.25f, 1.25f, pivot = Offset.Zero) {
+                        for ((d, fill) in listOf(LOGO_ORANGE to "#FFB27A", LOGO_LEAF to "#9FE08A")) {
+                            val p = svg(d)
+                            translate(3.5f, 3.5f) { drawPath(p, hex(fill)) }
+                            stroke(p, ink, 2.8f)
+                        }
+                        for (x in listOf(37f, 63f)) {
+                            ell(if (x < 50) 32f else 68f, 63f, 4.5f, 2.6f, hex("#FF7A9A").copy(alpha = 0.45f))
+                            dot(x, 56f, 4.2f, ink); dot(x + 1.4f, 54.5f, 1.5f, Color.White)
+                        }
+                        stroke(svg("M46 62 Q50 66 54 62"), ink, 2.4f)
+                    }
+                }
+            }
+        }
     }
 }
+private const val LOGO_ORANGE = "M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z"
+private const val LOGO_LEAF = "M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z"

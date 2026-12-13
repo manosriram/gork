@@ -49,6 +49,7 @@ struct SettingsPage: View {
                 brain
                 EmailSettings()
                 GoogleSettings()
+                CardSettings()
                 HStack(alignment: .top, spacing: 18) {
                     look
                     server

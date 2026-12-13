@@ -274,7 +274,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            AvatarView(bot: bot, size: 34, working: root.working.contains(bot.id))
+            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(bot.name).font(.ui(size: 16, weight: .bold))
@@ -329,7 +329,7 @@ private struct EmptyChat: View {
     let bot: Bot
     var body: some View {
         VStack(spacing: 14) {
-            AvatarView(bot: bot, size: 92)
+            AvatarView(bot: bot, size: 112)
             Text("Hi, I'm \(bot.name).").font(.ui(size: 26, weight: .bold)).tracking(-0.5)
             Text(bot.isMaster ? "Tell me what you need in plain words. I'll bring in the right helper." : "Tell me what you need in plain words.")
                 .font(.ui(size: 15))
@@ -388,7 +388,7 @@ private struct MessageRow: View {
             }
         } else {
             HStack(alignment: .top, spacing: 12) {
-                AvatarView(bot: bot, size: 28, working: working)
+                AvatarView(bot: bot, size: 46, working: working)
                 VStack(alignment: .leading, spacing: 10) {
                     if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
                     // Text and call cards in the order they happened: the text after a call shows below its card.
@@ -429,7 +429,7 @@ private struct HandoffCard: View {
         let bot = root.bot(botId)
         VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    if let bot { AvatarView(bot: bot, size: 24, working: status == "working") }
+                    if let bot { AvatarView(bot: bot, size: 36, working: status == "working") }
                     Text("\(bot?.name ?? botId) · \(task)")
                         .font(.ui(size: 13, weight: .semibold))
                         .lineLimit(1)
@@ -577,7 +577,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised"][card.kind ?? ""] ?? "terminal")
+                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone"][card.kind ?? ""] ?? "terminal")
                     .font(.ui(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
@@ -642,13 +642,20 @@ struct ApprovalButtons: View {
         switch kind {
         case nil: return ("Run it", "Don't run")
         case "handoff": return ("I'm done", "Cancel")
+        case "payment": return ("Pay", "Don't pay")
         default: return ("Approve", "Don't")
         }
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(labels.0) { answered = true; root.answer(id, true) }.buttonStyle(PrimaryButton(height: 32))
+            Button(labels.0) {
+                answered = true
+                guard kind == "payment" else { return root.answer(id, true) }
+                Task { // money: Touch ID first
+                    if await confirmWithTouchID("approve this payment") { root.answer(id, true) } else { answered = false }
+                }
+            }.buttonStyle(PrimaryButton(height: 32))
             Button(labels.1) { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
         }
         .disabled(answered)
