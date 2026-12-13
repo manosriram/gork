@@ -104,7 +104,7 @@ private fun inline(s: String, link: Color, codeBg: Color): AnnotatedString = bui
             }
         }
         val md = if (ch == '[') LINK.at(s, i) else null
-        if (md != null) { withLink(LinkAnnotation.Url(md.groupValues[2], linkStyle)) { append(md.groupValues[1]) }; i += md.value.length; continue }
+        if (md != null) { withLink(LinkAnnotation.Url(md.groupValues[2].let { if (it.startsWith("/api/")) Api.base + it else it }, linkStyle)) { append(md.groupValues[1]) }; i += md.value.length; continue }
         val url = if (ch == 'h' && (i == 0 || !s[i - 1].isLetterOrDigit())) URL.at(s, i) else null
         if (url != null) { withLink(LinkAnnotation.Url(url.value, linkStyle)) { append(url.value) }; i += url.value.length; continue }
         append(ch)

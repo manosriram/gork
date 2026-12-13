@@ -16,3 +16,29 @@ test("a phone request round-trips over events, and fails fast with no phone", as
   detach(); // twice is harmless
   expect(phone.connected()).toBe(false);
 });
+
+test("phone_file_get copies a file over, gives a link, and serves it at /api/files", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { runPhoneTool } = await import("./phone");
+  const dir = mkdtempSync(`${tmpdir()}/gork-files-`);
+  const old = process.env.GORK_DATA;
+  process.env.GORK_DATA = dir;
+  const detach = phone.attach();
+  const off = events.on((e) => {
+    if (e.type !== "phone_request") return;
+    if (e.op === "files") phone.answer(e.id, { result: [{ id: "42", name: "notes.txt", folder: "Download/", mime: "text/plain", size: 5, at: 0 }] });
+    if (e.op === "file_get") phone.answer(e.id, { result: { name: "../notes.txt", mime: "text/plain", size: 5, data: Buffer.from("hello").toString("base64") } });
+  });
+  const bot = { id: "gork", name: "Gork", is_master: true, skills: [] } as any;
+  const list = await runPhoneTool(bot, { id: "c1", name: "phone_files", arguments: '{"query":"notes"}' }, 1, () => {});
+  expect(list.result).toContain("id 42: Download/notes.txt");
+  const got = await runPhoneTool(bot, { id: "c2", name: "phone_file_get", arguments: '{"id":"42"}' }, 1, () => {});
+  expect(got.result).toContain("[notes.txt](/api/files/42-notes.txt)"); // the ../ can't climb out of the folder
+  expect(got.result).toContain("Contents:\nhello");
+  expect(readFileSync(`${dir}/files/42-notes.txt`, "utf8")).toBe("hello");
+  off();
+  detach();
+  process.env.GORK_DATA = old;
+  rmSync(dir, { recursive: true, force: true });
+});
