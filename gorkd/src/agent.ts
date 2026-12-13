@@ -14,7 +14,9 @@ export const MAX_ROUNDS = 40;
 const ROUND_RETRIES = 2; // re-runs of a round whose stream broke midway (connection-level retries live in streamChat)
 
 const FINISH_GUIDE = `Keep going until the task is completely done. Don't stop halfway, don't ask the user to say "continue",
-and only ask a question when you truly can't proceed without the answer.`;
+and only ask a question when you truly can't proceed without the answer.
+Match the effort to the ask: a quick question gets the one or two checks that answer it, then the answer. Prefer one command that gets everything over several small ones.
+Don't widen the scope: no extra hosts, services or follow-up checks the user didn't ask for. Mention anything worth a closer look in a line, and let them ask.`;
 const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the user what you did and where things stand.";
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
