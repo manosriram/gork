@@ -142,6 +142,7 @@ struct TaskRun: Codable, Hashable, Identifiable {
     let status: String // running | ok | error
     let summary: String
     let conversation_id: Int?
+    var message_id: Int? = nil // where the run starts in its chat
     // Present in /api/today's "done" list.
     var title: String? = nil
     var bot_id: String? = nil
@@ -242,7 +243,8 @@ enum API {
     }
 
     private static func request(_ method: String, _ path: String, body: Encodable? = nil) throws -> URLRequest {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+        // appendingPathComponent would escape a "?", so paths with a query are resolved as a relative URL.
+        var req = URLRequest(url: path.contains("?") ? URL(string: path, relativeTo: base)!.absoluteURL : base.appendingPathComponent(path))
         req.httpMethod = method
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "content-type")

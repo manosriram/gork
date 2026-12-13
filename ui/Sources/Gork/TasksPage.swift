@@ -285,7 +285,7 @@ struct TasksPage: View {
                         .font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
                     Spacer()
                     if let convo = run.conversation_id {
-                        Button("Open") { root.open(bot: task.bot_id, conversation: convo) }
+                        Button("Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
                             .buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                     }
                 }
@@ -496,11 +496,18 @@ struct TodayPanel: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(run.title ?? "Task").font(.ui(size: 13, weight: .semibold))
                                 Text(run.status == "ok" ? run.summary : "Failed: \(run.summary)")
-                                    .font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(3).textSelection(.enabled)
+                                    .font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(3) // not selectable: selection would swallow the click
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                         .pointerCursor()
-                        .onTapGesture { if let c = run.conversation_id, let b = run.bot_id { root.open(bot: b, conversation: c) } }
+                        .onTapGesture {
+                            // Its chat if it has one; older reminders don't, so at least open their bot.
+                            guard let b = run.bot_id else { return }
+                            // A run's chat may have gone on since: go to where the run starts (older runs: the chat's start).
+                            if let c = run.conversation_id { root.open(bot: b, conversation: c, message: run.message_id ?? (run.action == "run" ? 0 : nil)) } else if let bot = root.bot(b) { root.route(to: bot) }
+                        }
                     }
                 } else {
                     hint("Finished tasks and reminders show up here.")

@@ -30,7 +30,11 @@ final class ChatModel: ObservableObject {
 
     var title: String { conversations.first(where: { $0.id == current })?.title ?? "New chat" }
 
+    /// False until the first load finishes: an unloaded chat isn't an empty one.
+    @Published var loaded = false
+
     func load(prefer: Int? = nil) async {
+        defer { loaded = true }
         do {
             conversations = try await API.get("api/bots/\(bot.id)/conversations")
             if let id = prefer ?? conversations.first?.id { await open(id) }
@@ -39,9 +43,15 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    /// Messages come in pages of this many, newest first; older pages load as you scroll up.
+    static let pageSize = 40
+    @Published var hasOlder = false
+    @Published var loadingOlder = false
+
     func open(_ id: Int) async {
         do {
-            messages = try await API.get("api/conversations/\(id)/messages")
+            messages = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
+            hasOlder = messages.count == Self.pageSize
             if current != id { page = nil; pageImage = nil }
             current = id
             error = nil
@@ -50,8 +60,34 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    func loadOlder() {
+        guard hasOlder, !loadingOlder else { return }
+        Task { await fetchOlder() }
+    }
+
+    private func fetchOlder() async {
+        guard hasOlder, !loadingOlder, let id = current, let first = messages.first?.id else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let older: [Message] = try? await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)&before=\(first)"), current == id else { return }
+        messages.insert(contentsOf: older, at: 0)
+        hasOlder = older.count == Self.pageSize
+    }
+
+    /// The message the view should scroll to (set after `reveal`).
+    @Published var scrollTarget: Int?
+
+    /// Loads older pages until message `id` is in (0: the chat's first message), then asks the view to scroll to it.
+    func reveal(_ id: Int) async {
+        for _ in 0..<50 where id == 0 ? hasOlder : !messages.contains(where: { $0.id == id }) && hasOlder {
+            await fetchOlder()
+        }
+        scrollTarget = id == 0 ? messages.first?.id : (messages.contains { $0.id == id } ? id : nil)
+    }
+
     func newChat() {
         current = nil
+        hasOlder = false
         messages = []
         error = nil
         page = nil
@@ -200,14 +236,19 @@ struct ChatView: View {
             header
             Rectangle().fill(t.line).frame(height: 1)
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
-            if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil {
+            if !model.loaded && model.messages.isEmpty && !model.sending {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
             } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    // Not lazy: a lazy stack pinned to the bottom draws blank until it has measured its rows. Pages keep it small.
+                    VStack(alignment: .leading, spacing: 18) {
+                        if model.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
                         ForEach(model.messages) { m in
                             MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
+                                .id(m.id)
                         }
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
@@ -237,7 +278,15 @@ struct ChatView: View {
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .onChange(of: model.current) { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: model.messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: model.messages.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) } // new messages, not older pages
+                .onChange(of: model.scrollTarget) {
+                    guard let id = model.scrollTarget else { return }
+                    model.scrollTarget = nil
+                    // After the bottom-pinning of the newly opened chat has run.
+                    Task { try? await Task.sleep(for: .milliseconds(150)); withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                }
+                // Near the top: fetch the page before. Older messages go in above; the bottom anchor keeps your place.
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 300 } action: { _, near in if near { model.loadOlder() } }
                 .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -269,6 +318,7 @@ struct ChatView: View {
                 await model.load(prefer: root.pendingConversation)
             }
             root.pendingConversation = nil
+            if let m = root.pendingMessage { root.pendingMessage = nil; await model.reveal(m) }
             // `Gork -send "text"` sends a message on open (for screenshots); argument-domain only, never saved.
             if !Self.sentArg, let text = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["send"] as? String {
                 Self.sentArg = true
@@ -284,7 +334,12 @@ struct ChatView: View {
         .onChange(of: root.pendingConversation) {
             guard let id = root.pendingConversation, root.route == (bot.isMaster ? .home : .chat(bot.id)) else { return }
             root.pendingConversation = nil
-            Task { await model.load(prefer: id) }
+            let message = root.pendingMessage
+            root.pendingMessage = nil
+            Task {
+                await model.load(prefer: id)
+                if let message { await model.reveal(message) }
+            }
         }
     }
 

@@ -13,6 +13,7 @@ export type Task = {
   next_run_at: number | null;
   enabled: number;
   created_at: number;
+  conversation_id?: number | null; // the chat it was made in: a reminder opens there
 };
 export type TaskRun = {
   id: number;
@@ -22,6 +23,7 @@ export type TaskRun = {
   status: "running" | "ok" | "error";
   summary: string;
   conversation_id: number | null;
+  message_id?: number | null; // where in that chat it starts: the app scrolls there
 };
 
 // ---- Events: the app listens on /api/events to refresh and to show notifications ----
@@ -127,8 +129,8 @@ export function taskStore(db: Db) {
     view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), running: running.has(t.id) }),
     create: (t: Omit<Task, "id" | "enabled" | "created_at">) => {
       const row = q
-        .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
-        .get(t.bot_id, t.title, t.prompt, t.action, t.cron, t.run_at, t.next_run_at, Date.now()) as Task;
+        .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
+        .get(t.bot_id, t.title, t.prompt, t.action, t.cron, t.run_at, t.next_run_at, Date.now(), t.conversation_id ?? null) as Task;
       events.emit({ type: "tasks_changed" });
       return row;
     },
@@ -194,7 +196,7 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
 export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task"]);
 
 /** Runs a task tool call. Returns the text the model sees and, for new tasks, a card for the chat. */
-export function runTaskTool(db: Db, bot: Bot, call: ToolCall): { result: string; card?: TaskCard } {
+export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: number): { result: string; card?: TaskCard } {
   const store = taskStore(db);
   let args: Record<string, unknown>;
   try {
@@ -227,7 +229,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall): { result: string;
   if (!db.bot(owner)) return { result: `Error: no bot "${owner}"` };
   const sched = checkSchedule(args);
   if (typeof sched === "string") return { result: `Error: ${sched}` };
-  const t = store.create({ bot_id: owner, title, prompt: details, action: args.action, ...sched });
+  const t = store.create({ bot_id: owner, title, prompt: details, action: args.action, ...sched, conversation_id: conversationId ?? null });
   const when = describe(t);
   return {
     result: `Scheduled #${t.id} "${t.title}": ${when}. Next: ${fmtTime(t.next_run_at!)}.`,
@@ -255,13 +257,15 @@ export function createScheduler(db: Db, runBot: RunBot) {
     events.emit({ type: "task_run", task: t, run });
     let status: TaskRun["status"] = "ok";
     let summary = t.prompt;
-    let conversationId: number | null = null;
+    // A reminder points back at the chat it was set in (if that chat is still there); a run gets its own.
+    let conversationId: number | null = t.conversation_id && db.conversation(t.conversation_id) ? t.conversation_id : null;
+    let messageId: number | null = null;
     try {
       if (t.action === "run") {
         if (!bot) throw new Error("Its bot was deleted");
         const convo = db.createConversation(bot.id, t.title);
         conversationId = convo.id;
-        db.addMessage(convo.id, "user", `Scheduled task "${t.title}":\n${t.prompt}`);
+        messageId = db.addMessage(convo.id, "user", `Scheduled task "${t.title}":\n${t.prompt}`).id;
         const out = await runBot(bot, convo.id);
         summary = out.text || out.error || "Finished without a reply.";
         if (out.error) status = "error";
@@ -273,8 +277,8 @@ export function createScheduler(db: Db, runBot: RunBot) {
       running.delete(t.id);
     }
     run = q
-      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ? WHERE id = ? RETURNING *")
-      .get(Date.now(), status, summary.slice(0, 2000), conversationId, run.id) as TaskRun;
+      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ? WHERE id = ? RETURNING *")
+      .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, run.id) as TaskRun;
     if (status === "error") scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });

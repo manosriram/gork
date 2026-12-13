@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,10 +126,17 @@ class MainActivity : FragmentActivity() {
 
 // ---------- App state ----------
 
+/** Messages come in pages of this many, newest first; older pages load as you scroll up. */
+const val PAGE = 40
+
+/** One page of a chat: the latest, or the one before message [before]. */
+suspend fun messagePage(conversation: Int, before: Int? = null) =
+    Api.arr("api/conversations/$conversation/messages?limit=$PAGE" + (before?.let { "&before=$it" } ?: "")).list(Msg::of)
+
 class ChatState {
     var conversation by mutableStateOf<Int?>(null)
     var title by mutableStateOf("New chat")
-    var loaded = false
+    var loaded by mutableStateOf(false) // an unloaded chat isn't an empty one
     val messages = mutableStateListOf<Msg>()
     var streaming by mutableStateOf("")
     val steps = mutableStateListOf<Step>()
@@ -137,6 +145,8 @@ class ChatState {
     var error by mutableStateOf<String?>(null)
     var input by mutableStateOf("") // kept here so a widget can prefill it
     val attachments = mutableStateListOf<FileRef>() // files waiting to go with the next message
+    var hasOlder by mutableStateOf(false) // more messages before the first one shown
+    var loadingOlder by mutableStateOf(false)
     var uploading by mutableIntStateOf(0)
     var focus by mutableStateOf(false)
 }
@@ -257,8 +267,8 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
         val s = chats.getOrPut(bot.id) { ChatState() }
         if (s.busy) return@HistorySheet
         scope.launch {
-            runCatching { Api.arr("api/conversations/${c.id}/messages").list(Msg::of) }
-                .onSuccess { s.conversation = c.id; s.title = c.title; s.messages.clear(); s.messages.addAll(it); s.error = null; s.loaded = true }
+            runCatching { messagePage(c.id) }
+                .onSuccess { s.conversation = c.id; s.title = c.title; s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE; s.error = null; s.loaded = true }
                 .onFailure { snack.showSnackbar("Couldn't open that chat: ${it.message}") }
         }
     }
@@ -420,13 +430,25 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
         runCatching {
             Api.arr("api/bots/${bot.id}/conversations").optJSONObject(0)?.let(Conversation::of)?.let { c ->
                 s.conversation = c.id; s.title = c.title
-                s.messages.clear(); s.messages.addAll(Api.arr("api/conversations/${c.id}/messages").list(Msg::of))
+                val page = messagePage(c.id)
+                s.messages.clear(); s.messages.addAll(page); s.hasOlder = page.size == PAGE
             }
             s.loaded = true
         }.onFailure { s.error = it.message }
     }
-    val count = s.messages.size + s.steps.size + (if (s.streaming.isEmpty()) 0 else 1)
-    LaunchedEffect(count, s.streaming.length / 80) { if (count > 0) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    // Follow new messages and the live reply to the bottom; an older page going in above doesn't move you.
+    val last = s.messages.lastOrNull()?.let { it.id.takeIf { id -> id > 0 } ?: s.messages.size } ?: 0
+    LaunchedEffect(last, s.steps.size, s.streaming.isEmpty(), s.streaming.length / 80) { if (last > 0 || s.busy) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    // Near the top: fetch the page before. Keys keep the message you're looking at in place.
+    val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= 2 && list.lastScrolledBackward } } // you scrolled up, not just opened it
+    LaunchedEffect(nearTop, s.hasOlder, s.conversation, s.messages.firstOrNull()?.id) {
+        val id = s.conversation ?: return@LaunchedEffect
+        val first = s.messages.firstOrNull()?.id ?: return@LaunchedEffect
+        if (!nearTop || !s.hasOlder || s.loadingOlder || s.busy) return@LaunchedEffect
+        s.loadingOlder = true
+        runCatching { messagePage(id, first) }.onSuccess { if (s.conversation == id) { s.messages.addAll(0, it); s.hasOlder = it.size == PAGE } }
+        s.loadingOlder = false
+    }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -456,7 +478,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
                 }
             } catch (e: Exception) {
                 // gorkd keeps working if the phone drops off; show what it saved.
-                s.conversation?.let { id -> runCatching { Api.arr("api/conversations/$id/messages").list(Msg::of) }.onSuccess { s.messages.clear(); s.messages.addAll(it) } }
+                s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
                 if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
                 s.busy = false; s.streaming = ""; s.steps.clear()
@@ -465,8 +487,14 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     }
 
     Column(modifier) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (s.messages.isEmpty() && !s.busy) item {
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        // The spinner sits over the list, not in it: an item that comes and goes would lose your place.
+        if (s.loadingOlder) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(22.dp), strokeWidth = 2.5.dp)
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!s.loaded && s.messages.isEmpty() && !s.busy && s.error == null) item {
+                Box(Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+            }
+            if (s.loaded && s.messages.isEmpty() && !s.busy) item {
                 Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Avatar(bot, 108.dp)
                     Text("Hi, I'm ${bot.name}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
@@ -476,10 +504,11 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
                     }
                 }
             }
-            items(s.messages) { m -> Bubble(bot, m) }
+            itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m -> Bubble(bot, m) }
             if (s.busy) item { Live(bot, s) }
             s.error?.let { item { ErrorCard(it) } }
         }
+      }
         Composer(bot, value, { value = it; input = it.text }, s.busy, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }

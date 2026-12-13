@@ -124,7 +124,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       "/api/conversations/:id/messages": {
         GET: (req) => {
           const id = Number(req.params.id);
-          return db.conversation(id) ? json(db.messages(id)) : bad("Unknown conversation", 404);
+          if (!db.conversation(id)) return bad("Unknown conversation", 404);
+          // ?limit=40 gives the latest page; &before=<message id> the page before it. No limit: the whole chat.
+          const q = new URL(req.url).searchParams;
+          const limit = Math.min(200, Number(q.get("limit")) || 0);
+          return json(limit ? db.messagePage(id, limit, Number(q.get("before")) || undefined) : db.messages(id));
         },
         POST: async (req) => {
           const id = Number(req.params.id);

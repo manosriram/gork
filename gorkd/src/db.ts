@@ -167,6 +167,8 @@ export function openDb(path: string) {
   addColumn("bots", "autonomy", "TEXT NOT NULL DEFAULT 'auto'");
   addColumn("messages", "meta", "TEXT");
   addColumn("bots", "auto_mode", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("tasks", "conversation_id", "INTEGER"); // the chat a task was made in
+  addColumn("task_runs", "message_id", "INTEGER"); // where a run starts in its chat
   addColumn("conversations", "summary", "TEXT"); // running summary of messages up to summary_upto
   addColumn("conversations", "summary_upto", "INTEGER NOT NULL DEFAULT 0");
 
@@ -237,6 +239,9 @@ export function openDb(path: string) {
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
     messages: (conversationId: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),
+    /** The `limit` messages before message id `before` (or the latest), oldest first: a page for the apps to scroll back through. */
+    messagePage: (conversationId: number, limit: number, before?: number) =>
+      (db.query("SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?").all(conversationId, before ?? Number.MAX_SAFE_INTEGER, limit) as any[]).reverse().map(toMessage),
     addMessage: (conversationId: number, role: Message["role"], content: string, meta?: MessageMeta) => {
       // Only non-empty lists (and true flags) are stored.
       const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v === true || (Array.isArray(v) && v.length)));

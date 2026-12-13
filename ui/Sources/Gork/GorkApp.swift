@@ -99,8 +99,12 @@ final class RootModel: ObservableObject {
         }
     }
 
-    func open(bot id: String, conversation: Int) {
+    /// A message to scroll to once `pendingConversation` is open; 0 means the chat's first message.
+    @Published var pendingMessage: Int?
+
+    func open(bot id: String, conversation: Int, message: Int? = nil) {
         guard let b = bot(id) else { return }
+        pendingMessage = message
         pendingConversation = conversation
         route(to: b)
     }

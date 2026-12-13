@@ -230,7 +230,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = runMemoryTool(db, call);
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         } else if (TASK_TOOL_NAMES.has(call.name)) {
-          const r = runTaskTool(db, bot, call);
+          const r = runTaskTool(db, bot, call, o.conversationId);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) {
