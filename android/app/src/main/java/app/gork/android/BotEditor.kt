@@ -66,7 +66,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
             for ((id, label, tone, mood) in snackPresets) {
                 val on = look[0] == id && look[2] == mood
                 Box(Modifier.size(56.dp).clip(CircleShape).border(2.5.dp, if (on) hex(tone) else Color.Transparent, CircleShape)
-                    .clickable(onClickLabel = label) { look = listOf(id, tone, mood) }.padding(5.dp)) {
+                    .clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, mood) }.padding(5.dp)) {
                     Avatar(Bot("p$id", label, tone, "circle", mood, id, false), 46.dp)
                 }
             }
