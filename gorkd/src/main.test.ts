@@ -324,3 +324,21 @@ test("bots move onto snack avatars once, and keep later changes", () => {
   first.updateBot("mail", { character: "donut" });
   expect(openDb(path).bot("mail")!.character).toBe("donut"); // reopening doesn't redo it
 });
+
+test("files attached in chat are saved, linked on the message, and read by the model", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  process.env.GORK_DATA = mkdtempSync("/tmp/gork-att-");
+  const { saveUpload, fileForModel, fileAt } = await import("./phone");
+  const pdf = saveUpload("../../etc/Sonnets.pdf", new Uint8Array([37, 80, 68, 70]), "application/pdf", "Shall I compare thee to a summer's day?");
+  if (typeof pdf === "string") throw new Error(pdf);
+  expect(pdf.name).toBe("Sonnets.pdf");
+  expect(fileAt(pdf.url)?.size).toBe(4);
+  expect(fileForModel(pdf)).toContain("summer's day");
+  expect(fileForModel(pdf)).toContain(pdf.url);
+  const txt = saveUpload("notes.md", new TextEncoder().encode("# Todo\nbuy milk"), "");
+  expect(typeof txt !== "string" && fileForModel(txt)).toContain("buy milk");
+  const pic = saveUpload("cat.jpg", new Uint8Array([1, 2]), "image/jpeg");
+  expect(typeof pic !== "string" && fileForModel(pic)).toContain("can't see inside");
+  expect(saveUpload("big.bin", new Uint8Array(21 * 1024 * 1024), "")).toBe("Files can be up to 20 MB");
+  expect(fileAt("/api/files/..%2F..%2Fgork.db")).toBeNull();
+});

@@ -66,13 +66,14 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     return img.asAndroidBitmap()
 }
 
-/** Squash-and-stretch hop, as on the Mac: up, land with a wobble, rest. */
+/** Squash-and-stretch hop, same curve as the Mac: crouch, up, land with a wobble. Every phase starts and ends at rest shape, so nothing jumps. */
 private fun hop(t: Float): Triple<Float, Float, Float> {
     val p = (t % HOP) / HOP
+    val pi = PI.toFloat()
     val (lift, sy) = when {
-        p < 0.45f -> { val v = p / 0.45f * 2 - 1; (1 - v * v) to (1 + 0.1f * v * v) }
-        p < 0.85f -> { val q = (p - 0.45f) / 0.4f; 0f to (1 - 0.25f * exp(-4 * q) * cos(3 * PI.toFloat() * q)) }
-        else -> 0f to 1f
+        p < 0.12f -> { val s = sin(pi * p / 0.12f); 0f to (1 - 0.1f * s * s) }
+        p < 0.57f -> { val q = (p - 0.12f) / 0.45f; val v = 1 - 2 * q; (4 * q * (1 - q)) to (1 + 0.12f * v * v * sin(pi * q)) }
+        else -> { val q = (p - 0.57f) / 0.43f; 0f to (1 - 0.22f * exp(-4 * q) * sin(3 * pi * q)) }
     }
     return Triple(lift, 1 + (1 - sy) * 0.8f, sy)
 }

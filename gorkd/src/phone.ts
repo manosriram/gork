@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Bot } from "./db";
@@ -100,6 +100,40 @@ export function phoneTools(bot: Bot, browser: boolean): Tool[] {
 // Files copied from the phone live here and are served at /api/files/<name>.
 export const filesDir = () => join(process.env.GORK_DATA ?? join(homedir(), ".gork"), "files");
 const MAX_FILE = 20 * 1024 * 1024;
+
+/** A file attached to a chat message: shown as a chip, linked for the model. */
+export type FileRef = { name: string; url: string; size: number };
+
+/** Saves a file the user attached in the app. `text` is what the app read out of it (PDFs); text files are read here. */
+export function saveUpload(filename: string, bytes: Uint8Array, mime: string, text?: string): FileRef | string {
+  if (!bytes.length) return "That file is empty";
+  if (bytes.length > MAX_FILE) return "Files can be up to 20 MB";
+  const clean = basename(filename).replace(/[^\w.\- ]/g, "_") || "file";
+  const name = `${Date.now()}-${clean}`;
+  mkdirSync(filesDir(), { recursive: true });
+  writeFileSync(join(filesDir(), name), bytes);
+  const body = text?.trim() ? text : /^text\/|json|csv|xml|yaml|markdown/.test(mime) || /\.(txt|md|csv|json|log|ya?ml|xml|ini|conf)$/i.test(clean) ? Buffer.from(bytes).toString("utf8") : "";
+  if (body.trim()) writeFileSync(join(filesDir(), name + ".gork.txt"), body.slice(0, 200_000));
+  return { name: clean, url: `/api/files/${encodeURIComponent(name)}`, size: bytes.length };
+}
+
+/** The stored file an /api/files link points at, or null. basename keeps it inside the folder. */
+export function fileAt(url: string): { path: string; size: number } | null {
+  const name = basename(decodeURIComponent(url.replace(/^.*\/api\/files\//, "")));
+  const path = join(filesDir(), name);
+  return name && existsSync(path) ? { path, size: statSync(path).size } : null;
+}
+
+/** What the model reads for an attached file: its name, its link, and its text when there is some. */
+export function fileForModel(f: FileRef): string {
+  const at = fileAt(f.url);
+  const textPath = at && at.path + ".gork.txt";
+  const body = textPath && existsSync(textPath) ? readFileSync(textPath, "utf8") : "";
+  const head = `[Attached file: ${f.name} (${size(f.size)}). Link: ${f.url}]`;
+  if (body) return `${head}\n${body.slice(0, 12_000)}${body.length > 12_000 ? "\n… (cut off)" : ""}`;
+  return `${head}\n(${/\.(png|jpe?g|gif|webp|heic)$/i.test(f.name) ? "A picture: you can't see inside it" : "No text could be read from it"}. You can still email it or share the link.)`;
+}
+
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get"]);

@@ -101,10 +101,10 @@ fun ClayIconButton(icon: ImageVector, label: String, onClick: () -> Unit, size: 
     val down by press.collectIsPressedAsState()
     Box(
         Modifier.scale(if (down) 0.93f else 1f).size(size).clay(CircleShape, if (down) 2.dp else 7.dp, if (filled) cs.primary else clayShadow())
-            .clip(CircleShape).background(if (filled) orange() else SolidColor(cs.surface))
+            .clip(CircleShape).background(if (filled) orange() else SolidColor(cs.primaryContainer)).graphicsLayer { alpha = if (enabled) 1f else 0.5f }
             .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, Modifier.size(22.dp), tint = if (filled) cs.onPrimary else cs.onSurface) }
+    ) { Icon(icon, label, Modifier.size(22.dp), tint = if (filled) cs.onPrimary else cs.onPrimaryContainer) }
 }
 
 /** A selectable pill: tinted and pressed-in when on. */

@@ -235,7 +235,7 @@ export function mailGuide(db: Db) {
   return `Email accounts you can use (pass the id as "account"):\n${list.map((a) => `- ${a.id} (${a.label})`).join("\n")}
 Search before reading; read a message before replying to it. Prefer drafting when the user hasn't clearly asked to send.
 Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.
-To attach a file from the phone, get it with phone_file_get first, then pass its /api/files/… link in attachments. Mail with attachments always waits for the user's OK.`;
+To attach a file, pass its /api/files/… link in attachments: from a file the user attached in chat, or one phone_file_get copied over. Mail with attachments always waits for the user's OK.`;
 }
 
 /** Files to attach, from the links phone_file_get gives (/api/files/<name>). Only files in Gork's files folder. */
@@ -246,7 +246,7 @@ function attachments(refs: string[]): { filename: string; path: string }[] | str
   for (const r of refs) {
     const name = basename(decodeURIComponent(r.replace(/^.*\/api\/files\//, "").replace(/[)\s]+$/, "")));
     const path = join(filesDir(), name);
-    if (!name || !existsSync(path)) return `no file "${r}": attach the /api/files/… link phone_file_get gave you`;
+    if (!name || !existsSync(path)) return `no file "${r}": attach an /api/files/… link from the chat or phone_file_get`;
     total += statSync(path).size;
     out.push({ filename: name.replace(/^\d+-/, ""), path });
   }
@@ -262,7 +262,7 @@ const outgoing = (db: Db) => ({
   body: { type: "string", description: "Plain-text body" },
   reply_to_uid: { type: "number", description: "uid of the message this replies to (threads it)" },
   mailbox: { type: "string", description: "Mailbox of reply_to_uid (default INBOX)" },
-  attachments: { type: "array", items: { type: "string" }, description: "Files to attach: the /api/files/… links phone_file_get gave you" },
+  attachments: { type: "array", items: { type: "string" }, description: "Files to attach: /api/files/… links from files the user attached or phone_file_get copied" },
 });
 
 export function mailTools(db: Db): Tool[] {

@@ -44,6 +44,30 @@ object Api {
     suspend fun obj(path: String, method: String = "GET", body: JSONObject? = null) = JSONObject(text(path, method, body))
     suspend fun arr(path: String) = JSONArray(text(path))
 
+    /** Uploads a file to attach to a chat message. PDFs go with their text, read on the phone, so the bot can read them. */
+    suspend fun upload(ctx: android.content.Context, uri: android.net.Uri): FileRef = withContext(Dispatchers.IO) {
+        val cr = ctx.contentResolver
+        val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "file"
+        val mime = cr.getType(uri) ?: "application/octet-stream"
+        val bytes = cr.openInputStream(uri)!!.use { it.readNBytes(21 * 1024 * 1024) }
+        if (bytes.size > 20 * 1024 * 1024) throw ApiError("Files can be up to 20 MB")
+        val text = if (mime == "application/pdf") runCatching { PhoneBridge.pdfText(ctx, uri, 30) }.getOrNull() else null
+        val boundary = "gork-" + System.nanoTime()
+        val c = URL("$base/api/files").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.connectTimeout = 8_000; c.readTimeout = 120_000; c.doOutput = true
+        c.setRequestProperty("content-type", "multipart/form-data; boundary=$boundary")
+        c.outputStream.use { o ->
+            fun part(header: String, data: ByteArray) { o.write("--$boundary\r\n$header\r\n\r\n".toByteArray()); o.write(data); o.write("\r\n".toByteArray()) }
+            part("Content-Disposition: form-data; name=\"file\"; filename=\"${name.replace("\"", "")}\"\r\nContent-Type: $mime", bytes)
+            if (!text.isNullOrBlank()) part("Content-Disposition: form-data; name=\"text\"", text.toByteArray())
+            o.write("--$boundary--\r\n".toByteArray())
+        }
+        try {
+            if (c.responseCode >= 400) throw ApiError(runCatching { JSONObject(c.errorStream.bufferedReader().readText()).getString("error") }.getOrNull() ?: "gorkd answered ${c.responseCode}")
+            FileRef.of(JSONObject(c.inputStream.bufferedReader().readText()))
+        } finally { c.disconnect() }
+    }
+
     /** Reads a server-sent event stream, emitting each `data:` line as JSON. Ends when gorkd closes it. */
     fun stream(path: String, body: JSONObject? = null): Flow<JSONObject> = flow {
         val c = open(path, if (body == null) "GET" else "POST", body, 0) // no read timeout: gorkd pings every 15s
@@ -79,9 +103,15 @@ data class Step(val id: String, val label: String, val status: String, val detai
     }
 }
 
-data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false) {
+/** A file attached to a chat message, stored on gorkd at [url] (/api/files/…). */
+data class FileRef(val name: String, val url: String, val size: Long) {
+    fun json() = JSONObject().put("name", name).put("url", url).put("size", size)
+    companion object { fun of(j: JSONObject) = FileRef(j.getString("name"), j.getString("url"), j.optLong("size")) }
+}
+
+data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList()) {
     companion object {
-        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"))
+        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of))
     }
 }
 

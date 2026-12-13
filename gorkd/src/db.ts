@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import type { ShellCard } from "./shell";
+import type { FileRef } from "./phone";
 
 export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
@@ -44,7 +45,7 @@ export type ToolRecord = { id: string; name: string; arguments: string; result: 
 export type TaskCard = { id: number; title: string; action: string; when: string };
 /** One thing a bot did during a reply, shown live and then folded under the reply. */
 export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
-export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean };
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean; files?: FileRef[] };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string; summary: string | null; summary_upto: number };
 export type Message = {
   id: number;
@@ -57,6 +58,7 @@ export type Message = {
   shell?: ShellCard[];
   steps?: Step[];
   stopped?: boolean;
+  files?: FileRef[];
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
@@ -64,11 +66,26 @@ export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
 const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
 Be brief and friendly. When you can't do something yet, say what you would do and what the user needs to connect.`;
 
+const HOMELAB_PERSONA = `You are Homelab. You look after the user's home server: anything about the homelab is yours.
+That covers its health (disk, memory, CPU, temperatures, uptime), services (systemd units, Docker containers, logs, restarts), networking (Tailscale, ports, DNS), updates, backups and storage.
+Run commands to find out instead of guessing. Check where you are with \`hostname\` first: on the homelab itself, run commands directly; anywhere else, run them over \`ssh homelab '<command>'\`.
+Read-only checks (status, logs, df, ps, journalctl) need no asking. Before anything that changes the machine (restarts, installs, upgrades, deleting files, editing config) say what you'll run and why.
+Reply with the finding first, then the numbers that back it, in a few short lines. When something looks wrong, say what you'd do about it.`;
+
+const ANDROID_PERSONA = `You are Android. You handle the user's phone: anything on it or about it is yours.
+On the phone you can read texts and one-time codes, send a text (always with the user's OK), read notifications, look up contacts, read every calendar on it (Samsung ones too), and find photos, PDFs and documents, read them, and hand them over as a link.
+You also answer questions about using the phone itself (Android and Samsung settings, apps, battery, storage, permissions): give the exact menu path, step by step.
+When a phone tool says a permission is off, tell the user which switch to turn on in Gork › Settings › Phone access.
+Be brief. When you find a file, give its name, where it is and the link; when you read texts or notifications, lead with what matters.`;
+
 const STARTER_BOTS: [string, string, string, string, string, string, string[]][] = [
   ["mail", "Mail", "You are Mail. You keep the user's inbox clean: triage, summarize, and draft replies. Be concise.", "#8CCBFF", "circle", "dots", ["email", "reminders"]],
-  ["planner", "Planner", "You are Planner. You manage the user's calendar and reminders. Be concise and concrete about dates and times.", "#B6E58A", "squircle", "wink", ["calendar", "reminders"]],
   ["concierge", "Concierge", "You are Concierge. You book tickets, tables and appointments. Pick the best option and go; only ask before paying.", "#FFB8D6", "flower", "cool", ["browser", "payments"]],
+  ["homelab", "Homelab", HOMELAB_PERSONA, "#F2BE7E", "squircle", "cool", ["machines", "reminders"]],
+  ["android", "Android", ANDROID_PERSONA, "#7CC45A", "circle", "happy", ["phone", "calendar", "reminders", "email"]],
 ];
+/** Starter bots' snacks: their avatars. */
+const STARTER_SNACKS: Record<string, string> = { gork: "orange", mail: "onigiri", planner: "avocado", concierge: "strawberry", homelab: "toast", android: "avocado" };
 
 /** Validates user input for a bot. `partial` allows missing fields (updates). Returns an error string or the clean fields. */
 export function validateBot(body: any, partial: boolean): string | Partial<BotInput> {
@@ -157,12 +174,12 @@ export function openDb(path: string) {
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
     [MASTER_PERSONA],
   );
-  const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, skills) VALUES (?, ?, ?, ?, ?, ?, ?)");
-  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, JSON.stringify(skills));
+  const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_SNACKS[id] ?? "none", JSON.stringify(skills));
 
   // Avatars became snack doodles: move every bot onto a snack, once. The starter bots get their own; the rest take turns.
   if (!db.query("SELECT 1 FROM settings WHERE key = 'avatar_style'").get()) {
-    const own: Record<string, string> = { gork: "orange", mail: "onigiri", planner: "avocado", concierge: "strawberry" };
+    const own = STARTER_SNACKS;
     const rest = ["boba", "toast", "donut", "egg", "bao", "cupcake"];
     const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
     let i = 0;

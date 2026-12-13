@@ -6,7 +6,7 @@ import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
-import { hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool } from "./phone";
+import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
@@ -86,7 +86,7 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
       });
       for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result });
     }
-    if (m.role === "user") out.push({ role: "user", content: m.content });
+    if (m.role === "user") out.push({ role: "user", content: [m.content, ...(m.files ?? []).map(fileForModel)].filter(Boolean).join("\n\n") });
     else if (m.content) out.push({ role: "assistant", content: m.content });
   }
   return out;

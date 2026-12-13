@@ -34,17 +34,21 @@ struct AvatarView: View {
 
     static let hopPeriod = 1.8
 
-    /// One slow hop: stretch on the way up and down, a big squash on landing, a wobbly settle, then a short rest.
+    /// One slow hop: crouch, stretch on the way up and down (round at the top), squash on landing, wobble to rest.
+    /// Every phase starts and ends at rest shape, so nothing jumps between frames. Same curve as Android's Avatar.kt.
     static func hop(_ t: Double) -> (lift: CGFloat, sx: CGFloat, sy: CGFloat) {
         let p = t.truncatingRemainder(dividingBy: hopPeriod) / hopPeriod
         var lift = 0.0, sy = 1.0
-        if p < 0.45 { // in the air
-            let q = p / 0.45, v = 1 - 2 * q
+        if p < 0.12 { // crouch
+            let s = sin(.pi * p / 0.12)
+            sy = 1 - 0.1 * s * s
+        } else if p < 0.57 { // in the air
+            let q = (p - 0.12) / 0.45, v = 1 - 2 * q
             lift = 4 * q * (1 - q)
-            sy = 1 + 0.1 * v * v * min(1, q / 0.1)
-        } else if p < 0.85 { // landed: squash, then wobble back
-            let q = (p - 0.45) / 0.4
-            sy = 1 - 0.25 * exp(-4 * q) * cos(3 * .pi * q)
+            sy = 1 + 0.12 * v * v * sin(.pi * q)
+        } else { // landed: squash, then a damped wobble back to round
+            let q = (p - 0.57) / 0.43
+            sy = 1 - 0.22 * exp(-4 * q) * sin(3 * .pi * q)
         }
         return (CGFloat(lift), CGFloat(1 + (1 - sy) * 0.8), CGFloat(sy))
     }

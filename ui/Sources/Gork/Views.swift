@@ -22,6 +22,9 @@ final class ChatModel: ObservableObject {
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
+    /// Files waiting to go with the next message, and how many are still uploading.
+    @Published var attachments: [FileRef] = []
+    @Published var uploading = 0
 
     init(bot: Bot) { self.bot = bot }
 
@@ -55,9 +58,22 @@ final class ChatModel: ObservableObject {
         pageImage = nil
     }
 
+    func attach(_ urls: [URL]) {
+        for url in urls {
+            uploading += 1
+            Task {
+                defer { uploading -= 1 }
+                do { attachments.append(try await API.upload(url)) }
+                catch { self.error = "Couldn't attach \(url.lastPathComponent): \(error.localizedDescription)" }
+            }
+        }
+    }
+
     func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !sending else { return }
+        guard !text.isEmpty || !attachments.isEmpty, uploading == 0, !sending else { return }
+        let files = attachments
+        attachments = []
         input = ""
         error = nil
         sending = true
@@ -82,7 +98,7 @@ final class ChatModel: ObservableObject {
                     let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations")
                     current = c.id
                 }
-                for try await event in API.chat(conversation: current!, content: text) {
+                for try await event in API.chat(conversation: current!, content: text, files: files) {
                     if let m = event.user { messages.append(m) }
                     if let d = event.delta { streaming += d }
                     if let d = event.delegate {
@@ -191,7 +207,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
+                            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
                         }
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
@@ -235,7 +251,7 @@ struct ChatView: View {
                         }
                     }
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
+                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
             }
             .padding(.horizontal, 40).padding(.bottom, 24).padding(.top, 8)
             .frame(maxWidth: 820)
@@ -345,6 +361,7 @@ private struct MessageRow: View {
     let bot: Bot
     let role: String
     let text: String
+    var files: [FileRef] = []
     var delegations: [Delegation] = []
     var tasks: [TaskCard] = []
     var shell: [ShellCard] = []
@@ -376,16 +393,24 @@ private struct MessageRow: View {
 
     var body: some View {
         if role == "user" {
-            HStack {
-                Spacer(minLength: 160)
-                Text(text)
-                    .font(.ui(size: 14))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 15).padding(.vertical, 11)
-                    .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
-                    .foregroundStyle(t.onAccent)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(files, id: \.url) { f in
+                    FileChip(file: f).onTapGesture { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+                }
+                if !text.isEmpty {
+                    HStack {
+                        Spacer(minLength: 160)
+                        Text(text)
+                            .font(.ui(size: 14))
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 15).padding(.vertical, 11)
+                            .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
+                            .foregroundStyle(t.onAccent)
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: 12) {
                 AvatarView(bot: bot, size: 46, working: working)
@@ -466,6 +491,9 @@ private struct Composer: View {
     @FocusState private var focused: Bool
     let placeholder: String
     let text: Binding<String>
+    let files: Binding<[FileRef]>
+    let uploading: Int
+    let attach: ([URL]) -> Void
     let busy: Bool
     let history: [String] // this chat's sent messages, oldest first
     let send: () -> Void
@@ -483,8 +511,50 @@ private struct Composer: View {
         return .handled
     }
 
+    private func pick() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK { attach(panel.urls) }
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !files.wrappedValue.isEmpty || uploading > 0 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(files.wrappedValue, id: \.url) { f in
+                            FileChip(file: f) { files.wrappedValue.removeAll { $0.url == f.url } }
+                        }
+                        if uploading > 0 { ProgressView().controlSize(.small).padding(.horizontal, 6) }
+                    }
+                }
+            }
+            row
+        }
+        .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(t.line))
+        .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in if let url { DispatchQueue.main.async { attach([url]) } } }
+            }
+            return true
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .bottom, spacing: 10) {
+            Button(action: pick) {
+                Image(systemName: "paperclip")
+                    .font(.ui(size: 15, weight: .semibold))
+                    .frame(width: 34, height: 40)
+                    .foregroundStyle(t.muted)
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .help("Attach files (or drop them here)")
+            .accessibilityLabel("Attach files")
             TextField("", text: text, prompt: Text(placeholder).foregroundStyle(t.muted), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.ui(size: 15))
@@ -500,7 +570,7 @@ private struct Composer: View {
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
                 .onHover { inside in inside ? NSCursor.iBeam.push() : NSCursor.pop() }
-            let empty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let empty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.wrappedValue.isEmpty || uploading > 0
             // While a reply runs, the send button becomes Stop.
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
@@ -516,10 +586,44 @@ private struct Composer: View {
             .help(busy ? "Stop (Esc)" : "Send")
             .accessibilityLabel(busy ? "Stop" : "Send")
         }
-        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(t.line))
-        .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
+    }
+}
+
+/// A file as a small card: icon, name and size; with an ✕ when it can be removed.
+private struct FileChip: View {
+    @Environment(\.theme) private var t
+    let file: FileRef
+    var remove: (() -> Void)? = nil
+
+    private var icon: String {
+        switch (file.name as NSString).pathExtension.lowercased() {
+        case "pdf": "doc.richtext"
+        case "png", "jpg", "jpeg", "gif", "heic", "webp": "photo"
+        case "txt", "md", "csv", "json", "log": "doc.text"
+        default: "doc"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.ui(size: 13, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(t.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(t.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(file.name).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(t.ink).lineLimit(1).truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)).font(.ui(size: 11)).foregroundStyle(t.muted)
+            }
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark").font(.ui(size: 10, weight: .bold)).foregroundStyle(t.muted) }
+                    .buttonStyle(.plain).pointerCursor().accessibilityLabel("Remove \(file.name)")
+            }
+        }
+        .padding(.leading, 6).padding(.trailing, 10).padding(.vertical, 6)
+        .frame(maxWidth: 240, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
     }
 }
 

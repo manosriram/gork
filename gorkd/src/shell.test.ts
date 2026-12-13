@@ -87,7 +87,7 @@ const withShellBot = (extra: Record<string, unknown> = {}) => {
 
 test("no bots are created behind the user's back; Gork and Shell-skill bots get the shell tool, others don't", async () => {
   const db = openDb(":memory:");
-  expect(db.bots().map((b) => b.id).sort()).toEqual(["concierge", "gork", "mail", "planner"]);
+  expect(db.bots().map((b) => b.id).sort()).toEqual(["android", "concierge", "gork", "homelab", "mail"]);
   const tools: Record<string, string[]> = {};
   const chat: ChatFn = async function* (_c, _m, t) {
     tools.last = (t ?? []).map((x) => x.function.name);
@@ -101,7 +101,7 @@ test("no bots are created behind the user's back; Gork and Shell-skill bots get 
   }
   expect(tools.gork).toContain("shell");
   expect(tools.mail).not.toContain("shell");
-  expect(db.bots()).toHaveLength(4);
+  expect(db.bots()).toHaveLength(5);
 });
 
 test("Gork is told to use the bots that have the skill, and only the bots that exist", async () => {
