@@ -61,8 +61,8 @@ const otpTool = fn("phone_otp", "Wait for a one-time code (OTP) to arrive on the
   wait_seconds: { type: "number", description: "How long to wait (default 90, max 180)" },
 });
 
-export function phoneTools(bot: Bot, browser: boolean): Tool[] {
-  if (!hasPhone(bot)) return browser ? [otpTool] : [];
+export function phoneTools(phone: boolean, browser: boolean): Tool[] {
+  if (!phone) return browser ? [otpTool] : [];
   return [
     fn("phone_messages", "Search text messages (SMS) on the user's phone, newest first.", {
       query: { type: "string", description: "Text to look for in the message (optional)" },

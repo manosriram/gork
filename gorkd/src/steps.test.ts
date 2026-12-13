@@ -56,9 +56,9 @@ test("stop while waiting for an OK says no to it and ends the reply", async () =
   const chat: ChatFn = async function* () {
     yield { toolCalls: [{ id: "s1", name: "shell", arguments: JSON.stringify({ command: "touch /tmp/gork-never", reason: "Make a file" }) }] };
   };
-  const convo = db.createConversation("gork");
+  const convo = db.createConversation("homelab");
   db.addMessage(convo.id, "user", "make a file");
-  const turn = runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {}, signal: stop.signal });
+  const turn = runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, signal: stop.signal });
   while (!approvals.list().length) await Bun.sleep(2);
   stop.abort();
   const { message } = await turn;
@@ -121,10 +121,10 @@ test("a call card keeps where it happened in the reply, so text after it shows b
     yield { text: "  Let me look." };
     yield { toolCalls: [{ id: "s1", name: "shell", arguments: JSON.stringify({ command: "ls /", reason: "List the disk" }) }] };
   };
-  const convo = db.createConversation("gork");
+  const convo = db.createConversation("homelab");
   db.addMessage(convo.id, "user", "what's on the disk?");
   const events: any[] = [];
-  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: (e) => events.push(e) });
   expect(events.find((e) => e.shell)!.shell.at).toBe("  Let me look.".length); // live: offset in the streamed text
   expect(message!.content).toMatch(/^Let me look\.\s+All there\.$/);
   expect(message!.shell![0].at).toBe("Let me look.".length); // saved: offset in the trimmed text

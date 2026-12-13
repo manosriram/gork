@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { openDb } from "./db";
-import { parseSse, type ChatFn } from "./llm";
+import { parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer } from "./main";
 
 const sse = (parts: string[]) =>
@@ -28,6 +28,28 @@ test("parseSse yields text across chunk boundaries and stops at [DONE]", async (
     ),
   );
   expect(out).toEqual([{ text: "Hel" }, { text: "lo" }]);
+});
+
+test("Responses API: the request maps system, tool calls and results; the stream yields text then whole function calls", async () => {
+  const body = responsesBody("m", [
+    { role: "system", content: "be nice" },
+    { role: "user", content: "hi" },
+    { role: "assistant", content: "Looking.", tool_calls: [{ id: "c1", type: "function", function: { name: "shell", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "c1", content: "ok" },
+  ], [{ type: "function", function: { name: "shell", description: "run", parameters: { type: "object" } } }]);
+  expect(body).toMatchObject({
+    instructions: "be nice",
+    input: [{ role: "user", content: "hi" }, { role: "assistant", content: "Looking." }, { type: "function_call", call_id: "c1", name: "shell", arguments: "{}" }, { type: "function_call_output", call_id: "c1", output: "ok" }],
+    tools: [{ type: "function", name: "shell", description: "run", parameters: { type: "object" } }],
+  });
+  const e = (o: object) => `event: x\ndata: ${JSON.stringify(o)}\n\n`;
+  const out = await collect(parseSse(sse([
+    e({ type: "response.output_text.delta", delta: "Hel" }), e({ type: "response.output_text.delta", delta: "lo" }),
+    e({ type: "response.function_call_arguments.delta", delta: '{"a"' }),
+    e({ type: "response.output_item.done", item: { type: "function_call", call_id: "c9", name: "shell", arguments: '{"a":1}' } }),
+    e({ type: "response.completed" }),
+  ])));
+  expect(out).toEqual([{ text: "Hel" }, { text: "lo" }, { toolCalls: [{ id: "c9", name: "shell", arguments: '{"a":1}' }] }]);
 });
 
 test("parseSse assembles tool calls split over chunks", async () => {
@@ -105,11 +127,10 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "tickets pls" })).text();
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
-  // Gork gets delegate, shell, browser (with paying), phone and task tools; Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
+  // Gork routes: every skill it has is covered by a bot, so it gets only delegate and task tools. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
-  const phone = "phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_files,phone_file_get,phone_otp";
-  const all = `${base},delegate,shell,${browser},${phone},schedule_task,list_tasks,cancel_task`;
+  const all = `${base},delegate,schedule_task,list_tasks,cancel_task`;
   expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task`, all]);
 
   const [, reply] = db.messages(convo.id);

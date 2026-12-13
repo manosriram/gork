@@ -11,7 +11,6 @@ final class ChatModel: ObservableObject {
     @Published var messages: [Message] = []
     @Published var streaming = ""
     @Published var live: [LiveDelegation] = []
-    @Published var liveText: [String: String] = [:]
     @Published var liveTasks: [TaskCard] = []
     @Published var liveShell: [ShellCard] = []
     @Published var liveSteps: [Step] = []
@@ -124,7 +123,6 @@ final class ChatModel: ObservableObject {
                 streaming = ""
                 for d in live { root?.working.remove(d.bot); root?.helperLive[d.conversation_id] = nil }
                 live = []
-                liveText = [:]
                 liveTasks = []
                 liveShell = []
                 root?.working.remove(bot.id)
@@ -149,15 +147,15 @@ final class ChatModel: ObservableObject {
                         }
                     }
                     if let d = event.delegateDelta {
-                        liveText[d.id, default: ""] += d.delta
                         if let c = live.first(where: { $0.id == d.id })?.conversation_id { root?.helperLive[c]?.text += d.delta }
                     }
                     if let r = event.rewind { streaming = r }
                     if let card = event.task { liveTasks.append(card) }
                     if let st = event.step {
-                        if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) }
-                        // A helper's step ("<handoff id>/<step id>") also shows in the helper's own chat, without its name prefix.
-                        if let d = live.first(where: { st.id.hasPrefix($0.id + "/") }), var h = root?.helperLive[d.conversation_id] {
+                        // A helper's step ("<handoff id>/<step id>") shows only in the helper's own chat, without its name prefix; here it's just the handoff card.
+                        let helper = live.first(where: { st.id.hasPrefix($0.id + "/") })
+                        if helper == nil { if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) } }
+                        if let d = helper, var h = root?.helperLive[d.conversation_id] {
                             let name = root?.bot(d.bot)?.name ?? d.bot
                             let own = Step(id: st.id, label: st.label.hasPrefix(name + ": ") ? String(st.label.dropFirst(name.count + 2)) : st.label, status: st.status, detail: st.detail)
                             if let i = h.steps.firstIndex(where: { $0.id == own.id }) { h.steps[i] = own } else { h.steps.append(own) }
@@ -253,14 +251,14 @@ struct ChatView: View {
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
                             ForEach(model.live) { d in
-                                HandoffCard(botId: d.bot, task: d.task, detail: model.liveText[d.id] ?? "", status: d.status, conversation: d.conversation_id)
+                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id)
                                     .padding(.leading, 40)
                             }
                         }
                         // Scheduled tasks running now, handed off like a delegation: Watch opens the run's chat.
                         if bot.isMaster {
                             ForEach(root.liveRuns) { r in
-                                HandoffCard(botId: r.bot, task: "Scheduled: \(r.title)", detail: root.approvals.first(where: { $0.conversation_id == r.id }).map { "Needs your OK: \($0.reason.isEmpty ? $0.command : $0.reason)" } ?? root.helperLive[r.id].map { $0.text.isEmpty ? $0.steps.last(where: { $0.status == "running" })?.label ?? "" : $0.text } ?? "", status: "working", conversation: r.id)
+                                HandoffCard(botId: r.bot, task: "Scheduled: \(r.title)", status: "working", conversation: r.id)
                                     .padding(.leading, 40)
                             }
                         }
@@ -269,8 +267,8 @@ struct ChatView: View {
                             MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, startedAt: h.startedAt)
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here, not only on Today.
-                        if !model.sending, let cur = model.current {
-                            ForEach(root.approvals.filter { $0.conversation_id == cur }) { a in
+                        if let cur = model.current {
+                            ForEach(root.approvals.filter { a in (!model.sending && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }) { a in
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: 13, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
@@ -406,6 +404,7 @@ struct ChatView: View {
             .frame(width: 32, height: 32)
             .disabled(model.conversations.isEmpty)
             .help("Past chats")
+            .pointerCursor()
             Button(action: model.newChat) { Image(systemName: "square.and.pencil") }
                 .buttonStyle(IconButton()).help("New chat").keyboardShortcut("n")
             Button { root.editor = .init(bot: bot) } label: { Image(systemName: "slider.horizontal.3") }
@@ -501,7 +500,7 @@ private struct MessageRow: View {
                         }
                     }
                     ForEach(delegations) { d in
-                        HandoffCard(botId: d.bot, task: d.task, detail: d.result, status: "done", conversation: d.conversation_id)
+                        HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
                     }
                     ForEach(tasks) { TaskChip(card: $0) }
                     if let startedAt {
@@ -523,7 +522,6 @@ private struct HandoffCard: View {
     @Environment(\.theme) private var t
     let botId: String
     let task: String
-    let detail: String
     let status: String
     let conversation: Int
 
@@ -542,21 +540,6 @@ private struct HandoffCard: View {
                         .foregroundStyle(t.accent)
                         .help("Open \(bot?.name ?? botId)'s side of this")
                 }
-                HStack(alignment: .top, spacing: 8) {
-                    switch status {
-                    case "working": Circle().fill(Color(hex: "#E8590C")).frame(width: 8, height: 8).padding(.top, 5)
-                    case "error": Image(systemName: "exclamationmark.triangle.fill").font(.ui(size: 11)).foregroundStyle(Color(hex: "#E8590C")).padding(.top, 2)
-                    default: Image(systemName: "checkmark").font(.ui(size: 11, weight: .bold)).foregroundStyle(Color(hex: "#2F9E44")).padding(.top, 2)
-                    }
-                    let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Text(text.isEmpty ? "Working on it…" : text)
-                        .font(.ui(size: 13))
-                        .foregroundStyle(t.muted)
-                        .lineLimit(status == "working" ? 3 : nil)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
-                }
-                .padding(.leading, bot == nil ? 0 : 46) // under the title, not the avatar (36 + 10 spacing)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: 540, alignment: .leading)

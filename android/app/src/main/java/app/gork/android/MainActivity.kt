@@ -449,8 +449,6 @@ private fun RunCard(r: LiveRun, bot: Bot?, watch: () -> Unit) {
             if (bot != null) Avatar(bot, 40.dp, working = true)
             Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
                 Text("${bot?.name ?: r.botId} · Scheduled: ${r.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val now = r.steps.lastOrNull { it.status == "running" }?.label ?: r.text.lines().lastOrNull { it.isNotBlank() }
-                Text(now ?: "Working on it…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ClayButton("Watch", watch, kind = ClayKind.Tint, height = 36.dp)
         }
@@ -550,7 +548,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, modifier: Modifier) {
                     e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
                     if (e.has("rewind")) s.streaming = e.getString("rewind")
-                    e.optJSONObject("step")?.let { st -> Step.of(st).let { n -> s.steps.indexOfFirst { it.id == n.id }.let { i -> if (i >= 0) s.steps[i] = n else s.steps.add(n) } } }
+                    e.optJSONObject("step")?.takeIf { '/' !in it.optString("id") }?.let { st -> Step.of(st).let { n -> s.steps.indexOfFirst { it.id == n.id }.let { i -> if (i >= 0) s.steps[i] = n else s.steps.add(n) } } }
                     e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear() }
                     if (e.has("error")) s.error = e.getString("error")
                 }

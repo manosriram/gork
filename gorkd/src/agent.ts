@@ -18,12 +18,13 @@ and only ask a question when you truly can't proceed without the answer.`;
 const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the user what you did and where things stand.";
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
-const DELEGATE_GUIDE = `The user set up the bots listed in the delegate tool for their areas, so use them.
-When a task needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands) and a listed bot has that skill, delegate the task to that bot instead of doing it yourself, even if you could.
-When several bots have it, pick the one whose description fits the task best.
-Do it yourself only when no listed bot has the skill the task needs, or the task needs no skill (answering, web search, reminders).
+const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone) and a listed bot has it, delegate the whole request to that bot right away. Don't look anything up or start the work first, and don't pass along things you found: the bot does all of it itself.
+Write the task as the user's request, in their words, plus only what the bot can't know from it (details from earlier in this chat, like names, dates or preferences). Don't add your own plan or steps.
+When several bots have the skill, pick the one whose description fits best. A request with parts for different bots: delegate each part to its bot.
+Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
-A bot you delegate to can't see this conversation, so give it every detail it needs. Afterwards, tell the user the outcome in a sentence or two.`;
+Afterwards, give the user the result in a short summary; the app shows a link to the bot's conversation under your reply, so don't repeat everything it said.`;
 
 export type Send = (event: object) => void;
 type TurnOpts = {
@@ -69,9 +70,9 @@ const now = () => {
 };
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
-export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = []): ChatMessage[] {
-  const shell = hasShell(bot) ? SHELL_GUIDE : undefined;
-  const browser = hasBrowser(bot) ? BROWSER_GUIDE : undefined;
+export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = [], own: (k: string) => boolean = (k) => TOOL_SKILLS[k](bot)): ChatMessage[] {
+  const shell = own("machines") ? SHELL_GUIDE : undefined;
+  const browser = own("browser") ? BROWSER_GUIDE : undefined;
   const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
@@ -134,8 +135,10 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const { db, bot } = o;
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
+  // Gork routes: a skill some bot has is that bot's job, start to end, so Gork doesn't get its tools.
+  const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
-  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(hasShell(bot) ? [shellTool] : []), ...(hasEmail(bot) ? mailTools(db) : []), ...(hasCalendar(bot) ? calendarTools(db) : []), ...(hasBrowser(bot) ? browserTools : []), ...(hasBrowser(bot) && hasPayments(bot) ? [payTool] : []), ...phoneTools(bot, hasBrowser(bot)), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -165,7 +168,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
     const { summary, recent } = await compact(o, cfg);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, hasEmail(bot) ? mailGuide(db) : undefined, hasCalendar(bot) ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), hasPhone(bot) ? PHONE_GUIDE : undefined, hasBrowser(bot) && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x)));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x), own));
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
@@ -196,22 +199,22 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
-        } else if (call.name === "shell" && hasShell(bot)) {
+        } else if (call.name === "shell" && own("machines")) {
           const r = await runShellTool(now, call, o.conversationId, card, o.signal);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
-        } else if (MAIL_TOOL_NAMES.has(call.name) && hasEmail(bot)) {
+        } else if (MAIL_TOOL_NAMES.has(call.name) && own("email")) {
           const r = await runMailTool(db, now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
-        } else if (CALENDAR_TOOL_NAMES.has(call.name) && hasCalendar(bot)) {
+        } else if (CALENDAR_TOOL_NAMES.has(call.name) && own("calendar")) {
           const r = await runCalendarTool(db, now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
-        } else if (BROWSER_TOOL_NAMES.has(call.name) && hasBrowser(bot)) {
+        } else if (BROWSER_TOOL_NAMES.has(call.name) && own("browser")) {
           const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
           result = r.result;
           // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
@@ -219,7 +222,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           for (const i of pageResults) history[i] = { ...history[i], content: brief(String(history[i].content)) } as ChatMessage;
           pageResults.push(history.length);
           if (r.card) shellCards.push({ ...r.card, at });
-        } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(bot, hasBrowser(bot)).some((t) => t.function.name === call.name)) {
+        } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) {
           const r = await runPhoneTool(now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
@@ -307,7 +310,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   const needs = Array.isArray((args as any).needs) ? ((args as any).needs as unknown[]).map(String).filter((k) => k in TOOL_SKILLS) : [];
   const missing = needs.filter((k) => !TOOL_SKILLS[k](target));
   if (missing.length)
-    return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.` };
+    return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
 
   const convo = o.db.createConversation(target.id, task.slice(0, 60));
   o.db.addMessage(convo.id, "user", task);
@@ -320,7 +323,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     conversationId: convo.id,
     send: (e: any) => {
       if (e.delta) o.send({ delegateDelta: { id: d.id, delta: e.delta } });
-      if (e.shell) o.send({ shell: { ...e.shell, at: undefined } }); // so approval cards show where the user is (at the end: its offset is in the helper's text)
+      // The helper's steps go out tagged with the handoff, for its own chat's live view; Gork's chat shows only the handoff card.
       if (e.step) o.send({ step: { ...e.step, id: `${d.id}/${e.step.id}`, label: `${target.name}: ${e.step.label}` } });
     },
   });

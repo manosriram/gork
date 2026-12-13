@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: run daemon ui app test build apk phone deploy
+.PHONY: run daemon ui app install test build apk phone deploy
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -36,6 +36,12 @@ app:
 	codesign --force --sign - $(APP)
 	@# Register the bundle with Launch Services so Finder, the Dock and the app switcher know its icon.
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $(APP)
+
+# Release build of Gork.app into /Applications, so it opens from Launchpad, Spotlight and the Dock.
+install:
+	$(MAKE) app RELEASE=1
+	rm -rf /Applications/Gork.app && cp -R $(APP) /Applications/
+	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Gork.app
 
 test:
 	cd gorkd && bun test
