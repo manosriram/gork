@@ -285,7 +285,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                     }
                     Page.Chat -> {
                         TopBar(onTasks = { page = Page.Tasks }, onSettings = { page = Page.Settings })
-                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }, pick = { sel = it },
+                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }, waiting = approvals.map { it.botName }.toSet(), pick = { sel = it },
                             edit = { editing = it; page = Page.Edit })
                         if (bot == null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -344,7 +344,7 @@ fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp =
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
+private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waiting: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(bots, key = { it.id }) { b ->
             val on = b.id == sel
@@ -352,7 +352,7 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: 
             Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = null, indication = null, onClickLabel = "Chat with ${b.name}", onLongClickLabel = "Edit ${b.name}", onLongClick = { edit(b) }) { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(68.dp).then(if (on) Modifier.clay(CircleShape, 8.dp, MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surface, CircleShape)
                     .border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier).padding(5.dp)) {
-                    Avatar(b, 58.dp, working = b.id in working)
+                    Avatar(b, 58.dp, working = b.id in working, waiting = b.name in waiting)
                 }
                 Text(b.name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (on) FontWeight.Black else FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))

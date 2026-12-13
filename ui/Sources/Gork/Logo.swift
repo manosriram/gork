@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark ("Peekaboo orange"): Gork, the orange snack doodle, rising from the bottom edge of a teal squircle.
+/// The Gork mark: Gork's own avatar (the glass core) on a warm cream tile.
 /// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin and shadow (for the Dock / app switcher).
 struct GorkLogo: View {
     var size: CGFloat
@@ -19,30 +19,15 @@ struct GorkLogo: View {
             let tile = Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 23, style: .continuous)
             if appIcon {
                 var shadow = ctx
-                shadow.addFilter(.shadow(color: .black.opacity(0.28), radius: 3, x: 0, y: 1.5))
-                shadow.fill(tile, with: .color(Color(hex: "#0A7285")))
+                shadow.addFilter(.shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 1.5))
+                shadow.fill(tile, with: .color(Color(hex: "#FFE3D1")))
             }
-            ctx.fill(tile, with: .color(Color(hex: "#12B8A6")))
-
-            // Gork, the orange snack doodle, rising from the bottom edge (clipped to the tile).
+            ctx.fill(tile, with: .linearGradient(Gradient(colors: [Color(hex: "#FFF4EA"), Color(hex: "#FFE3D1")]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 100)))
+            // Gork's own avatar, the glass core, resting on the tile.
             var g = ctx
-            g.clip(to: tile)
-            g.translateBy(x: -12.5, y: 20)
-            g.scaleBy(x: 1.25, y: 1.25)
-            let ink = Color(hex: "#1C1B19")
-            for (d, fill) in [("M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z", "#FFB27A"),
-                              ("M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z", "#9FE08A")] {
-                let p = AvatarArt.svg(d)
-                var o = g; o.translateBy(x: 3.5, y: 3.5); o.fill(p, with: .color(Color(hex: fill))) // off-register fill
-                g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
-            }
-            for x in [37.0, 63.0] {
-                g.fill(Path(ellipseIn: CGRect(x: x - 4.2, y: 51.8, width: 8.4, height: 8.4)), with: .color(ink))
-                g.fill(Path(ellipseIn: CGRect(x: x + 1.4 - 1.5, y: 54.5 - 1.5, width: 3, height: 3)), with: .color(.white))
-                let cx = x < 50 ? 32.0 : 68.0
-                g.fill(Path(ellipseIn: CGRect(x: cx - 4.5, y: 60.4, width: 9, height: 5.2)), with: .color(Color(hex: "#FF7A9A").opacity(0.45)))
-            }
-            g.stroke(AvatarArt.svg("M46 62 Q50 66 54 62"), with: .color(ink), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            g.translateBy(x: 12, y: 9)
+            g.scaleBy(x: 0.76, y: 0.76)
+            Aura.draw(g, size: 100, shape: Aura.gork, tone: Aura.gorkTone, state: .idle, t: nil)
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")

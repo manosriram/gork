@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,7 +49,8 @@ private val soft = setOf("sprout", "tuft", "bow", "halo", "none")
 private const val HOP = 1.8f
 
 @Composable
-fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier) {
+fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false) {
+    if (isAura(bot.character)) return AuraAvatar(bot.tone, bot.character, size, working, waiting, modifier)
     val t = if (working) {
         rememberInfiniteTransition(label = "hop").animateFloat(0f, 3 * HOP, infiniteRepeatable(tween((3 * HOP * 1000).toInt(), easing = LinearEasing), RepeatMode.Restart), label = "t").value
     } else null
@@ -62,7 +64,7 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, null, dark) }
+    ) { if (isAura(bot.character)) drawAura(bot.character, bot.tone, AuraState.Idle, null) else drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, null, dark) }
     return img.asAndroidBitmap()
 }
 
@@ -257,32 +259,14 @@ private fun DrawScope.snack(s: Snack, mood: String, t: Float?, line: Color) = sc
     translate(s.face.x - 20f, s.face.y - 17f) { scale(k, k * blink, pivot = Offset(20f, 17f)) { face(mood) } }
 }
 
-/** Peekaboo orange logo: Gork, the orange snack doodle, rising from the bottom of a teal tile (as on the Mac). */
+/** The Gork mark: Gork's own avatar (the glass core) on a warm cream tile, as on the Mac. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
     Canvas(Modifier.size(size)) {
         val k = this.size.width / 100f
         scale(k, k, pivot = Offset.Zero) {
-            val tile = Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, 100f, 100f), CornerRadius(23f))) }
-            drawPath(tile, hex("#12B8A6"))
-            clipPath(tile) {
-                translate(-12.5f, 20f) {
-                    scale(1.25f, 1.25f, pivot = Offset.Zero) {
-                        for ((d, fill) in listOf(LOGO_ORANGE to "#FFB27A", LOGO_LEAF to "#9FE08A")) {
-                            val p = svg(d)
-                            translate(3.5f, 3.5f) { drawPath(p, hex(fill)) }
-                            stroke(p, ink, 2.8f)
-                        }
-                        for (x in listOf(37f, 63f)) {
-                            ell(if (x < 50) 32f else 68f, 63f, 4.5f, 2.6f, hex("#FF7A9A").copy(alpha = 0.45f))
-                            dot(x, 56f, 4.2f, ink); dot(x + 1.4f, 54.5f, 1.5f, Color.White)
-                        }
-                        stroke(svg("M46 62 Q50 66 54 62"), ink, 2.4f)
-                    }
-                }
-            }
+            drawRoundRect(Brush.verticalGradient(listOf(hex("#FFF4EA"), hex("#FFE3D1")), 0f, 100f), Offset.Zero, Size(100f, 100f), CornerRadius(23f))
+            translate(12f, 9f) { scale(0.76f, 0.76f, pivot = Offset.Zero) { drawAuraGrid(GORK_AURA, GORK_TONE, AuraState.Idle, null) } }
         }
     }
 }
-private const val LOGO_ORANGE = "M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z"
-private const val LOGO_LEAF = "M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z"

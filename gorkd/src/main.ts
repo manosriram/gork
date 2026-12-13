@@ -97,6 +97,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           const v = validateBot(await req.json().catch(() => null), false);
           if (typeof v === "string") return bad(v);
+          if (v.character === "aura_gork") return bad("That avatar is Gork's own");
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
           const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "none", skills: [], autonomy: "auto", auto_mode: false, model: null };
@@ -110,9 +111,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return bot ? json(bot) : bad("Unknown bot", 404);
         },
         PUT: async (req) => {
-          if (!db.bot(req.params.id)) return bad("Unknown bot", 404);
+          const current = db.bot(req.params.id);
+          if (!current) return bad("Unknown bot", 404);
           const v = validateBot(await req.json().catch(() => null), true);
           if (typeof v === "string") return bad(v);
+          if (current.is_master) { delete v.character; delete v.tone; } // Gork keeps its own avatar
+          else if (v.character === "aura_gork") return bad("That avatar is Gork's own");
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
           const bot = db.updateBot(req.params.id, v);

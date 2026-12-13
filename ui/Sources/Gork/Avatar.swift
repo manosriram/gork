@@ -9,11 +9,13 @@ struct AvatarView: View {
     var character: String
     var size: CGFloat
     var working = false
+    var waiting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    init(bot: Bot, size: CGFloat, working: Bool = false) {
+    init(bot: Bot, size: CGFloat, working: Bool = false, waiting: Bool = false) {
         self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.character, size: size, working: working)
+        self.waiting = waiting
     }
 
     init(tone: String, shape: String, mood: String, character: String, size: CGFloat, working: Bool = false) {
@@ -21,6 +23,14 @@ struct AvatarView: View {
     }
 
     var body: some View {
+        if Aura.isAura(character) {
+            AuraAvatar(tone: tone, shape: character, size: size, working: working, waiting: waiting)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         Group {
             if working && !reduceMotion {
                 TimelineView(.animation) { tl in frame(t: tl.date.timeIntervalSinceReferenceDate) }
@@ -514,18 +524,7 @@ struct AvatarPreset: Identifiable, Hashable {
 }
 
 extension AvatarArt {
-    static let presetSets: [(title: String, items: [AvatarPreset])] = {
-        func p(_ name: String, _ kind: String, _ tone: String, _ ch: String, _ shape: String = "circle", _ mood: String = "happy") -> AvatarPreset {
-            AvatarPreset(name: name, kind: kind, tone: tone, character: ch, shape: shape, mood: mood)
-        }
-        func snack(_ id: String, _ mood: String) -> AvatarPreset {
-            let sn = AvatarArt.snack[id]!
-            return p(sn.label, "Snack", sn.tone, id, "circle", mood)
-        }
-        return [
-            ("Snacks", [snack("orange", "happy"), snack("onigiri", "smile"), snack("avocado", "dots"), snack("strawberry", "shy"), snack("boba", "starry")]),
-            ("More", [snack("toast", "content"), snack("donut", "blush"), snack("egg", "sleepy"), snack("bao", "wink"), snack("cupcake", "surprised")]),
-        ]
-    }()
-    static var presets: [AvatarPreset] { presetSets.flatMap(\.items) }
+    /// The editor's choices: the ten auras as designed, each shape with its own colour.
+    static func presetSets(tone: String, character: String) -> [(title: String, items: [AvatarPreset])] { [("Avatar", presets)] }
+    static var presets: [AvatarPreset] { zip(Aura.shapes, Aura.palettes).map { AvatarPreset(name: $0.label, kind: $1.name, tone: $1.a, character: $0.id, shape: "circle", mood: "happy") } }
 }

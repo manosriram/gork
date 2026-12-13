@@ -4,11 +4,15 @@ import type { FileRef } from "./phone";
 
 export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
+/** Aura avatars (the current style): squishy shapes, and colour blends keyed by their main colour (the bot's tone). */
+export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
+export const AURA_TONES = ["#FF9DB8", "#5CC8FF", "#9B7BFF", "#B6EE6A", "#FF6F61", "#FFC46B", "#7CF2C8", "#FFB3E6", "#FF8A8A", "#A6B8FF"];
 export const CHARACTERS = [
   "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
   "sprout", "tuft", "bow", "halo",
   ...["orange", "onigiri", "avocado", "strawberry", "boba", "toast", "donut", "egg", "bao", "cupcake"],
+  ...AURA_SHAPES, "aura_gork",
 ] as const;
 /** The snack doodles (the current avatar style) and their main colors, which become the bot's tone. */
 export const SNACKS: Record<string, string> = {
@@ -84,6 +88,11 @@ const STARTER_BOTS: [string, string, string, string, string, string, string[]][]
   ["homelab", "Homelab", HOMELAB_PERSONA, "#F2BE7E", "squircle", "cool", ["machines", "reminders"]],
   ["android", "Android", ANDROID_PERSONA, "#7CC45A", "circle", "happy", ["phone", "calendar", "reminders", "email"]],
 ];
+/** Starter bots' auras: [shape, tone], from the ten designed pairs (shape i wears colour i). Gork has its own, the glass core ("aura_gork"), which no other bot can wear. */
+const STARTER_AURAS: Record<string, [string, string]> = {
+  gork: ["aura_gork", "#FF9A62"], mail: ["aura_pill", "#FF6F61"], concierge: ["aura_heart", "#FFB3E6"], homelab: ["aura_squircle", "#5CC8FF"],
+  android: ["aura_bean", "#9B7BFF"], planner: ["aura_egg", "#FF8A8A"],
+};
 /** Starter bots' snacks: their avatars. */
 const STARTER_SNACKS: Record<string, string> = { gork: "orange", mail: "onigiri", planner: "avocado", concierge: "strawberry", homelab: "toast", android: "avocado" };
 
@@ -191,6 +200,20 @@ export function openDb(path: string) {
     }
     db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'snacks')");
   }
+
+  // Avatars became auras: move every bot onto an aura shape and colour, once. Starter bots get their own; the rest take turns.
+  const style = db.query("SELECT value FROM settings WHERE key = 'avatar_style'").get() as { value: string } | null;
+  if (style?.value !== "aura") {
+    const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
+    let i = 0;
+    for (const { id } of bots) {
+      const [shape, tone] = STARTER_AURAS[id] ?? [AURA_SHAPES[i % AURA_SHAPES.length], AURA_TONES[i++ % AURA_TONES.length]];
+      db.run("UPDATE bots SET character = ?, tone = ?, mood = 'happy' WHERE id = ?", [shape, tone, id]);
+    }
+    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'aura') ON CONFLICT(key) DO UPDATE SET value = 'aura'");
+  }
+  // Gork always wears its own glass core (also catches installs that took auras before it existed).
+  db.run("UPDATE bots SET character = 'aura_gork', tone = '#FF9A62' WHERE is_master = 1 AND character != 'aura_gork'");
 
   const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });
   const toMessage = (r: any): Message => {

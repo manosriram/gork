@@ -316,13 +316,13 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
   }
 });
 
-test("bots move onto snack avatars once, and keep later changes", () => {
-  const path = `${tmpdir()}/gork-snacks-${Date.now()}.db`;
+test("bots move onto aura avatars once, and keep later changes", () => {
+  const path = `${tmpdir()}/gork-aura-${Date.now()}.db`;
   const first = openDb(path);
-  expect(first.bot("gork")).toMatchObject({ character: "orange", tone: "#FFB27A" });
-  expect(first.bot("mail")!.character).toBe("onigiri");
-  first.updateBot("mail", { character: "donut" });
-  expect(openDb(path).bot("mail")!.character).toBe("donut"); // reopening doesn't redo it
+  expect(first.bot("gork")).toMatchObject({ character: "aura_gork", tone: "#FF9A62" });
+  expect(first.bot("mail")!.character).toBe("aura_pill");
+  first.updateBot("mail", { character: "aura_star" });
+  expect(openDb(path).bot("mail")!.character).toBe("aura_star"); // reopening doesn't redo it
 });
 
 test("files attached in chat are saved, linked on the message, and read by the model", async () => {
@@ -351,4 +351,20 @@ test("messages come in pages, newest page first, for scrolling back", () => {
   expect(last.map((m) => m.content)).toEqual(["m4", "m5"]);
   expect(db.messagePage(c.id, 2, last[0].id).map((m) => m.content)).toEqual(["m2", "m3"]);
   expect(db.messagePage(c.id, 2, db.messagePage(c.id, 2, last[0].id)[0].id).map((m) => m.content)).toEqual(["m1"]);
+});
+
+test("Gork's glass-core avatar is Gork's alone", async () => {
+  const { createServer } = await import("./main");
+  const db = openDb(":memory:");
+  const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
+  const put = (id: string, body: object) => fetch(`${server.url}api/bots/${id}`, { method: "PUT", body: JSON.stringify(body) });
+  try {
+    const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "aura_gork" }) });
+    expect(made.status).toBe(400);
+    expect((await put("mail", { character: "aura_gork" })).status).toBe(400);
+    expect((await put("gork", { character: "aura_star", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
+    expect(db.bot("gork")).toMatchObject({ character: "aura_gork", tone: "#FF9A62" }); // Gork keeps its own
+  } finally {
+    server.stop(true);
+  }
 });

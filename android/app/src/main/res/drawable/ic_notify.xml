@@ -1,7 +1,5 @@
-<!-- Status-bar icon: the whole orange as a silhouette, face cut out. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="4" android:translateY="2" android:scaleX="1.04" android:scaleY="1.04">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z M33,56 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 M59,56 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 M46,61 Q50,67 54,61 Q50,64 46,61 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z" />
-    </group>
+<!-- Status-bar icon: Gork's glass orb as a silhouette, face cut out, with the glass shine. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,2 a10,10 0 1,0 0.01,0 Z M7.6,11 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0 Z M13.4,11 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0 Z M10,14.4 Q12,16.4 14,14.4 Q12,15.4 10,14.4 Z M5.6,8.6 Q6.8,5.6 10,4.8 Q7.4,6.4 6.6,9 Z" />
 </vector>
