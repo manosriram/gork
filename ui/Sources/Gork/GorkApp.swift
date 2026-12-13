@@ -298,15 +298,28 @@ private struct Sidebar: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
+    @AppStorage("sidebarCollapsed") private var collapsed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                GorkLogo(size: 28)
-                Text("gork").font(.ui(size: 17, weight: .bold)).tracking(-0.3)
+        VStack(alignment: collapsed ? .center : .leading, spacing: 0) {
+            let toggle = Button { withAnimation(.easeOut(duration: 0.2)) { collapsed.toggle() } } label: {
+                Image(systemName: "sidebar.left").font(.ui(size: 14)).foregroundStyle(t.muted).frame(width: 28, height: 28).contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 18)
+            .buttonStyle(.plain).pointerCursor()
+            .keyboardShortcut("\\", modifiers: .command)
+            .help(collapsed ? "Show sidebar (⌘\\)" : "Hide sidebar (⌘\\)")
+            if collapsed {
+                VStack(spacing: 10) { GorkLogo(size: 28); toggle }.padding(.bottom, 14)
+            } else {
+                HStack(spacing: 10) {
+                    GorkLogo(size: 28)
+                    Text("gork").font(.ui(size: 17, weight: .bold)).tracking(-0.3)
+                    Spacer(minLength: 0)
+                    toggle
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 18)
+            }
 
             VStack(spacing: 2) {
                 navRow("Home", icon: "house", on: root.route == .home) { root.route = .home }
@@ -315,7 +328,11 @@ private struct Sidebar: View {
                 navRow("Settings", icon: "gearshape", on: root.route == .settings) { root.route = .settings }
             }
 
-            SectionLabel("Your bots").padding(.horizontal, 10).padding(.top, 22).padding(.bottom, 8)
+            if collapsed {
+                Rectangle().fill(t.line).frame(width: 28, height: 1).padding(.vertical, 14)
+            } else {
+                SectionLabel("Your bots").padding(.horizontal, 10).padding(.top, 22).padding(.bottom, 8)
+            }
 
             ScrollView {
                 VStack(spacing: 2) {
@@ -323,9 +340,9 @@ private struct Sidebar: View {
                         botRow(bot)
                     }
                     Button { root.editor = .init(bot: nil) } label: {
-                        row(on: false) {
+                        row(on: false, label: "New bot") {
                             Image(systemName: "plus").frame(width: 22)
-                            Text("New bot")
+                            if !collapsed { Text("New bot") }
                         }
                     }
                     .buttonStyle(.plain).pointerCursor()
@@ -333,12 +350,17 @@ private struct Sidebar: View {
             }
             .scrollIndicators(.never)
 
-            statusCard
+            if collapsed {
+                Circle().fill(root.error == nil ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).frame(width: 8, height: 8)
+                    .help(root.error == nil ? "Connected to \(URL(string: serverURL)?.host() ?? serverURL)" : "Can't reach gorkd")
+            } else {
+                statusCard
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, collapsed ? 8 : 12)
         .padding(.top, 44) // room for the window's traffic lights
         .padding(.bottom, 16)
-        .frame(width: 240)
+        .frame(width: collapsed ? 64 : 240)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(t.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
@@ -346,14 +368,20 @@ private struct Sidebar: View {
 
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id)) {
+            row(on: root.route == .chat(bot.id), label: bot.name) {
+                let dot = Group {
+                    if root.approvals.contains(where: { $0.bot_id == bot.id }) {
+                        Circle().fill(Color(hex: "#F5B700")).frame(width: 7, height: 7).help("Waiting for you")
+                    } else if root.working.contains(bot.id) {
+                        BlinkDot()
+                    }
+                }
                 AvatarView(bot: bot, size: 36, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
-                Text(bot.name).lineLimit(1)
-                Spacer(minLength: 0)
-                if root.approvals.contains(where: { $0.bot_id == bot.id }) {
-                    Circle().fill(Color(hex: "#F5B700")).frame(width: 7, height: 7).help("Waiting for you")
-                } else if root.working.contains(bot.id) {
-                    BlinkDot()
+                    .overlay(alignment: .topTrailing) { if collapsed { dot } }
+                if !collapsed {
+                    Text(bot.name).lineLimit(1)
+                    Spacer(minLength: 0)
+                    dot
                 }
             }
         }
@@ -366,22 +394,25 @@ private struct Sidebar: View {
 
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            row(on: on) {
+            row(on: on, label: title) {
                 Image(systemName: icon).font(.ui(size: 14)).frame(width: 22)
-                Text(title)
-                Spacer(minLength: 0)
+                if !collapsed {
+                    Text(title)
+                    Spacer(minLength: 0)
+                }
             }
         }
         .buttonStyle(.plain).pointerCursor()
     }
 
-    private func row<C: View>(on: Bool, @ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(on: Bool, label: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 10) { content() }
             .font(.ui(size: 14, weight: on ? .semibold : .medium))
             .foregroundStyle(on ? t.ink : t.muted)
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, collapsed ? 0 : 10)
+            .frame(height: collapsed ? 44 : 36)
+            .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
+            .help(collapsed ? label : "")
             .background(on ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
             .pointerCursor()
