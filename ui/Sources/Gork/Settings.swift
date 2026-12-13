@@ -45,12 +45,10 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
+                Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6).textSelection(.enabled)
                 brain
                 EmailSettings()
                 GoogleSettings()
-                WebSettings()
-                MemorySettings()
                 HStack(alignment: .top, spacing: 18) {
                     look
                     server
@@ -156,6 +154,7 @@ struct SettingsPage: View {
                 Text(title).font(.ui(size: 16, weight: .semibold))
                 if let sub { Text(sub).font(.ui(size: 13)).foregroundStyle(t.muted) }
             }
+            .textSelection(.enabled) // headings and descriptions can be copied
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -198,8 +197,17 @@ private struct ThemeSwatch: View {
 /// Where your other devices (the phone app, another Mac) can reach this gorkd over Tailscale.
 private struct RemoteStatus: View {
     struct Info: Decodable { let enabled: Bool; let url: String?; let owner: String? }
+    struct Health: Decodable { let version: String?; let build: String? }
     @Environment(\.theme) private var t
     @State private var info: Info?
+    @State private var health: Health?
+
+    private var versions: String {
+        let app = Bundle.main.infoDictionary
+        let mine = "Gork \(app?["CFBundleShortVersionString"] as? String ?? "dev") (build \(app?["CFBundleVersion"] as? String ?? "?"))"
+        guard let v = health?.version else { return mine }
+        return mine + " · gorkd \(v) (build \(health?.build ?? "?"))"
+    }
 
     var body: some View {
         Group {
@@ -215,7 +223,8 @@ private struct RemoteStatus: View {
                 Text("Only this computer can reach it. Start Tailscale and restart gorkd to use it from your phone.")
                     .font(.ui(size: 13)).foregroundStyle(t.muted)
             }
+            Text(versions).font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
         }
-        .task { info = try? await API.get("api/remote") }
+        .task { info = try? await API.get("api/remote"); health = try? await API.get("api/health") }
     }
 }

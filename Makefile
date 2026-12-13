@@ -2,6 +2,9 @@ GORK_PORT ?= 7777
 export GORK_PORT
 
 APP := ui/build/Gork.app
+# One version for gorkd, the Mac app and the Android app; bump VERSION to release. The build number is the commit count.
+VERSION := $(shell cat VERSION)
+BUILD := $(shell git rev-list --count HEAD)
 
 .PHONY: run daemon ui app test build apk phone deploy
 
@@ -25,6 +28,8 @@ app:
 	cd ui && swift build $(if $(RELEASE),-c release,)
 	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp ui/Info.plist $(APP)/Contents/
+	plutil -insert CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
+	plutil -insert CFBundleVersion -string $(BUILD) $(APP)/Contents/Info.plist
 	cp ui/.build/$(if $(RELEASE),release,debug)/Gork $(APP)/Contents/MacOS/
 	rm -rf ui/build/Gork.iconset && $(APP)/Contents/MacOS/Gork -exportIconset ui/build/Gork.iconset
 	iconutil -c icns ui/build/Gork.iconset -o $(APP)/Contents/Resources/Gork.icns
@@ -63,7 +68,8 @@ phone: apk
 HOST ?= homelab
 deploy:
 	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'
-	rsync -a --delete --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock $(HOST):/opt/gork/
+	rsync -a --delete --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock VERSION $(HOST):/opt/gork/
+	echo $(BUILD) | ssh $(HOST) 'cat > /opt/gork/BUILD'
 	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
 	ssh $(HOST) 'set -e; cd /opt/gork && bun install --silent --production --frozen-lockfile; \
 	  id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork; \

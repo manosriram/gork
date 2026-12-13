@@ -185,39 +185,42 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       for (const call of calls) {
         if (o.signal?.aborted) throw new Error("stopped");
         send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
+        // Where in the reply this call happened, so its card shows between the text before and after it.
+        const at = text.length;
+        const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
         let result: string;
         if (call.name === "delegate") {
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
         } else if (call.name === "shell" && hasShell(bot)) {
-          const r = await runShellTool(bot, call, o.conversationId, (c) => o.send({ shell: c }), o.signal);
+          const r = await runShellTool(bot, call, o.conversationId, card, o.signal);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push(r.card);
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (MAIL_TOOL_NAMES.has(call.name) && hasEmail(bot)) {
-          const r = await runMailTool(db, bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          const r = await runMailTool(db, bot, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push(r.card);
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (CALENDAR_TOOL_NAMES.has(call.name) && hasCalendar(bot)) {
-          const r = await runCalendarTool(db, bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          const r = await runCalendarTool(db, bot, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push(r.card);
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (BROWSER_TOOL_NAMES.has(call.name) && hasBrowser(bot)) {
-          const r = await runBrowserTool(bot, call, o.conversationId, (c) => o.send({ shell: c }), (b) => o.send({ browser: b }), o.signal);
+          const r = await runBrowserTool(bot, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal);
           result = r.result;
           // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
           for (const i of pageResults) history[i] = { ...history[i], content: brief(String(history[i].content)) } as ChatMessage;
           pageResults.push(history.length);
-          if (r.card) shellCards.push(r.card);
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(bot, hasBrowser(bot)).some((t) => t.function.name === call.name)) {
-          const r = await runPhoneTool(bot, call, o.conversationId, (c) => o.send({ shell: c }));
+          const r = await runPhoneTool(bot, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push(r.card);
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (WEB_TOOL_NAMES.has(call.name)) {
           result = await runWebTool(call);
           // Page text is big: the saved reply keeps a short version.
@@ -254,7 +257,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   }
   if (o.signal?.aborted) stopped = true;
   // Keep whatever arrived, even after an error or a stop.
+  const lead = text.length - text.trimStart().length;
   text = text.trim();
+  for (const c of shellCards) c.at = Math.max(0, Math.min(text.length, (c.at ?? text.length) - lead));
   if (!text && !acted() && !stopped) return { message: null, error };
   const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped });
   o.send({ done: message });
@@ -312,7 +317,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     conversationId: convo.id,
     send: (e: any) => {
       if (e.delta) o.send({ delegateDelta: { id: d.id, delta: e.delta } });
-      if (e.shell) o.send({ shell: e.shell }); // so approval cards show where the user is
+      if (e.shell) o.send({ shell: { ...e.shell, at: undefined } }); // so approval cards show where the user is (at the end: its offset is in the helper's text)
       if (e.step) o.send({ step: { ...e.step, id: `${d.id}/${e.step.id}`, label: `${target.name}: ${e.step.label}` } });
     },
   });

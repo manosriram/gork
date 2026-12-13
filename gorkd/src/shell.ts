@@ -12,6 +12,7 @@ export type ShellCard = {
   approval?: string; // approval id while pending
   exit_code?: number | null;
   output?: string;
+  at?: number; // offset in the reply's text where the call happened (UTF-16, like JS strings)
 };
 export type Approval = {
   id: string;

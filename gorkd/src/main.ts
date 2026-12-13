@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { BUILD, VERSION } from "./version";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runTurn } from "./agent";
@@ -78,7 +79,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     port: opts.port,
     idleTimeout: 0, // streams can be long
     routes: guardRoutes(opts.guard, {
-      "/api/health": () => json({ ok: true }),
+      "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
 
       "/api/bots": {
         GET: () => json(db.bots()),
@@ -476,7 +477,7 @@ if (import.meta.main) {
   const db = openDb(join(dataDir, "gork.db"));
   const port = Number(process.env.GORK_PORT ?? 7777);
   const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
-  console.log(`gorkd listening on ${server.url}`);
+  console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
   const self: Tailnet | null = process.env.GORK_REMOTE === "0" ? null : await tailnet();
   if (self) {

@@ -109,6 +109,7 @@ struct TasksPage: View {
                 Text("Things your bots do on repeat. Just say “every Monday…” in chat to add one.")
                     .font(.ui(size: 15)).foregroundStyle(t.muted)
             }
+            .textSelection(.enabled)
             tabs
             if let error = m.error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Color(hex: "#E8590C")).textSelection(.enabled)

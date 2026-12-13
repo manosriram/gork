@@ -36,6 +36,7 @@ import kotlin.math.sin
 
 // Port of the Mac app's AvatarArt (ui/Sources/Gork/Avatar.swift): same 50×50 art, faces on a 40×40 grid.
 // ponytail: soft presets + antenna/cat/bear/bunny only; the older character sets draw as plain bodies.
+// Snack doodles (the current style) are the same data as AvatarArt.snacks on the Mac; keep the two in step.
 
 fun hex(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(if (s.startsWith("#")) s else "#$s")) }.getOrDefault(Color(0xFF888888))
 
@@ -50,16 +51,17 @@ fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modif
     val t = if (working) {
         rememberInfiniteTransition(label = "hop").animateFloat(0f, 3 * HOP, infiniteRepeatable(tween((3 * HOP * 1000).toInt(), easing = LinearEasing), RepeatMode.Restart), label = "t").value
     } else null
-    Canvas(modifier.size(size)) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, t) }
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    Canvas(modifier.size(size)) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, t, dark) }
 }
 
 /** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
-fun avatarBitmap(bot: Bot, px: Int): android.graphics.Bitmap {
+fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {
     val img = androidx.compose.ui.graphics.ImageBitmap(px, px)
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, null) }
+    ) { drawAvatar(hex(bot.tone), bot.shape, bot.mood, bot.character, null, dark) }
     return img.asAndroidBitmap()
 }
 
@@ -74,12 +76,13 @@ private fun hop(t: Float): Triple<Float, Float, Float> {
     return Triple(lift, 1 + (1 - sy) * 0.8f, sy)
 }
 
-private fun DrawScope.drawAvatar(tone: Color, shape: String, mood: String, ch: String, t: Float?) {
+private fun DrawScope.drawAvatar(tone: Color, shape: String, mood: String, ch: String, t: Float?, dark: Boolean = false) {
     val k = size.width / 50f
     val (lift, sx, sy) = t?.let(::hop) ?: Triple(0f, 1f, 1f)
     translate(top = -size.width * 0.14f * lift) {
         scale(sx, sy, pivot = Offset(size.width / 2, size.height)) {
             scale(k, k, pivot = Offset.Zero) {
+                snackById[ch]?.let { return@scale snack(it, mood, t, if (dark) Color(0xFFF2EFEA) else ink) }
                 val has = ch != "none"
                 val head = if (has) Rect(4.5f, 9f, 45.5f, 50f) else Rect(0f, 0f, 50f, 50f)
                 val wiggle = t?.let { 5f * sin(it * 2 * PI.toFloat() / HOP) } ?: 0f
@@ -205,6 +208,47 @@ private fun DrawScope.front(ch: String) {
         val bow = hex("#FF6B9A")
         ell(33.2f, 10f, 5.4f, 3.9f, bow, -18f); ell(43.8f, 10f, 5.4f, 3.9f, bow, 18f); dot(38.5f, 10.6f, 2.8f, hex("#E8457A"))
     }
+}
+
+// ---- Snack doodles: a wobbly ink line over an off-register fill, on a 100×100 grid ----
+private class Face(val x: Float, val y: Float, val gap: Float)
+private class Snack(
+    val id: String, val label: String, val tone: String, val parts: List<Pair<String, String?>>, val face: Face,
+    val dots: List<Triple<Float, Float, Float>> = emptyList(), val lines: List<String> = emptyList(), val marks: List<Pair<String, String>> = emptyList(),
+)
+private val snacks = listOf(
+    Snack("orange", "Orange", "#FFB27A", listOf("M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z" to "#FFB27A", "M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z" to "#9FE08A"), Face(50f, 56f, 13f)),
+    Snack("onigiri", "Onigiri", "#E9E4DA", listOf("M50 16 C57 15 86 64 85 75 C84 85 17 86 15 75 C14 65 43 16 50 16Z" to "#E9E4DA", "M37 63 H63 V85 H37 Z" to "#4A6B57"), Face(50f, 43f, 13f)),
+    Snack("avocado", "Avocado", "#7CC45A", listOf("M50 13 C64 13 70 29 76 46 C84 70 72 89 50 89 C28 89 16 70 24 46 C30 29 36 13 50 13Z" to "#7CC45A", "M50 22 C59 22 63 33 68 48 C74 67 66 80 50 80 C34 80 26 67 32 48 C37 33 41 22 50 22Z" to "#DDF3B4", "M50 57 C57 57 61 62 61 68 C61 74 56 78 50 78 C44 78 39 74 39 68 C39 62 43 57 50 57Z" to "#C99064"), Face(50f, 40f, 9f)),
+    Snack("strawberry", "Strawberry", "#FF98AB", listOf("M50 87 C30 81 17 60 21 43 C25 29 40 27 50 33 C60 27 75 29 79 43 C83 60 70 81 50 87Z" to "#FF98AB", "M34 31 L42 21 L50 29 L58 21 L66 31 L56 35 L50 31 L44 35 Z" to "#9FE08A"), Face(50f, 53f, 12f),
+          dots = listOf(Triple(32f, 49f, 1.3f), Triple(68f, 49f, 1.3f), Triple(40f, 74f, 1.3f), Triple(60f, 74f, 1.3f), Triple(30f, 62f, 1.3f), Triple(70f, 62f, 1.3f), Triple(50f, 81f, 1.3f))),
+    Snack("boba", "Boba", "#C9B8FF", listOf("M56 24 L62 7" to null, "M29 35 H71 L66 86 C66 89 63 90 60 90 H40 C37 90 34 89 34 86 Z" to "#E3DAFF", "M25 29 C25 25 28 23 31 23 H69 C72 23 75 25 75 29 V35 H25 Z" to "#C9B8FF"), Face(50f, 51f, 11f),
+          dots = listOf(Triple(42f, 80f, 3.2f), Triple(50f, 82f, 3.2f), Triple(58f, 80f, 3.2f), Triple(46f, 73f, 3.2f), Triple(55f, 73f, 3.2f))),
+    Snack("toast", "Toast", "#F2BE7E", listOf("M24 44 C14 40 16 22 32 20 C40 14 60 14 68 20 C84 22 86 40 76 44 V82 C76 86 73 88 69 88 H31 C27 88 24 86 24 82 Z" to "#F2BE7E", "M31 47 C24 44 25 30 36 28 C42 23 58 23 64 28 C75 30 76 44 69 47 V79 H31 Z" to "#FFE9C2"), Face(50f, 54f, 12f)),
+    Snack("donut", "Donut", "#FFC7DE", listOf("M50 18 C70 18 86 34 86 54 C86 74 70 88 50 88 C30 88 14 74 14 54 C14 34 30 18 50 18Z" to "#E9B27C", "M50 22 C68 22 82 34 82 50 C82 60 76 62 72 58 C68 64 62 60 58 64 C52 68 46 62 42 66 C36 68 32 62 28 64 C22 64 18 58 18 50 C18 34 32 22 50 22Z" to "#FFC7DE"), Face(50f, 42f, 11f),
+          marks = listOf("M30 34 L34 31 M64 30 L68 33 M72 44 L73 48 M26 46 L28 42" to "#7FA8FF", "M40 28 L44 29 M58 52 L61 55" to "#FFD166")),
+    Snack("egg", "Fried egg", "#FFD166", listOf("M22 52 C14 38 26 20 44 22 C56 12 78 18 80 36 C92 46 86 70 70 74 C62 88 38 88 30 76 C18 72 16 62 22 52Z" to "#FFFFFF", "M50 34 C62 34 70 42 70 54 C70 66 62 74 50 74 C38 74 30 66 30 54 C30 42 38 34 50 34Z" to "#FFD166"), Face(50f, 52f, 8f)),
+    Snack("bao", "Bao", "#FFF0DC", listOf("M14 70 C14 44 30 28 50 28 C70 28 86 44 86 70 C86 80 78 84 50 84 C22 84 14 80 14 70Z" to "#FFF0DC"), Face(50f, 62f, 12f),
+          lines = listOf("M50 28 C46 34 44 40 44 44 M50 28 C54 34 56 40 56 44 M50 28 C40 30 34 36 32 42 M50 28 C60 30 66 36 68 42")),
+    Snack("cupcake", "Cupcake", "#FFC7DE", listOf("M26 56 H74 L68 86 C68 88 66 90 64 90 H36 C34 90 32 88 32 86 Z" to "#A8D8FF", "M20 56 C14 48 22 36 32 38 C32 26 46 22 52 30 C58 22 74 26 70 38 C80 36 86 48 80 56 Z" to "#FFC7DE", "M54 22 C54 16 60 14 63 18 C66 22 62 27 58 26 C56 26 54 24 54 22Z" to "#FF8787"), Face(50f, 43f, 10f),
+          lines = listOf("M40 60 L42 86 M50 60 V88 M60 60 L58 86")),
+    )
+private val snackById = snacks.associateBy { it.id }
+
+private fun DrawScope.snack(s: Snack, mood: String, t: Float?, line: Color) = scale(0.5f, 0.5f, pivot = Offset.Zero) {
+    for ((d, fill) in s.parts) {
+        val p = svg(d)
+        if (fill != null) translate(3.5f, 3.5f) { drawPath(p, hex(fill)) }
+        stroke(p, line, 2.6f)
+    }
+    for ((x, y, r) in s.dots) dot(x, y, r, ink)
+    for (d in s.lines) stroke(svg(d), line, 2.6f)
+    for ((d, c) in s.marks) stroke(svg(d), hex(c), 2.6f)
+    // The mood's face (40×40 grid, eyes 6 either side of x 20 at y 17), blinking while working.
+    val ph = (t ?: 0f) % 3 / 3
+    val blink = if (t != null && ph > 0.88f && ph < 0.98f) maxOf(0.1f, abs(ph - 0.93f) / 0.05f) else 1f
+    val k = s.face.gap / 10 // the design's eye size, as on the Mac
+    translate(s.face.x - 20f, s.face.y - 17f) { scale(k, k * blink, pivot = Offset(20f, 17f)) { face(mood) } }
 }
 
 /** Peekaboo logo: a bot peeking up from the bottom edge of a teal tile. */

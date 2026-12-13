@@ -98,6 +98,7 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var exit_code: Int? = nil
     var output: String? = nil
     var kind: String? = nil // "email" for email actions
+    var at: Int? = nil // where in the reply's text the call happened (UTF-16 offset); nil = after the text
 }
 
 /// A command waiting for the user's yes or no.

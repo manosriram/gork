@@ -10,6 +10,7 @@ struct AvatarView: View {
     var size: CGFloat
     var working = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     init(bot: Bot, size: CGFloat, working: Bool = false) {
         self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.character, size: size, working: working)
@@ -52,7 +53,7 @@ struct AvatarView: View {
         let h = t.map(Self.hop) ?? (lift: 0, sx: 1, sy: 1)
         let bob = -size * 0.14 * h.lift
         return ZStack(alignment: .topTrailing) {
-            Canvas { ctx, s in AvatarArt.draw(ctx, size: s.width, tone: Color(hex: tone), shape: shape, mood: mood, character: character, t: t) }
+            Canvas { ctx, s in AvatarArt.draw(ctx, size: s.width, tone: Color(hex: tone), shape: shape, mood: mood, character: character, t: t, dark: scheme == .dark) }
                 .scaleEffect(x: h.sx, y: h.sy, anchor: .bottom)
             if working {
                 if size >= 40 { TypingBubble(size: size, t: t) }
@@ -103,9 +104,10 @@ enum AvatarArt {
     private static let ownFace = ["frog": "frog", "visor": "visor", "boxy": "boxy", "cyclops": "cyclops", "horns": "fangs", "alien": "alien",
                                   "berry": "blush", "axolotl": "blush", "puff": "blush", "moon": "sleepy", "sunny": "cool"]
 
-    static func draw(_ ctx: GraphicsContext, size: CGFloat, tone: Color, shape: String, mood: String, character ch: String, t: Double?) {
+    static func draw(_ ctx: GraphicsContext, size: CGFloat, tone: Color, shape: String, mood: String, character ch: String, t: Double?, dark: Bool = false) {
         var c = ctx
         c.scaleBy(x: size / 50, y: size / 50)
+        if let snack = snack[ch] { return drawSnack(c, snack, mood: mood, t: t, line: dark ? Color(hex: "#F2EFEA") : ink) }
         let has = ch != "none"
         let head = has ? CGRect(x: 4.5, y: 9, width: 41, height: 41) : CGRect(x: 0, y: 0, width: 50, height: 50)
 
@@ -212,7 +214,7 @@ enum AvatarArt {
         Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r)
     }
 
-    /// Minimal SVG path reader for the absolute M / L / Q / Z commands the avatar art uses.
+    /// Minimal SVG path reader for the absolute M / L / H / V / Q / C / Z commands the avatar art uses.
     static func svg(_ d: String) -> Path {
         var toks: [String] = []
         var cur = ""
@@ -241,6 +243,11 @@ enum AvatarArt {
             switch cmd {
             case "M": p.move(to: CGPoint(x: n(), y: n()))
             case "L": p.addLine(to: CGPoint(x: n(), y: n()))
+            case "H": p.addLine(to: CGPoint(x: n(), y: p.currentPoint?.y ?? 0))
+            case "V": p.addLine(to: CGPoint(x: p.currentPoint?.x ?? 0, y: n()))
+            case "C":
+                let c1 = CGPoint(x: n(), y: n()), c2 = CGPoint(x: n(), y: n())
+                p.addCurve(to: CGPoint(x: n(), y: n()), control1: c1, control2: c2)
             case "Q":
                 let ctrl = CGPoint(x: n(), y: n())
                 p.addQuadCurve(to: CGPoint(x: n(), y: n()), control: ctrl)
@@ -254,7 +261,7 @@ enum AvatarArt {
 
     private static let faceScale: [String: CGFloat] = ["blush": 0.72, "frog": 0.76, "visor": 0.8, "boxy": 0.72, "cyclops": 0.76, "fangs": 0.72, "alien": 0.78]
 
-    private static func drawFace(_ c: GraphicsContext, _ face: String) {
+    fileprivate static func drawFace(_ c: GraphicsContext, _ face: String) {
         let pink = Color(hex: "#FF8FA3")
         switch face {
         case "dots":
@@ -429,6 +436,62 @@ enum AvatarArt {
     }
 }
 
+/// Snack doodles (the "Avatar & logo refresh" design): a wobbly ink line over an off-register fill, on a 100×100 grid.
+/// Each snack brings its own colors; `tone` is its main color, used for backgrounds. Any mood's face fits on any snack.
+struct Snack {
+    let id, label, tone: String
+    let parts: [(d: String, fill: String?)] // outlined in the line color, fill offset down-right
+    let face: (x: CGFloat, y: CGFloat, gap: CGFloat) // eye line and half the distance between the eyes
+    var dots: [(CGFloat, CGFloat, CGFloat)] = [] // seeds, pearls (ink)
+    var lines: [String] = [] // extra strokes in the line color
+    var marks: [(d: String, color: String)] = [] // colored strokes (sprinkles)
+}
+
+extension AvatarArt {
+    static let snacks: [Snack] = [
+        Snack(id: "orange", label: "Orange", tone: "#FFB27A", parts: [("M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z", "#FFB27A"), ("M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z", "#9FE08A")], face: (50, 56, 13)),
+        Snack(id: "onigiri", label: "Onigiri", tone: "#E9E4DA", parts: [("M50 16 C57 15 86 64 85 75 C84 85 17 86 15 75 C14 65 43 16 50 16Z", "#E9E4DA"), ("M37 63 H63 V85 H37 Z", "#4A6B57")], face: (50, 43, 13)),
+        Snack(id: "avocado", label: "Avocado", tone: "#7CC45A", parts: [("M50 13 C64 13 70 29 76 46 C84 70 72 89 50 89 C28 89 16 70 24 46 C30 29 36 13 50 13Z", "#7CC45A"), ("M50 22 C59 22 63 33 68 48 C74 67 66 80 50 80 C34 80 26 67 32 48 C37 33 41 22 50 22Z", "#DDF3B4"), ("M50 57 C57 57 61 62 61 68 C61 74 56 78 50 78 C44 78 39 74 39 68 C39 62 43 57 50 57Z", "#C99064")], face: (50, 40, 9)),
+        Snack(id: "strawberry", label: "Strawberry", tone: "#FF98AB", parts: [("M50 87 C30 81 17 60 21 43 C25 29 40 27 50 33 C60 27 75 29 79 43 C83 60 70 81 50 87Z", "#FF98AB"), ("M34 31 L42 21 L50 29 L58 21 L66 31 L56 35 L50 31 L44 35 Z", "#9FE08A")], face: (50, 53, 12),
+              dots: [(32, 49, 1.3), (68, 49, 1.3), (40, 74, 1.3), (60, 74, 1.3), (30, 62, 1.3), (70, 62, 1.3), (50, 81, 1.3)]),
+        Snack(id: "boba", label: "Boba", tone: "#C9B8FF", parts: [("M56 24 L62 7", nil), ("M29 35 H71 L66 86 C66 89 63 90 60 90 H40 C37 90 34 89 34 86 Z", "#E3DAFF"), ("M25 29 C25 25 28 23 31 23 H69 C72 23 75 25 75 29 V35 H25 Z", "#C9B8FF")], face: (50, 51, 11),
+              dots: [(42, 80, 3.2), (50, 82, 3.2), (58, 80, 3.2), (46, 73, 3.2), (55, 73, 3.2)]),
+        Snack(id: "toast", label: "Toast", tone: "#F2BE7E", parts: [("M24 44 C14 40 16 22 32 20 C40 14 60 14 68 20 C84 22 86 40 76 44 V82 C76 86 73 88 69 88 H31 C27 88 24 86 24 82 Z", "#F2BE7E"), ("M31 47 C24 44 25 30 36 28 C42 23 58 23 64 28 C75 30 76 44 69 47 V79 H31 Z", "#FFE9C2")], face: (50, 54, 12)),
+        Snack(id: "donut", label: "Donut", tone: "#FFC7DE", parts: [("M50 18 C70 18 86 34 86 54 C86 74 70 88 50 88 C30 88 14 74 14 54 C14 34 30 18 50 18Z", "#E9B27C"), ("M50 22 C68 22 82 34 82 50 C82 60 76 62 72 58 C68 64 62 60 58 64 C52 68 46 62 42 66 C36 68 32 62 28 64 C22 64 18 58 18 50 C18 34 32 22 50 22Z", "#FFC7DE")], face: (50, 42, 11),
+              marks: [("M30 34 L34 31 M64 30 L68 33 M72 44 L73 48 M26 46 L28 42", "#7FA8FF"), ("M40 28 L44 29 M58 52 L61 55", "#FFD166")]),
+        Snack(id: "egg", label: "Fried egg", tone: "#FFD166", parts: [("M22 52 C14 38 26 20 44 22 C56 12 78 18 80 36 C92 46 86 70 70 74 C62 88 38 88 30 76 C18 72 16 62 22 52Z", "#FFFFFF"), ("M50 34 C62 34 70 42 70 54 C70 66 62 74 50 74 C38 74 30 66 30 54 C30 42 38 34 50 34Z", "#FFD166")], face: (50, 52, 8)),
+        Snack(id: "bao", label: "Bao", tone: "#FFF0DC", parts: [("M14 70 C14 44 30 28 50 28 C70 28 86 44 86 70 C86 80 78 84 50 84 C22 84 14 80 14 70Z", "#FFF0DC")], face: (50, 62, 12),
+              lines: ["M50 28 C46 34 44 40 44 44 M50 28 C54 34 56 40 56 44 M50 28 C40 30 34 36 32 42 M50 28 C60 30 66 36 68 42"]),
+        Snack(id: "cupcake", label: "Cupcake", tone: "#FFC7DE", parts: [("M26 56 H74 L68 86 C68 88 66 90 64 90 H36 C34 90 32 88 32 86 Z", "#A8D8FF"), ("M20 56 C14 48 22 36 32 38 C32 26 46 22 52 30 C58 22 74 26 70 38 C80 36 86 48 80 56 Z", "#FFC7DE"), ("M54 22 C54 16 60 14 63 18 C66 22 62 27 58 26 C56 26 54 24 54 22Z", "#FF8787")], face: (50, 43, 10),
+              lines: ["M40 60 L42 86 M50 60 V88 M60 60 L58 86"]),
+    ]
+    static let snack = Dictionary(uniqueKeysWithValues: snacks.map { ($0.id, $0) })
+
+    static func drawSnack(_ ctx: GraphicsContext, _ s: Snack, mood: String, t: Double?, line: Color) {
+        var c = ctx
+        c.scaleBy(x: 0.5, y: 0.5)
+        for part in s.parts {
+            let p = svg(part.d)
+            if let f = part.fill { var o = c; o.translateBy(x: 3.5, y: 3.5); o.fill(p, with: .color(Color(hex: f))) }
+            c.stroke(p, with: .color(line), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+        }
+        for (x, y, r) in s.dots { c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(ink)) }
+        for d in s.lines { c.stroke(svg(d), with: .color(line), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)) }
+        for m in s.marks { c.stroke(svg(m.d), with: .color(Color(hex: m.color)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round)) }
+        // The mood's face (drawn on a 40×40 grid, eyes 6 either side of x 20 at y 17), blinking while working.
+        let k = s.face.gap / 10 // the design's eye size (its gap 13 ≈ these faces at 1.3×)
+        var f = c
+        f.translateBy(x: s.face.x, y: s.face.y)
+        if let t {
+            let ph = t.truncatingRemainder(dividingBy: 3) / 3
+            f.scaleBy(x: 1, y: ph > 0.88 && ph < 0.98 ? max(0.1, abs(ph - 0.93) / 0.05) : 1)
+        }
+        f.scaleBy(x: k, y: k)
+        f.translateBy(x: -20, y: -17)
+        drawFace(f, mood)
+    }
+}
+
 extension Color {
     init(hex: String) {
         let v = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x888888
@@ -436,7 +499,7 @@ extension Color {
     }
 }
 
-/// The avatars from the "Bot avatars" design, in its sets. The editor offers only these.
+/// The snack doodles, each with a mood. The editor offers only these.
 struct AvatarPreset: Identifiable, Hashable {
     let name, kind, tone, character, shape, mood: String
     var id: String { name }
@@ -451,17 +514,13 @@ extension AvatarArt {
         func p(_ name: String, _ kind: String, _ tone: String, _ ch: String, _ shape: String = "circle", _ mood: String = "happy") -> AvatarPreset {
             AvatarPreset(name: name, kind: kind, tone: tone, character: ch, shape: shape, mood: mood)
         }
+        func snack(_ id: String, _ mood: String) -> AvatarPreset {
+            let sn = AvatarArt.snack[id]!
+            return p(sn.label, "Snack", sn.tone, id, "circle", mood)
+        }
         return [
-            ("Classics", [p("Gork", "Blob", "#FF9F5A", "none", "blob"), p("Mail", "Circle", "#8CCBFF", "none", "circle", "dots"),
-                          p("Planner", "Squircle", "#B6E58A", "none", "squircle", "wink"), p("Concierge", "Flower", "#FFB8D6", "none", "flower", "cool")]),
-            ("Softies", [p("Mochi", "Pebble", "#FFC9DE", "none", "pebble", "blush"), p("Bean", "Bean", "#FFD166", "none", "bean", "smile"),
-                         p("Pip", "Egg", "#A6F0D6", "none", "egg", "starry"), p("Dumpling", "Gumdrop", "#FFE3B3", "none", "dome", "content")]),
-            ("Cozy", [p("Nap", "Cloud", "#D0EBFF", "none", "cloud", "sleepy"), p("Toast", "Squircle", "#F4C58B", "none", "squircle", "shy"),
-                      p("Plum", "Circle", "#C9B8FF", "none", "circle", "surprised"), p("Marsh", "Tall", "#E9ECEF", "none", "tall", "content")]),
-            ("Sprouts", [p("Sprig", "Sprout", "#FFE8CC", "sprout", "circle", "happy"), p("Basil", "Sprout", "#D3F9D8", "sprout", "egg", "dots"),
-                         p("Peach", "Sprout", "#FFC9A8", "sprout", "pebble", "blush"), p("Tuft", "Tuft", "#FF9F8A", "tuft", "blob", "wink")]),
-            ("Party", [p("Bowie", "Bow", "#FFB8D6", "bow", "circle", "starry"), p("Halo", "Halo", "#C5F6FA", "halo", "blob", "content"),
-                       p("Pom", "Tuft", "#8CCBFF", "tuft", "tall", "smile"), p("Jelly", "Gumdrop", "#FF8787", "none", "dome", "shy")]),
+            ("Snacks", [snack("orange", "happy"), snack("onigiri", "smile"), snack("avocado", "dots"), snack("strawberry", "shy"), snack("boba", "starry")]),
+            ("More", [snack("toast", "content"), snack("donut", "blush"), snack("egg", "sleepy"), snack("bao", "wink"), snack("cupcake", "surprised")]),
         ]
     }()
     static var presets: [AvatarPreset] { presetSets.flatMap(\.items) }

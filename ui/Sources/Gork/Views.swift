@@ -353,6 +353,27 @@ private struct MessageRow: View {
     var working = false
     var startedAt: Date? = nil // set while the reply is live
 
+    private enum Piece { case text(String), card(ShellCard) }
+
+    /// The reply's text cut at each card's offset, with the cards in between.
+    private var pieces: [Piece] {
+        let utf16 = text.utf16
+        var out: [Piece] = [], from = 0
+        func add(_ to: Int) {
+            guard to > from, let a = utf16.index(utf16.startIndex, offsetBy: from, limitedBy: utf16.endIndex),
+                  let b = utf16.index(utf16.startIndex, offsetBy: to, limitedBy: utf16.endIndex) else { return }
+            let s = String(text[a..<b]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !s.isEmpty { out.append(.text(s)) }
+            from = to
+        }
+        for c in shell.sorted(by: { ($0.at ?? .max) < ($1.at ?? .max) }) {
+            add(min(c.at ?? utf16.count, utf16.count))
+            out.append(.card(c))
+        }
+        add(utf16.count)
+        return out
+    }
+
     var body: some View {
         if role == "user" {
             HStack {
@@ -370,14 +391,17 @@ private struct MessageRow: View {
                 AvatarView(bot: bot, size: 28, working: working)
                 VStack(alignment: .leading, spacing: 10) {
                     if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
-                    if !text.isEmpty {
-                        MarkdownText(text: text).padding(.top, 4)
+                    // Text and call cards in the order they happened: the text after a call shows below its card.
+                    ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
+                        switch p {
+                        case .text(let s): MarkdownText(text: s).padding(.top, 4)
+                        case .card(let c): ShellCardView(card: c)
+                        }
                     }
                     ForEach(delegations) { d in
                         HandoffCard(botId: d.bot, task: d.task, detail: d.result, status: "done", conversation: d.conversation_id)
                     }
                     ForEach(tasks) { TaskChip(card: $0) }
-                    ForEach(shell) { ShellCardView(card: $0) }
                     if let startedAt {
                         ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
                     }

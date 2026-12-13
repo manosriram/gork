@@ -80,6 +80,7 @@ struct EmailSettings: View {
                     Text("Accounts your bots can read, draft and send from. Sending always shows you the message first, unless Auto mode is on and you've written to that person before.")
                         .font(.ui(size: 13)).foregroundStyle(t.muted)
                 }
+                .textSelection(.enabled)
                 Spacer(minLength: 16)
                 if !m.adding {
                     Button { m.adding = true; m.error = nil } label: { Label("Add account", systemImage: "plus") }

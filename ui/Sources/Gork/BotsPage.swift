@@ -13,6 +13,7 @@ struct BotsPage: View {
                         Text("Gork talks to you and passes work to these helpers. Chat with any of them directly too.")
                             .font(.ui(size: 15)).foregroundStyle(t.muted)
                     }
+                    .textSelection(.enabled)
                     Spacer()
                     Button { root.editor = .init(bot: nil) } label: { Label("New bot", systemImage: "plus") }
                         .buttonStyle(PrimaryButton(height: 40))
