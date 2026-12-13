@@ -324,7 +324,7 @@ private struct Sidebar: View {
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
             row(on: root.route == .chat(bot.id)) {
-                AvatarView(bot: bot, size: 22, working: root.working.contains(bot.id))
+                AvatarView(bot: bot, size: 36, working: root.working.contains(bot.id))
                 Text(bot.name).lineLimit(1)
                 Spacer(minLength: 0)
                 if root.working.contains(bot.id) {

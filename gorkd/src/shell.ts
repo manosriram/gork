@@ -5,7 +5,7 @@ import { events } from "./tasks";
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email" | "calendar" | "browser" | "handoff" | "phone"; // an email/calendar/browser action instead of a command; `command` holds its summary
+  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment"; // an email/calendar/browser action instead of a command; `command` holds its summary
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";

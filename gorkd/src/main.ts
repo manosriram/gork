@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { BUILD, VERSION } from "./version";
+import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runTurn } from "./agent";
@@ -309,6 +310,21 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/mail/accounts/:id": {
         DELETE: async (req) => ((await removeMailAccount(db, decodeURIComponent(req.params.id))) ? json({ ok: true }) : bad("No such account", 404)),
+      },
+
+      // Payment cards. Only the label, brand, last 4 and expiry ever leave gorkd; the rest is sealed (payments.ts).
+      "/api/cards": {
+        GET: () => json(db.cards().map((c) => ({ ...c, handle: handle(c) }))),
+        POST: async (req) => {
+          const r = validateCard(await req.json().catch(() => null));
+          if (typeof r === "string") return bad(r);
+          const { sealed, iv } = await seal(r.secret);
+          const c = db.addCard(r.card, sealed, iv);
+          return json({ ...c, handle: handle(c) }, 201);
+        },
+      },
+      "/api/cards/:id": {
+        DELETE: (req) => (db.deleteCard(Number(req.params.id)) ? json({ ok: true }) : bad("No such card", 404)),
       },
 
       "/api/google": {

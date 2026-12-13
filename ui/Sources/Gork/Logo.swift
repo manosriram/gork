@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark ("Peekaboo"): a bot peeking up from the bottom edge of a teal squircle, orange antenna, eyes up.
+/// The Gork mark ("Peekaboo orange"): Gork, the orange snack doodle, rising from the bottom edge of a teal squircle.
 /// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin and shadow (for the Dock / app switcher).
 struct GorkLogo: View {
     var size: CGFloat
@@ -22,49 +22,27 @@ struct GorkLogo: View {
                 shadow.addFilter(.shadow(color: .black.opacity(0.28), radius: 3, x: 0, y: 1.5))
                 shadow.fill(tile, with: .color(Color(hex: "#0A7285")))
             }
-            ctx.fill(tile, with: .linearGradient(
-                Gradient(colors: [Color(hex: "#4FD1DF"), Color(hex: "#0A7285")]),
-                startPoint: CGPoint(x: 20, y: 0), endPoint: CGPoint(x: 80, y: 100)))
+            ctx.fill(tile, with: .color(Color(hex: "#12B8A6")))
 
-            // Sparkle.
-            var star = Path()
-            for (i, p) in [(27, 20), (29, 26), (35, 28), (29, 30), (27, 36), (25, 30), (19, 28), (25, 26)].enumerated() {
-                let pt = CGPoint(x: p.0, y: p.1)
-                if i == 0 { star.move(to: pt) } else { star.addLine(to: pt) }
+            // Gork, the orange snack doodle, rising from the bottom edge (clipped to the tile).
+            var g = ctx
+            g.clip(to: tile)
+            g.translateBy(x: -12.5, y: 20)
+            g.scaleBy(x: 1.25, y: 1.25)
+            let ink = Color(hex: "#1C1B19")
+            for (d, fill) in [("M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z", "#FFB27A"),
+                              ("M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z", "#9FE08A")] {
+                let p = AvatarArt.svg(d)
+                var o = g; o.translateBy(x: 3.5, y: 3.5); o.fill(p, with: .color(Color(hex: fill))) // off-register fill
+                g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
             }
-            star.closeSubpath()
-            ctx.fill(star, with: .color(.white.opacity(0.85)))
-
-            // Head rising from the bottom edge (clipped to the tile), with a soft shadow below.
-            var head = Path()
-            head.move(to: CGPoint(x: 16, y: 104))
-            head.addLine(to: CGPoint(x: 16, y: 70))
-            head.addQuadCurve(to: CGPoint(x: 50, y: 40), control: CGPoint(x: 16, y: 40))
-            head.addQuadCurve(to: CGPoint(x: 84, y: 70), control: CGPoint(x: 84, y: 40))
-            head.addLine(to: CGPoint(x: 84, y: 104))
-            head.closeSubpath()
-            var inside = ctx
-            inside.clip(to: tile)
-            inside.fill(head.offsetBy(dx: 0, dy: 3), with: .color(Color(hex: "#06404B").opacity(0.25)))
-            inside.fill(head, with: .color(Color(hex: "#FFF6E9")))
-
-            // Antenna.
-            var stem = Path()
-            stem.move(to: CGPoint(x: 50, y: 40))
-            stem.addQuadCurve(to: CGPoint(x: 56, y: 26), control: CGPoint(x: 50, y: 31))
-            ctx.stroke(stem, with: .color(Color(hex: "#FFF6E9")), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
-            ctx.fill(Path(ellipseIn: CGRect(x: 52, y: 18.5, width: 11, height: 11)), with: .color(Color(hex: "#FF8A4C")))
-
-            // Eyes looking up, and cheeks.
-            let ink = Color(hex: "#24213A")
-            for x in [38.0, 62.0] {
-                let white = Path(ellipseIn: CGRect(x: x - 7.5, y: 56.5, width: 15, height: 15))
-                ctx.fill(white, with: .color(.white))
-                ctx.stroke(white, with: .color(ink), lineWidth: 2)
-                ctx.fill(Path(ellipseIn: CGRect(x: x + 1 - 3.6, y: 60.5 - 3.6, width: 7.2, height: 7.2)), with: .color(ink))
-                let cx = x == 38 ? 26.0 : 74.0
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - 5, y: 75, width: 10, height: 6)), with: .color(Color(hex: "#FF9EB1").opacity(0.75)))
+            for x in [37.0, 63.0] {
+                g.fill(Path(ellipseIn: CGRect(x: x - 4.2, y: 51.8, width: 8.4, height: 8.4)), with: .color(ink))
+                g.fill(Path(ellipseIn: CGRect(x: x + 1.4 - 1.5, y: 54.5 - 1.5, width: 3, height: 3)), with: .color(.white))
+                let cx = x < 50 ? 32.0 : 68.0
+                g.fill(Path(ellipseIn: CGRect(x: cx - 4.5, y: 60.4, width: 9, height: 5.2)), with: .color(Color(hex: "#FF7A9A").opacity(0.45)))
             }
+            g.stroke(AvatarArt.svg("M46 62 Q50 66 54 62"), with: .color(ink), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")

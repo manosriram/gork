@@ -105,8 +105,8 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "tickets pls" })).text();
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
-  // Gork gets delegate, shell, browser, phone and task tools; Concierge (Browser skill, no Shell or Phone) gets browser, phone_otp and task tools.
-  const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user";
+  // Gork gets delegate, shell, browser (with paying), phone and task tools; Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
+  const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
   const phone = "phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_otp";
   const all = `${base},delegate,shell,${browser},${phone},schedule_task,list_tasks,cancel_task`;

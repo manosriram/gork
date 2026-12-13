@@ -190,7 +190,7 @@ struct TasksPage: View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
         return HStack(spacing: 14) {
-            if let bot { AvatarView(bot: bot, size: 32, working: task.running) }
+            if let bot { AvatarView(bot: bot, size: 38, working: task.running) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
                 Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
@@ -232,7 +232,7 @@ struct TasksPage: View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                if let bot { AvatarView(bot: bot, size: 40, working: task.running) }
+                if let bot { AvatarView(bot: bot, size: 46, working: task.running) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(task.title).font(.ui(size: 17, weight: .bold)).textSelection(.enabled)
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 13)).foregroundStyle(t.muted)
@@ -452,7 +452,7 @@ struct TodayPanel: View {
                     ForEach(root.approvals) { a in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .top, spacing: 10) {
-                                if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 20) }
+                                if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 24) }
                                 Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason)
                                     .font(.ui(size: 13, weight: .semibold)).lineLimit(3)
                             }
@@ -471,7 +471,7 @@ struct TodayPanel: View {
                     ForEach(up) { task in
                         Button { root.route = .tasks } label: {
                             HStack(alignment: .top, spacing: 10) {
-                                if let b = root.bot(task.bot_id) { AvatarView(bot: b, size: 20) }
+                                if let b = root.bot(task.bot_id) { AvatarView(bot: b, size: 24) }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(task.title).font(.ui(size: 13, weight: .semibold)).lineLimit(2)
                                     Text(task.next_run_at.map { friendlyTime(date($0)) } ?? "")
@@ -492,7 +492,7 @@ struct TodayPanel: View {
                 if let done = today?.done, !done.isEmpty {
                     ForEach(done.prefix(8)) { run in
                         HStack(alignment: .top, spacing: 10) {
-                            if let b = run.bot_id.flatMap(root.bot) { AvatarView(bot: b, size: 20) }
+                            if let b = run.bot_id.flatMap(root.bot) { AvatarView(bot: b, size: 24) }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(run.title ?? "Task").font(.ui(size: 13, weight: .semibold))
                                 Text(run.status == "ok" ? run.summary : "Failed: \(run.summary)")

@@ -1,6 +1,16 @@
+<!-- Peekaboo orange: Gork, the orange snack doodle, rising from the bottom of the teal tile (same as the Mac icon).
+     The 100-unit design is mapped into the 72dp visible area of the 108dp adaptive icon, then scaled 1.25 and lowered. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFF4E0" android:strokeWidth="3.2" android:strokeLineCap="round" android:pathData="M54,60 L54,44" />
-    <path android:fillColor="#FF8A3D" android:pathData="M54,38.5 m-4.6,0 a4.6,4.6 0 1,0 9.2,0 a4.6,4.6 0 1,0 -9.2,0" />
-    <path android:fillColor="#FFF4E0" android:pathData="M34.2,108 L34.2,73.8 Q34.2,58 50,58 L58,58 Q73.8,58 73.8,73.8 L73.8,108 Z" />
-    <path android:fillColor="#1C1C1C" android:pathData="M47.4,75 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 M60.6,75 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0" />
+    <group android:translateX="9" android:translateY="32.4" android:scaleX="0.9" android:scaleY="0.9">
+        <group android:translateX="3.5" android:translateY="3.5">
+            <path android:fillColor="#FFB27A" android:pathData="M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z" />
+            <path android:fillColor="#9FE08A" android:pathData="M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z" />
+        </group>
+        <path android:strokeColor="#1C1B19" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M50 24 C69 23 83 37 82 56 C81 75 68 87 49 86 C31 86 18 74 18 56 C18 37 32 24 50 24Z" />
+        <path android:strokeColor="#1C1B19" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M50 24 C51 15 59 10 68 12 C65 20 58 25 50 24Z" />
+        <path android:fillColor="#FF7A9A" android:fillAlpha="0.45" android:pathData="M27.5,63 a4.5,2.6 0 1,0 9,0 a4.5,2.6 0 1,0 -9,0 M63.5,63 a4.5,2.6 0 1,0 9,0 a4.5,2.6 0 1,0 -9,0" />
+        <path android:fillColor="#1C1B19" android:pathData="M32.8,56 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0 M58.8,56 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M36.9,54.5 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0 M62.9,54.5 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+        <path android:strokeColor="#1C1B19" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M46,62 Q50,66 54,62" />
+    </group>
 </vector>
