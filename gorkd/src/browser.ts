@@ -16,8 +16,8 @@ export const browserConfig = {
   idleMs: 15 * 60_000,
 };
 
-// Installed browsers to try after Chrome, in order: Brave, then a system Chromium (Linux).
-const BROWSERS = ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
+// Installed browsers to try after Chrome, in order: Helium, Brave, then a system Chromium (Linux).
+const BROWSERS = ["/Applications/Helium.app/Contents/MacOS/Helium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
 
 let ctx: Promise<BrowserContext> | null = null;
 let idle: Timer | undefined;

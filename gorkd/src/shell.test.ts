@@ -137,6 +137,36 @@ test("auto mode runs changing commands without asking, but key files still need 
   Bun.spawnSync(["rm", "-rf", dir]);
 });
 
+test("turning on auto mode mid-reply OKs the command waiting on you, and the next one doesn't ask", async () => {
+  const dir = Bun.spawnSync(["mktemp", "-d"]).stdout.toString().trim();
+  const { db, bot } = withShellBot();
+  const convo = db.createConversation(bot.id);
+  db.addMessage(convo.id, "user", "make a file");
+  const turn = runTurn({ db, chat: shellModel(`touch ${dir}/a`), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  while (!approvals.list().length) await Bun.sleep(5);
+  db.updateBot(bot.id, { auto_mode: true }); // what PUT /api/bots/:id does
+  approvals.autoApprove(bot.id);
+  expect((await turn).message!.shell![0].status).toBe("done");
+  expect(await Bun.file(`${dir}/a`).exists()).toBe(true);
+
+  // A reply that started before the switch (it holds the old settings) no longer asks.
+  const c2 = db.createConversation(bot.id);
+  db.addMessage(c2.id, "user", "another");
+  const r = await runTurn({ db, chat: shellModel(`touch ${dir}/b`), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  expect(r.message!.shell![0].status).toBe("done");
+
+  // Key files still ask, even when auto mode comes on while they wait.
+  const c3 = db.createConversation(bot.id);
+  db.addMessage(c3.id, "user", "show my key");
+  const t3 = runTurn({ db, chat: shellModel("cat ~/.ssh/id_ed25519.pub"), cfgFor, bot, conversationId: c3.id, send: () => {} });
+  while (!approvals.list().length) await Bun.sleep(5);
+  approvals.autoApprove(bot.id);
+  expect(approvals.list()).toHaveLength(1);
+  approvals.answer(approvals.list()[0].id, false);
+  expect((await t3).message!.shell![0].status).toBe("denied");
+  Bun.spawnSync(["rm", "-rf", dir]);
+});
+
 test("auto_mode is validated and saved", () => {
   const { db, bot } = withShellBot();
   expect(bot.auto_mode).toBe(false);
@@ -184,12 +214,27 @@ test("a command that changes things waits for approval: approve runs it, deny do
   Bun.spawnSync(["rm", "-rf", dir]);
 });
 
-test("sudo is refused without asking", async () => {
+test("su is refused without asking; sudo asks like any changing command, and auto mode runs it", async () => {
   const { db, bot } = withShellBot();
   const convo = db.createConversation(bot.id);
-  db.addMessage(convo.id, "user", "update");
-  const { message } = await runTurn({ db, chat: shellModel("sudo softwareupdate -i -a"), cfgFor, bot, conversationId: convo.id, send: () => {} });
-  expect(message!.content).toContain("can't use sudo");
+  db.addMessage(convo.id, "user", "become root");
+  const { message } = await runTurn({ db, chat: shellModel("su -c whoami"), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  expect(message!.content).toContain("can't use su or doas");
+  expect(approvals.list()).toEqual([]);
+
+  const c2 = db.createConversation(bot.id);
+  db.addMessage(c2.id, "user", "restart it");
+  const turn = runTurn({ db, chat: shellModel("sudo -n true"), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  while (!approvals.list().length) await Bun.sleep(5);
+  expect(approvals.list()[0].command).toBe("sudo -n true");
+  approvals.answer(approvals.list()[0].id, false);
+  expect((await turn).message!.shell![0].status).toBe("denied");
+
+  const auto = withShellBot({ auto_mode: true });
+  const c3 = auto.db.createConversation(auto.bot.id);
+  auto.db.addMessage(c3.id, "user", "restart it");
+  const r = await runTurn({ db: auto.db, chat: shellModel("sudo -n true"), cfgFor, bot: auto.bot, conversationId: c3.id, send: () => {} });
+  expect(r.message!.shell![0].status).toBe("done"); // ran (sudo itself may fail here without a sudoers rule; it didn't ask)
   expect(approvals.list()).toEqual([]);
 });
 

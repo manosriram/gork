@@ -153,6 +153,12 @@ class ChatState {
 
 private enum class Page { Chat, Tasks, Settings, Edit }
 
+/** A scheduled task's run in progress, fed by gorkd's task_progress events; keyed by the run's chat. */
+class LiveRun(val botId: String, val title: String, val startedAt: Long = System.currentTimeMillis()) {
+    var text by mutableStateOf("")
+    val steps = mutableStateListOf<Step>()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
@@ -164,6 +170,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
     val approvals = remember { mutableStateListOf<Approval>() }
     val chats = remember { mutableStateMapOf<String, ChatState>() }
+    val liveRuns = remember { mutableStateMapOf<Int, LiveRun>() }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -181,7 +188,29 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     LaunchedEffect(Unit) {
         while (true) {
             refreshApprovals()
-            runCatching { Api.stream("api/events").collect { if (it.optString("type").startsWith("approval")) refreshApprovals() } }
+            liveRuns.clear() // gorkd replays the runs still going, with their progress so far
+            runCatching { Api.stream("api/events").collect { e ->
+                when (e.optString("type")) {
+                    "approval", "approval_done" -> refreshApprovals()
+                    "task_run" -> {
+                        val t = e.getJSONObject("task"); val r = e.getJSONObject("run"); val c = r.optInt("conversation_id")
+                        if (c <= 0 || t.optString("action") != "run") return@collect
+                        if (r.optString("status") == "running") liveRuns.getOrPut(c) { LiveRun(t.getString("bot_id"), t.getString("title"), r.optLong("started_at", System.currentTimeMillis())) }
+                        else {
+                            liveRuns.remove(c)
+                            // Done: show the saved reply if its chat is open.
+                            chats[t.getString("bot_id")]?.takeIf { it.conversation == c && !it.busy }?.let { s ->
+                                runCatching { messagePage(c) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE }
+                            }
+                        }
+                    }
+                    "task_progress" -> liveRuns[e.optInt("conversation_id")]?.apply {
+                        if (e.has("delta")) text += e.getString("delta")
+                        if (e.has("rewind")) text = e.getString("rewind")
+                        e.optJSONObject("step")?.let { st -> Step.of(st).let { n -> steps.indexOfFirst { it.id == n.id }.let { i -> if (i >= 0) steps[i] = n else steps.add(n) } } }
+                    }
+                }
+            } }
             delay(3_000)
         }
     }
@@ -219,6 +248,20 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
         } } finally { linkDone() }
     }
 
+    /** Shows one of a bot's chats (from past chats, a task run or a Watch link). */
+    fun openChat(botId: String, id: Int, title: String) {
+        page = Page.Chat
+        sel = botId
+        val s = chats.getOrPut(botId) { ChatState() }
+        if (s.busy) return
+        s.conversation = id; s.title = title; s.loaded = true // set now, so the chat doesn't load its latest one meanwhile
+        scope.launch {
+            runCatching { messagePage(id) }
+                .onSuccess { if (s.conversation == id) { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE; s.error = null } }
+                .onFailure { snack.showSnackbar("Couldn't open that chat: ${it.message}") }
+        }
+    }
+
     BackHandler(page != Page.Chat) { page = Page.Chat }
     val bot = bots.firstOrNull { it.id == sel }
     val tone = bot?.let { hex(it.tone) } ?: Color(0xFFFF9F5A)
@@ -230,7 +273,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
             if (page == Page.Chat) Sprinkle(tone.copy(alpha = if (dark) 0.5f else 1f))
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 when (page) {
-                    Page.Tasks -> TasksPage(bots, snack) { page = Page.Chat }
+                    Page.Tasks -> TasksPage(bots, snack, open = ::openChat) { page = Page.Chat }
                     Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
                     Page.Edit -> BotEditor(editing, snack) { id, changed ->
                         page = Page.Chat
@@ -242,7 +285,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                     }
                     Page.Chat -> {
                         TopBar(onTasks = { page = Page.Tasks }, onSettings = { page = Page.Settings })
-                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys, pick = { sel = it },
+                        BotStrip(bots, sel, working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }, pick = { sel = it },
                             edit = { editing = it; page = Page.Edit })
                         if (bot == null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -255,7 +298,8 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                                 if (!s.busy) { s.conversation = null; s.title = "New chat"; s.messages.clear(); s.error = null; s.loaded = true }
                             }
                             for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes -> scope.launch { answer(a, yes) } }
-                            Chat(bot, s, Modifier.weight(1f))
+                            if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
+                            Chat(bot, s, s.conversation?.let { liveRuns[it] }, Modifier.weight(1f))
                         }
                     }
                 }
@@ -264,13 +308,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     }
     if (history && bot != null) HistorySheet(bot, onDismiss = { history = false }) { c ->
         history = false
-        val s = chats.getOrPut(bot.id) { ChatState() }
-        if (s.busy) return@HistorySheet
-        scope.launch {
-            runCatching { messagePage(c.id) }
-                .onSuccess { s.conversation = c.id; s.title = c.title; s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE; s.error = null; s.loaded = true }
-                .onFailure { snack.showSnackbar("Couldn't open that chat: ${it.message}") }
-        }
+        openChat(bot.id, c.id, c.title)
     }
 }
 
@@ -370,6 +408,22 @@ private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -
     }
 }
 
+/** A scheduled task being worked on by a bot, shown in Gork's chat like a handoff. */
+@Composable
+private fun RunCard(r: LiveRun, bot: Bot?, watch: () -> Unit) {
+    ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), onClick = watch) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (bot != null) Avatar(bot, 40.dp, working = true)
+            Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                Text("${bot?.name ?: r.botId} · Scheduled: ${r.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val now = r.steps.lastOrNull { it.status == "running" }?.label ?: r.text.lines().lastOrNull { it.isNotBlank() }
+                Text(now ?: "Working on it…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            ClayButton("Watch", watch, kind = ClayKind.Tint, height = 36.dp)
+        }
+    }
+}
+
 @Composable
 private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
     ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -415,7 +469,7 @@ private fun suggestions(bot: Bot): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
+private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var input by s::input
@@ -438,7 +492,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
     }
     // Follow new messages and the live reply to the bottom; an older page going in above doesn't move you.
     val last = s.messages.lastOrNull()?.let { it.id.takeIf { id -> id > 0 } ?: s.messages.size } ?: 0
-    LaunchedEffect(last, s.steps.size, s.streaming.isEmpty(), s.streaming.length / 80) { if (last > 0 || s.busy) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    LaunchedEffect(last, s.steps.size, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) { if (last > 0 || s.busy || run != null) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
     // Near the top: fetch the page before. Keys keep the message you're looking at in place.
     val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= 2 && list.lastScrolledBackward } } // you scrolled up, not just opened it
     LaunchedEffect(nearTop, s.hasOlder, s.conversation, s.messages.firstOrNull()?.id) {
@@ -505,11 +559,12 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
                 }
             }
             itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m -> Bubble(bot, m) }
-            if (s.busy) item { Live(bot, s) }
+            if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt) }
+            else if (run != null) item { Live(bot, run.steps, run.text, run.startedAt) } // a scheduled run in this chat
             s.error?.let { item { ErrorCard(it) } }
         }
       }
-        Composer(bot, value, { value = it; input = it.text }, s.busy, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
+        Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
@@ -575,7 +630,7 @@ private fun StepRow(st: Step) {
 
 /** The reply in progress: steps as they happen, elapsed time, then the text streaming in. */
 @Composable
-private fun Live(bot: Bot, s: ChatState) {
+private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     Row(verticalAlignment = Alignment.Top) {
@@ -584,11 +639,11 @@ private fun Live(bot: Bot, s: ChatState) {
         val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp)
         Box(Modifier.widthIn(max = 330.dp).clay(shape, 6.dp).clip(shape).background(MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp)) {
-                for (st in s.steps) StepRow(st)
-                val secs = (now - s.startedAt) / 1000
-                val phase = when { s.streaming.isNotEmpty() -> "Writing"; s.steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
-                Text("$phase… ${secs}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (s.steps.isEmpty()) 0.dp else 4.dp))
-                if (s.streaming.isNotEmpty()) Markdown(s.streaming, MaterialTheme.colorScheme.onSurface, Modifier.padding(top = 8.dp))
+                for (st in steps) StepRow(st)
+                val secs = (now - startedAt) / 1000
+                val phase = when { streaming.isNotEmpty() -> "Writing"; steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
+                Text("$phase… ${secs}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (steps.isEmpty()) 0.dp else 4.dp))
+                if (streaming.isNotEmpty()) Markdown(streaming, MaterialTheme.colorScheme.onSurface, Modifier.padding(top = 8.dp))
             }
         }
     }

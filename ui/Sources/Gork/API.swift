@@ -176,11 +176,16 @@ struct Today: Codable {
 
 /// One event from GET /api/events.
 struct GorkEvent: Decodable {
-    let type: String // task_run | tasks_changed | approval | approval_done
+    let type: String // task_run | task_progress | tasks_changed | approval | approval_done
     let task: GorkTask?
     let run: TaskRun?
     let approval: Approval?
     let id: String?
+    // task_progress: a running task's bot at work in this chat.
+    let conversation_id: Int?
+    let delta: String?
+    let rewind: String?
+    let step: Step?
 }
 
 struct ModelOption: Codable, Hashable {

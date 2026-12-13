@@ -32,7 +32,7 @@ export type Bot = {
   character: string;
   skills: string[];
   autonomy: string;
-  /** Run everything without asking (key files and sudo excepted). */
+  /** Run everything without asking (key files excepted). */
   auto_mode: boolean;
   model: string | null;
   is_master: number;

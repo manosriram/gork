@@ -74,7 +74,8 @@ export function isReadOnly(cmd: string, viaSsh = false): boolean {
   });
 }
 
-const blocked = (cmd: string) => (/(^|[\s;&|(`])(sudo|su|doas)(\s|$)/.test(cmd) ? "Commands can't use sudo. Tell the user what to run themselves." : null);
+// su and doas want a password typed in and would hang; root goes through "sudo -n".
+const blocked = (cmd: string) => (/(^|[\s;&|(`])(su|doas)(\s|$)/.test(cmd) ? 'Commands can\'t use su or doas. Use "sudo -n <command>" instead.' : null);
 
 // ---- Running ----
 
@@ -133,6 +134,10 @@ export const approvals = {
   cancel(conversationId: number) {
     for (const p of [...pending.values()]) if (p.approval.conversation_id === conversationId) approvals.answer(p.approval.id, false);
   },
+  /** Auto mode was just turned on: OK the bot's waiting commands it wouldn't have asked about (not key files, emails or payments). */
+  autoApprove(botId: string) {
+    for (const p of [...pending.values()]) if (p.approval.bot_id === botId && !p.approval.kind && !SECRET_PATHS.test(p.approval.command)) approvals.answer(p.approval.id, true);
+  },
   answer(id: string, ok: boolean) {
     const p = pending.get(id);
     if (!p) return false;
@@ -156,7 +161,7 @@ export async function askApproval(bot: Bot, c: ShellCard, conversationId: number
 
 export const SHELL_GUIDE = `You can run shell commands on the user's machine (where gorkd runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
 Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something may wait for the user to approve it, so give a clear reason.
-Prefer one command that answers the question. Never use sudo. On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
+Prefer one command that answers the question. When a command needs root, use "sudo -n" (passwordless on hosts set up for it; it fails instead of hanging where it isn't). On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
 
 export const shellTool: Tool = {
   type: "function",
