@@ -153,3 +153,25 @@ test("mail API: list providers and accounts, add, remove", async () => {
     srv.stop(true);
   }
 });
+
+test("attachments: files copied from the phone go along, always ask, and other paths are refused", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/gork-mail-`);
+  const old = process.env.GORK_DATA;
+  process.env.GORK_DATA = dir;
+  mkdirSync(`${dir}/files`);
+  writeFileSync(`${dir}/files/23-scan_0042.pdf`, "%PDF");
+  const db = await twoAccounts();
+  const bot = gork(db, { auto_mode: true }); // even in Auto mode, to someone known
+  const args = { account: "me@gmail.com", to: ["bob@example.com"], body: "Here you go", attachments: ["[scan_0042.pdf](/api/files/23-scan_0042.pdf)"] };
+  const p = runMailTool(db, bot, call("email_send", args), 1, () => {});
+  expect((await answerNext(true)).command).toContain("Attached: scan_0042.pdf");
+  await p;
+  expect(sent[0].m.files).toEqual([{ filename: "scan_0042.pdf", path: `${dir}/files/23-scan_0042.pdf` }]);
+  for (const bad of ["/etc/passwd", "/api/files/../../gork.db", "nope.pdf"])
+    expect((await runMailTool(db, bot, call("email_send", { ...args, attachments: [bad] }), 1, () => {})).result).toContain("Error: no file");
+  expect(sent).toHaveLength(1);
+  process.env.GORK_DATA = old;
+  rmSync(dir, { recursive: true, force: true });
+});
