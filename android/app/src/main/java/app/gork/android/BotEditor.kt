@@ -1,5 +1,6 @@
 package app.gork.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -65,50 +66,39 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for ((id, label, tone, mood) in snackPresets) {
                 val on = look[0] == id && look[2] == mood
-                Box(Modifier.size(56.dp).clip(CircleShape).border(2.5.dp, if (on) hex(tone) else Color.Transparent, CircleShape)
-                    .clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, mood) }.padding(5.dp)) {
+                Box(Modifier.size(60.dp).then(if (on) Modifier.clay(CircleShape, 8.dp, cs.primary).background(cs.surface, CircleShape).border(3.dp, cs.primary, CircleShape) else Modifier)
+                    .clip(CircleShape).clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, mood) }.padding(7.dp)) {
                     Avatar(Bot("p$id", label, tone, "circle", mood, id, false), 46.dp)
                 }
             }
         }
         Label("Name")
-        OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), placeholder = { Text("e.g. Trip Buddy") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+        ClayField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
         Label("What it does")
-        OutlinedTextField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), shape = RoundedCornerShape(14.dp),
-            placeholder = { Text("You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.") })
+        ClayField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth(), "You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.",
+            singleLine = false, minHeight = 120.dp)
         if (bot?.isMaster != true) {
             Label("Skills")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((id, label) in SKILLS) FilterChip(id in skills, { if (id in skills) skills.remove(id) else skills.add(id) }, { Text(label) })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((id, label) in SKILLS) ClayChip(label, id in skills, { if (id in skills) skills.remove(id) else skills.add(id) })
             }
         }
         Label("How much to ask")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            AUTONOMY.forEachIndexed { i, (id, label) ->
-                SegmentedButton(autonomy == id, { autonomy = id }, SegmentedButtonDefaults.itemShape(i, AUTONOMY.size)) { Text(label, maxLines = 1) }
-            }
-        }
+        ClaySegmented(AUTONOMY.map { it.first to it.second }, autonomy, { autonomy = it })
         Text(AUTONOMY.first { it.first == autonomy }.third, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodyMedium) }
-        Button(::save, Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp), enabled = name.isNotBlank() && persona.isNotBlank() && !saving, shape = RoundedCornerShape(16.dp)) {
-            Text(if (saving) "Saving…" else if (bot == null) "Create bot" else "Save")
+        ClayButton(if (saving) "Saving…" else if (bot == null) "Create bot" else "Save", { save() }, Modifier.fillMaxWidth().padding(top = 10.dp),
+            enabled = name.isNotBlank() && persona.isNotBlank() && !saving, height = 54.dp)
+        if (bot != null && !bot.isMaster) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("Delete ${bot.name}", style = MaterialTheme.typography.labelLarge, color = cs.error, modifier = Modifier.clip(CircleShape).clickable { confirmDelete = true }.padding(14.dp))
         }
-        if (bot != null && !bot.isMaster) TextButton({ confirmDelete = true }, Modifier.fillMaxWidth()) { Text("Delete ${bot.name}", color = cs.error) }
         Spacer(Modifier.height(24.dp))
     }
-    if (confirmDelete && bot != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete ${bot.name}?") },
-        text = { Text("Its chats and tasks go too.") },
-        confirmButton = {
-            TextButton({
-                confirmDelete = false
-                scope.launch { runCatching { Api.obj("api/bots/${bot.id}", "DELETE") }.onSuccess { done(null, true) }.onFailure { snack.showSnackbar("Couldn't delete: ${it.message}") } }
-            }) { Text("Delete", color = cs.error) }
-        },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
-    )
+    if (confirmDelete && bot != null) ClayDialog("Delete ${bot.name}?", "Its chats and tasks go too.", "Delete", {
+        confirmDelete = false
+        scope.launch { runCatching { Api.obj("api/bots/${bot.id}", "DELETE") }.onSuccess { done(null, true) }.onFailure { snack.showSnackbar("Couldn't delete: ${it.message}") } }
+    }, { confirmDelete = false }, danger = true)
 }
 
 @Composable
-private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+private fun Label(text: String) = SectionLabel(text)

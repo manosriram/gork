@@ -77,14 +77,9 @@ fun ConnectScreen(back: (() -> Unit)?, onConnected: (String) -> Unit) {
         subtitle = "On your computer, open Gork › Settings › Gork server and type the address shown there. This phone needs Tailscale on, signed in to the same account.",
         button = if (busy) "Connecting…" else "Connect", buttonEnabled = !busy, onButton = ::connect, back = back,
     ) {
-        OutlinedTextField(
-            address, { address = it; error = null },
-            label = { Text("Gork address") }, placeholder = { Text("100.x.y.z:7777") }, singleLine = true,
-            leadingIcon = { Icon(Icons.Outlined.Computer, null) },
-            isError = error != null, supportingText = error?.let { { Text(it) } },
-            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { if (!busy) connect() }),
-        )
+        ClayField(address, { address = it; error = null }, Modifier.fillMaxWidth(), "100.x.y.z:7777", "Gork address",
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done))
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp)) }
     }
 }
 
@@ -106,7 +101,9 @@ private fun has(c: Context, vararg p: String) = p.all { c.checkSelfPermission(it
 
 private val perms = listOf(
     Perm(Icons.Outlined.Notifications, "Notifications", "Approvals, reminders and finished tasks.", listOf(Manifest.permission.POST_NOTIFICATIONS), { has(it, Manifest.permission.POST_NOTIFICATIONS) }),
-    Perm(Icons.Outlined.Sms, "Text messages", "Read texts and one-time codes; send a text when you approve it.", listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS), { has(it, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS) }),
+    // Two rows: some phones (Samsung) can grant one and keep the other blocked, and one row needing both never ticks.
+    Perm(Icons.Outlined.Sms, "Text messages", "Read texts and one-time codes.", listOf(Manifest.permission.READ_SMS), { has(it, Manifest.permission.READ_SMS) }),
+    Perm(Icons.Outlined.Send, "Send texts", "Send a text when you approve it.", listOf(Manifest.permission.SEND_SMS), { has(it, Manifest.permission.SEND_SMS) }),
     Perm(Icons.Outlined.Contacts, "Contacts", "Know who “text Mom” means.", listOf(Manifest.permission.READ_CONTACTS), { has(it, Manifest.permission.READ_CONTACTS) }),
     Perm(Icons.Outlined.CalendarMonth, "Calendars", "See every calendar on this phone, Samsung ones included.", listOf(Manifest.permission.READ_CALENDAR), { has(it, Manifest.permission.READ_CALENDAR) }),
     Perm(Icons.Outlined.PhotoLibrary, "Photos & files", "Find a photo, PDF or download and share it when you ask.", emptyList(), { Environment.isExternalStorageManager() }) { c ->
@@ -131,25 +128,23 @@ fun PermissionList() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (p in perms) {
             val on = remember(tick) { p.granted(c) }
-            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            ClayCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(p.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
-                    }
+                    ClayTile(p.icon)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(p.title, style = MaterialTheme.typography.titleMedium)
                         Text(p.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (on) Icon(Icons.Outlined.CheckCircle, "On", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(28.dp))
-                    else FilledTonalButton({ if (p.open != null) p.open.invoke(c) else ask.launch(p.runtime.toTypedArray()) }, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Allow") }
+                    if (on) ClayTick()
+                    else ClayButton("Allow", { if (p.open != null) p.open.invoke(c) else ask.launch(p.runtime.toTypedArray()) }, kind = ClayKind.Tint, height = 36.dp)
                 }
             }
         }
         if (denied) Text(
-            "Android didn't ask? It may block sideloaded apps: open App info › ⋮ › Allow restricted settings, then try again.",
+            "Still says Allow? Android can block this for apps not from the Play Store. Open App info › ⋮ › Allow restricted settings, then App info › Permissions and allow it there.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (denied) TextButton({ c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }) { Text("Open App info") }
+        if (denied) ClayButton("Open App info", { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }, kind = ClayKind.Tint, height = 40.dp)
     }
 }
 
@@ -162,7 +157,7 @@ private fun OnboardingPage(
 ) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            if (back != null) ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back, 42.dp)
             Spacer(Modifier.weight(1f))
             Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (i in 1..3) Box(Modifier.size(width = if (i == step) 22.dp else 8.dp, height = 8.dp).background(
@@ -179,8 +174,8 @@ private fun OnboardingPage(
             Spacer(Modifier.height(24.dp))
         }
         Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-            Button(onButton, enabled = buttonEnabled, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(54.dp)) { Text(button, style = MaterialTheme.typography.titleMedium) }
-            if (secondary != null && onSecondary != null) TextButton(onSecondary, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text(secondary) }
+            ClayButton(button, onButton, Modifier.fillMaxWidth(), enabled = buttonEnabled, height = 56.dp)
+            if (secondary != null && onSecondary != null) ClayButton(secondary, onSecondary, Modifier.fillMaxWidth().padding(top = 6.dp), ClayKind.Quiet, height = 44.dp)
         }
     }
 }

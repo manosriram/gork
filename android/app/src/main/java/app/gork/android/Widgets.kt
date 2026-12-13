@@ -90,22 +90,25 @@ private fun rememberSnapshot(c: Context, first: WidgetSnapshot): WidgetSnapshot 
 
 private fun cp(day: Long, night: Long) = ColorProvider(day = Color(day), night = Color(night))
 private object W {
-    val surface = cp(0xFFFFFFFF, 0xFF1D1C1A)
-    val ink = cp(0xFF1C1B19, 0xFFF2EFEA)
-    val muted = cp(0xFF6F6A62, 0xFFA8A29A)
-    val soft = cp(0xFFF3F1EC, 0xFF2A2826)
-    val accent = cp(0xFF4F46E5, 0xFF9D97FF)
-    val onAccent = cp(0xFFFFFFFF, 0xFF17117A)
-    val warn = cp(0xFFFFF1E6, 0xFF3A2A1C)
-    val warnInk = cp(0xFFB3480C, 0xFFFFB07A)
+    // Soft clay · Tangerine, same as Theme.kt.
+    val surface = cp(0xFFFFFBF7, 0xFF29211C)
+    val ink = cp(0xFF2A1E16, 0xFFF6EDE6)
+    val muted = cp(0xFF85736A, 0xFFB3A398)
+    val soft = cp(0xFFFFF0E3, 0xFF372D26)
+    val accent = cp(0xFFE0701F, 0xFFFF9A55)
+    val onAccent = cp(0xFF3A1E08, 0xFF2A1405)
+    val warn = cp(0xFFFFE7D3, 0xFF4A2E1C)
+    val warnInk = cp(0xFFB4520F, 0xFFFFB27A)
     val okBg = cp(0xFFEAF6EC, 0xFF1F3324)
     val ok = cp(0xFF2B8A3E, 0xFF69DB7C)
 }
 
-private fun text(color: Provider, size: Int, bold: Boolean = false) = TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+private fun text(color: Provider, size: Int, bold: Boolean = false) = TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium) // Glance has no heavier weight
 
 private fun open(c: Context, link: String): Action =
     actionStartActivity(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+
+private val orange = GlanceModifier.background(ImageProvider(R.drawable.wi_orange))
 
 private fun card(radius: Dp = 28.dp) = GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(radius)
 
@@ -121,8 +124,8 @@ private fun Icon(res: Int, tint: Provider, size: Dp = 18.dp) {
 }
 
 @Composable
-private fun RoundButton(res: Int, bg: Provider, tint: Provider, size: Dp, action: Action) {
-    Box(GlanceModifier.size(size).background(bg).cornerRadius(size / 2).clickable(action), contentAlignment = Alignment.Center) { Icon(res, tint, 20.dp) }
+private fun RoundButton(res: Int, bg: Provider?, tint: Provider, size: Dp, action: Action) {
+    Box(GlanceModifier.size(size).then(if (bg == null) orange else GlanceModifier.background(bg)).cornerRadius(size / 2).clickable(action), contentAlignment = Alignment.Center) { Icon(res, tint, 20.dp) }
 }
 
 @Composable
@@ -166,7 +169,7 @@ class AskWidget : GlanceAppWidget() {
                 Text("Ask ${s.gork.name}…", style = text(W.muted, 16), maxLines = 1, modifier = GlanceModifier.defaultWeight())
                 RoundButton(R.drawable.wi_bell, W.soft, W.ink, 44.dp, open(context, "gork://chat/${s.gork.id}?new=1&text=${Uri.encode("Remind me to ")}"))
                 Spacer(GlanceModifier.width(8.dp))
-                RoundButton(R.drawable.wi_up, W.accent, W.onAccent, 48.dp, open(context, "gork://chat/${s.gork.id}?new=1"))
+                RoundButton(R.drawable.wi_up, null, W.onAccent, 48.dp, open(context, "gork://chat/${s.gork.id}?new=1"))
             }
         }
     }
@@ -210,7 +213,7 @@ class NeedsWidget : GlanceAppWidget() {
                             Text("Don't", style = text(W.ink, 14, true))
                         }
                         Spacer(GlanceModifier.width(8.dp))
-                        Row(GlanceModifier.defaultWeight().height(44.dp).background(W.accent).cornerRadius(22.dp).clickable(open(context, "gork://approve/${a.id}")),
+                        Row(GlanceModifier.defaultWeight().height(44.dp).then(orange).cornerRadius(22.dp).clickable(open(context, "gork://approve/${a.id}")),
                             verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(R.drawable.wi_fingerprint, W.onAccent, 17.dp)
                             Spacer(GlanceModifier.width(6.dp))
@@ -346,7 +349,7 @@ class TodayWidget : GlanceAppWidget() {
                 Row(GlanceModifier.fillMaxWidth().height(42.dp).background(W.soft).cornerRadius(21.dp).padding(start = 14.dp, end = 5.dp).clickable(open(context, "gork://chat/${s.gork.id}?new=1")),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Ask ${s.gork.name} anything…", style = text(W.muted, 14), modifier = GlanceModifier.defaultWeight())
-                    RoundButton(R.drawable.wi_up, W.accent, W.onAccent, 32.dp, open(context, "gork://chat/${s.gork.id}?new=1"))
+                    RoundButton(R.drawable.wi_up, null, W.onAccent, 32.dp, open(context, "gork://chat/${s.gork.id}?new=1"))
                 }
             }
         }

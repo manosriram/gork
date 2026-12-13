@@ -71,13 +71,8 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, back: () -> Unit) {
         }
     }
     deleting?.let { t ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete “${t.title}”?") },
-            text = { Text("It won't run again. Its history goes too.") },
-            confirmButton = { TextButton({ deleting = null; act("delete it") { Api.obj("api/tasks/${t.id}", "DELETE") } }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
-        )
+        ClayDialog("Delete “${t.title}”?", "It won't run again. Its history goes too.", "Delete",
+            { deleting = null; act("delete it") { Api.obj("api/tasks/${t.id}", "DELETE") } }, { deleting = null }, danger = true)
     }
 }
 
@@ -85,7 +80,7 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, back: () -> Unit) {
 private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: () -> Unit, delete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
-    Surface(onClick = { open = !open }, shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+    ClayCard(Modifier.fillMaxWidth(), onClick = { open = !open }) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (bot != null) Avatar(bot, 44.dp, working = t.running)
@@ -99,7 +94,7 @@ private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: 
                     if (t.enabled && next != null) Text("Next " + DateUtils.getRelativeTimeSpanString(next, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS), style = MaterialTheme.typography.bodySmall, color = cs.primary)
                     if (!t.enabled) Text("Paused", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                Switch(t.enabled, toggle)
+                ClaySwitch(t.enabled, toggle)
             }
             AnimatedVisibility(open) {
                 Column(Modifier.padding(top = 12.dp)) {
@@ -111,8 +106,8 @@ private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: 
                         t.lastSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(runNow, enabled = !t.running) { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Run now") }
-                        OutlinedButton(delete) { Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Delete") }
+                        ClayButton("Run now", runNow, kind = ClayKind.Tint, icon = Icons.Outlined.PlayArrow, enabled = !t.running, height = 40.dp)
+                        ClayButton("Delete", delete, kind = ClayKind.Secondary, icon = Icons.Outlined.Delete, height = 40.dp)
                     }
                 }
             }
@@ -137,7 +132,7 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
     PageHeader("Settings", back)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Section("Gork server")
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        ClayCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).background(when (online) { true -> MaterialTheme.colorScheme.tertiary; false -> MaterialTheme.colorScheme.error; null -> MaterialTheme.colorScheme.outline }, CircleShape))
@@ -146,7 +141,7 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
                 Text(Api.base, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                 remote?.optString("owner")?.takeIf { it.isNotEmpty() }?.let { Text("Only $it's devices can use it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text("Models, email and Google are set up in Gork on your computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-                OutlinedButton({ confirmDisconnect = true }, Modifier.padding(top = 12.dp).fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Connect to a different Gork") }
+                ClayButton("Connect to a different Gork", { confirmDisconnect = true }, Modifier.padding(top = 14.dp).fillMaxWidth(), ClayKind.Tint, height = 46.dp)
             }
         }
         Section("Cards")
@@ -154,24 +149,18 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         Section("Phone access")
         Text("What your bots can use on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         PermissionList()
+        if (android.os.Build.VERSION.SDK_INT >= 31) { Section("Appearance"); ThemePicker() }
         Section("About")
         val info = remember { c.packageManager.getPackageInfo(c.packageName, 0) }
         val server = health?.optString("version")?.takeIf { it.isNotEmpty() }?.let { " · gorkd $it (build ${health?.optString("build")})" } ?: ""
         Text("Gork ${info.versionName} (build ${info.longVersionCode})$server", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 24.dp))
     }
-    if (confirmDisconnect) AlertDialog(
-        onDismissRequest = { confirmDisconnect = false },
-        title = { Text("Disconnect from this Gork?") },
-        text = { Text("You'll type a new address next. Nothing on the server is deleted.") },
-        confirmButton = { TextButton({ confirmDisconnect = false; onDisconnect() }) { Text("Disconnect") } },
-        dismissButton = { TextButton({ confirmDisconnect = false }) { Text("Cancel") } },
-    )
+    if (confirmDisconnect) ClayDialog("Disconnect from this Gork?", "You'll type a new address next. Nothing on the server is deleted.", "Disconnect",
+        { confirmDisconnect = false; onDisconnect() }, { confirmDisconnect = false })
 }
 
 @Composable
-private fun Section(title: String) {
-    Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
-}
+private fun Section(title: String) = SectionLabel(title)
 
 // ---------- Cards ----------
 // gorkd seals the number and code; the app only ever gets back the label, brand, last 4 and expiry.
@@ -194,9 +183,9 @@ private fun CardList() {
 
     Text("Bots with the Payments skill can pay with these in the browser. Every payment asks you first. Bots never see the number.",
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-    for (c in cards) Surface(shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CreditCard, null, tint = cs.primary)
+    for (c in cards) ClayCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            ClayTile(Icons.Outlined.CreditCard)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 val brand = c.getString("brand").replaceFirstChar { it.uppercase() }
                 val label = c.getString("label").takeUnless { it.equals(brand, true) }?.let { "$it · " }.orEmpty()
@@ -206,19 +195,19 @@ private fun CardList() {
             IconButton({ removing = c }) { Icon(Icons.Outlined.Delete, "Remove card", tint = cs.onSurfaceVariant) }
         }
     }
-    if (adding) Surface(shape = RoundedCornerShape(20.dp), color = cs.surface, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (adding) ClayCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val digits = KeyboardOptions(keyboardType = KeyboardType.Number)
-            OutlinedTextField(number, { number = it.take(23) }, Modifier.fillMaxWidth(), label = { Text("Card number") }, singleLine = true, keyboardOptions = digits)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(exp, { exp = it.take(7) }, Modifier.weight(1f), label = { Text("MM/YY") }, singleLine = true)
-                OutlinedTextField(cvc, { cvc = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("CVC") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visualTransformation = PasswordVisualTransformation())
+            ClayField(number, { number = it.take(23) }, Modifier.fillMaxWidth(), "4242 4242 4242 4242", "Card number", keyboard = digits)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayField(exp, { exp = it.take(7) }, Modifier.weight(1f), "MM/YY", "Expiry")
+                ClayField(cvc, { cvc = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), "123", "Security code",
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visual = PasswordVisualTransformation())
             }
-            OutlinedTextField(label, { label = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Label (optional)") }, placeholder = { Text("Personal") }, singleLine = true)
+            ClayField(label, { label = it.take(40) }, Modifier.fillMaxWidth(), "Personal", "Label (optional)")
             error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({
+                ClayButton(if (saving) "Saving…" else "Save card", {
                     saving = true; error = null
                     scope.launch {
                         runCatching { Api.obj("api/cards", "POST", JSONObject().put("number", number).put("exp", exp).put("cvc", cvc).put("label", label)) }
@@ -226,20 +215,33 @@ private fun CardList() {
                             .onFailure { error = it.message }
                         saving = false
                     }
-                }, enabled = !saving && number.count(Char::isDigit) >= 12 && exp.length >= 4 && cvc.length >= 3) { Text(if (saving) "Saving…" else "Save card") }
-                OutlinedButton({ adding = false; error = null }) { Text("Cancel") }
+                }, enabled = !saving && number.count(Char::isDigit) >= 12 && exp.length >= 4 && cvc.length >= 3, height = 44.dp)
+                ClayButton("Cancel", { adding = false; error = null }, kind = ClayKind.Secondary, height = 44.dp)
             }
         }
-    } else OutlinedButton({ adding = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add card")
-    }
+    } else ClayButton("Add card", { adding = true }, Modifier.fillMaxWidth(), ClayKind.Secondary, Icons.Outlined.Add, height = 46.dp)
     removing?.let { c ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${c.getString("label")}?") },
-            text = { Text("Bots won't be able to pay with it. Gork deletes its encrypted copy.") },
-            confirmButton = { TextButton({ removing = null; scope.launch { runCatching { Api.obj("api/cards/${c.getInt("id")}", "DELETE") }; load() } }) { Text("Remove", color = cs.error) } },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
-        )
+        ClayDialog("Remove ${c.getString("label")}?", "Bots won't be able to pay with it. Gork deletes its encrypted copy.", "Remove",
+            { removing = null; scope.launch { runCatching { Api.obj("api/cards/${c.getInt("id")}", "DELETE") }; load() } }, { removing = null }, danger = true)
     }
+}
+
+// ---------- Appearance ----------
+// Android's per-app night mode: everything that follows dark mode (chat, avatars, widgets) follows this. Android 12+.
+
+@androidx.annotation.RequiresApi(31)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemePicker() {
+    val c = LocalContext.current
+    val prefs = remember { c.getSharedPreferences("gork", android.content.Context.MODE_PRIVATE) }
+    var mode by remember { mutableStateOf(prefs.getString("theme", "system")!!) }
+    val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+    ClaySegmented(modes, mode, { id ->
+                mode = id
+                prefs.edit().putString("theme", id).apply()
+                c.getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
+                    when (id) { "light" -> android.app.UiModeManager.MODE_NIGHT_NO; "dark" -> android.app.UiModeManager.MODE_NIGHT_YES; else -> android.app.UiModeManager.MODE_NIGHT_AUTO })
+                GorkWidgets.refresh(c)
+            })
 }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,8 +145,8 @@ private enum class Page { Chat, Tasks, Settings, Edit }
 @Composable
 private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
-    var sel by remember { mutableStateOf<String?>(null) }
-    var page by remember { mutableStateOf(Page.Chat) }
+    var sel by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(Page.Chat) } // survives the restart a theme change causes
     var loadError by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
@@ -212,7 +213,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     val dark = isSystemInDarkTheme()
     val bg = MaterialTheme.colorScheme.background
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
+    Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
         Box(Modifier.fillMaxSize().background(if (page == Page.Chat) lerp(bg, tone, if (dark) 0.10f else 0.14f) else bg).padding(pad)) {
             if (page == Page.Chat) Sprinkle(tone.copy(alpha = if (dark) 0.5f else 1f))
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
@@ -289,11 +290,7 @@ private fun TopBar(onTasks: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) {
-    Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.size(size)) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, label, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface) }
-    }
-}
+fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) = ClayIconButton(icon, label, onClick, size)
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -303,20 +300,21 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: 
             val on = b.id == sel
             // Tap: chat. Long press: edit.
             Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = null, indication = null, onClickLabel = "Chat with ${b.name}", onLongClickLabel = "Edit ${b.name}", onLongClick = { edit(b) }) { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(68.dp).border(2.5.dp, if (on) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
+                Box(Modifier.size(68.dp).then(if (on) Modifier.clay(CircleShape, 8.dp, MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surface, CircleShape)
+                    .border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier).padding(5.dp)) {
                     Avatar(b, 58.dp, working = b.id in working)
                 }
                 Text(b.name, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 2.dp))
+                    fontWeight = if (on) FontWeight.Black else FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
             }
         }
         // Only once the bots are in: a lone first item would keep the row scrolled to it when they load.
         if (bots.isNotEmpty()) item(key = "+new") {
             Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(interactionSource = null, indication = null, onClickLabel = "New bot") { edit(null) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(68.dp).padding(5.dp).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.size(68.dp).padding(9.dp).clay(CircleShape, 6.dp).background(MaterialTheme.colorScheme.surface, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Text("New", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                Text("New", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -325,18 +323,10 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: 
 @Composable
 private fun ChatBar(s: ChatState, onHistory: () -> Unit, onNew: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Surface(onClick = onHistory, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp)) {
-            Row(Modifier.padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.History, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (s.conversation == null) "Past chats" else s.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-            }
+        Box(Modifier.weight(1f, fill = false).padding(end = 10.dp)) {
+            ClayChip(if (s.conversation == null) "Past chats" else s.title, false, onHistory, Icons.Outlined.History)
         }
-        Surface(onClick = onNew, enabled = !s.busy, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
-            Row(Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                Text("New chat", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
-            }
-        }
+        ClayChip("New chat", false, onNew, Icons.Outlined.Add, enabled = !s.busy)
     }
 }
 
@@ -370,7 +360,7 @@ private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -
 
 @Composable
 private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+    ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (bot != null) Avatar(bot, 40.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
@@ -380,12 +370,10 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
                 }
             }
             Text(a.command, fontFamily = if (a.kind == null) FontFamily.Monospace else FontFamily.Default, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp))
+                modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ answer(false) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Don't") }
-                Button({ answer(true) }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (a.kind == "payment") "Pay" else "Do it", maxLines = 1)
-                }
+                ClayButton(if (a.kind == "payment") "Don't pay" else "Don't", { answer(false) }, Modifier.weight(1f), ClayKind.Secondary)
+                ClayButton(if (a.kind == "payment") "Pay" else "Do it", { answer(true) }, Modifier.weight(1f), icon = Icons.Outlined.Fingerprint)
             }
         }
     }
@@ -393,11 +381,11 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
 
 @Composable
 fun ErrorCard(text: String, retry: (() -> Unit)? = null) {
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.errorContainer) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
             SelectionContainer(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer) }
-            if (retry != null) TextButton(retry) { Text("Retry") }
+            if (retry != null) ClayButton("Retry", retry, kind = ClayKind.Secondary, height = 36.dp)
         }
     }
 }
@@ -471,8 +459,7 @@ private fun Chat(bot: Bot, s: ChatState, modifier: Modifier) {
                     Text("Hi, I'm ${bot.name}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("Ask me anything, or try one of these:", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (q in suggestions(bot)) SuggestionChip({ send(q) }, { Text(q) }, shape = RoundedCornerShape(50),
-                            colors = SuggestionChipDefaults.suggestionChipColors(containerColor = MaterialTheme.colorScheme.surface))
+                        for (q in suggestions(bot)) ClayChip(q, false, { send(q) })
                     }
                 }
             }
@@ -492,12 +479,10 @@ private fun Bubble(bot: Bot, m: Msg) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
         if (!mine) { Avatar(bot, 40.dp); Spacer(Modifier.width(8.dp)) }
-        Surface(
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (mine) 20.dp else 6.dp, bottomEnd = if (mine) 6.dp else 20.dp),
-            color = if (mine) cs.primary else cs.surface, shadowElevation = if (mine) 0.dp else 1.dp,
-            modifier = Modifier.widthIn(max = if (mine) 300.dp else 330.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+        val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = if (mine) 22.dp else 8.dp, bottomEnd = if (mine) 8.dp else 22.dp)
+        Box(Modifier.widthIn(max = if (mine) 300.dp else 330.dp).clay(shape, if (mine) 8.dp else 6.dp, if (mine) cs.primary else clayShadow()).clip(shape)
+            .background(if (mine) clayOrange() else androidx.compose.ui.graphics.SolidColor(cs.surface))) {
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
                 if (m.steps.isNotEmpty()) StepsSummary(m.steps)
                 SelectionContainer {
                     if (mine) Text(m.content, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimary)
@@ -547,7 +532,8 @@ private fun Live(bot: Bot, s: ChatState) {
     Row(verticalAlignment = Alignment.Top) {
         Avatar(bot, 40.dp, working = true)
         Spacer(Modifier.width(8.dp))
-        Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = Modifier.widthIn(max = 330.dp)) {
+        val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp)
+        Box(Modifier.widthIn(max = 330.dp).clay(shape, 6.dp).clip(shape).background(MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp)) {
                 for (st in s.steps) StepRow(st)
                 val secs = (now - s.startedAt) / 1000
@@ -562,14 +548,14 @@ private fun Live(bot: Bot, s: ChatState) {
 @Composable
 private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), shape = RoundedCornerShape(28.dp), color = cs.surface, shadowElevation = 4.dp) {
+    val shape = RoundedCornerShape(30.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).clay(shape, 12.dp).clip(shape).background(cs.surface)) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
             TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = field.weight(1f), maxLines = 6,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             val canSend = busy || input.text.isNotBlank()
-            FilledIconButton(onClick = { if (busy) stop() else send() }, enabled = canSend, modifier = Modifier.padding(bottom = 4.dp).size(46.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (busy) cs.onSurface else cs.primary, contentColor = if (busy) cs.surface else cs.onPrimary)) {
-                Icon(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", Modifier.size(22.dp))
+            Box(Modifier.padding(bottom = 4.dp)) {
+                ClayIconButton(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (busy) "Stop" else "Send", { if (busy) stop() else send() }, filled = canSend, enabled = canSend)
             }
         }
     }

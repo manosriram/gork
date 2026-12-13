@@ -6,6 +6,9 @@ import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { secrets } from "./secrets";
+import { existsSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { filesDir } from "./phone";
 
 // ---- Accounts: any number, Gmail or any IMAP/SMTP provider. Passwords live in the OS keychain. ----
 
@@ -77,7 +80,7 @@ export async function removeMailAccount(db: Db, id: string) {
 export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean };
 export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; message_id?: string; references?: string[] };
 export type Search = { mailbox: string; query?: string; from?: string; unread?: boolean; since?: Date; limit: number };
-export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number } };
+export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number }; files?: { filename: string; path: string }[] };
 export type Action = "read" | "unread" | "archive" | "trash";
 
 async function withImap<T>(a: MailAccount, pass: string, fn: (c: ImapFlow) => Promise<T>): Promise<T> {
@@ -105,7 +108,7 @@ async function compose(a: MailAccount, pass: string, m: Outgoing): Promise<{ raw
     if (orig.message_id) reply = { inReplyTo: orig.message_id, references: [...(orig.references ?? []), orig.message_id] };
     if (!subject) subject = /^re:/i.test(orig.subject) ? orig.subject : `Re: ${orig.subject}`;
   }
-  const raw = await new MailComposer({ from: a.email, to: m.to, cc: m.cc, subject, text: m.body, ...reply }).compile().build();
+  const raw = await new MailComposer({ from: a.email, to: m.to, cc: m.cc, subject, text: m.body, attachments: m.files, ...reply }).compile().build();
   return { raw, to: [...m.to, ...m.cc] };
 }
 
@@ -231,7 +234,23 @@ export function mailGuide(db: Db) {
   if (!list.length) return "No email accounts are connected yet. If the user asks for email, tell them to add one in Settings › Email.";
   return `Email accounts you can use (pass the id as "account"):\n${list.map((a) => `- ${a.id} (${a.label})`).join("\n")}
 Search before reading; read a message before replying to it. Prefer drafting when the user hasn't clearly asked to send.
-Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.`;
+Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.
+To attach a file from the phone, get it with phone_file_get first, then pass its /api/files/… link in attachments. Mail with attachments always waits for the user's OK.`;
+}
+
+/** Files to attach, from the links phone_file_get gives (/api/files/<name>). Only files in Gork's files folder. */
+const MAX_ATTACH = 20 * 1024 * 1024;
+function attachments(refs: string[]): { filename: string; path: string }[] | string {
+  const out: { filename: string; path: string }[] = [];
+  let total = 0;
+  for (const r of refs) {
+    const name = basename(decodeURIComponent(r.replace(/^.*\/api\/files\//, "").replace(/[)\s]+$/, "")));
+    const path = join(filesDir(), name);
+    if (!name || !existsSync(path)) return `no file "${r}": attach the /api/files/… link phone_file_get gave you`;
+    total += statSync(path).size;
+    out.push({ filename: name.replace(/^\d+-/, ""), path });
+  }
+  return total > MAX_ATTACH ? "attachments are over 20 MB together; send fewer" : out;
 }
 
 const acctProp = (db: Db) => ({ type: "string", enum: mailAccounts(db).map((a) => a.id), description: "Account id" });
@@ -243,6 +262,7 @@ const outgoing = (db: Db) => ({
   body: { type: "string", description: "Plain-text body" },
   reply_to_uid: { type: "number", description: "uid of the message this replies to (threads it)" },
   mailbox: { type: "string", description: "Mailbox of reply_to_uid (default INBOX)" },
+  attachments: { type: "array", items: { type: "string" }, description: "Files to attach: the /api/files/… links phone_file_get gave you" },
 });
 
 export function mailTools(db: Db): Tool[] {
@@ -321,14 +341,16 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
         if (bad) return { result: `Error: ${bad} is not an email address` };
         const body = typeof a.body === "string" ? a.body : "";
         if (!body.trim()) return { result: "Error: body is required" };
-        const m: Outgoing = { to, cc, subject: typeof a.subject === "string" ? a.subject : "", body, reply: a.reply_to_uid ? { mailbox, uid: Number(a.reply_to_uid) } : undefined };
+        const files = attachments(list(a.attachments));
+        if (typeof files === "string") return { result: `Error: ${files}` };
+        const m: Outgoing = { to, cc, subject: typeof a.subject === "string" ? a.subject : "", body, reply: a.reply_to_uid ? { mailbox, uid: Number(a.reply_to_uid) } : undefined, files };
         const p = await pass(acct);
         const send = call.name === "email_send";
-        const summary = `From: ${acct.email}\nTo: ${to.join(", ")}${cc.length ? `\nCc: ${cc.join(", ")}` : ""}\nSubject: ${m.subject || (m.reply ? "(reply)" : "(no subject)")}\n\n${body}`;
+        const summary = `From: ${acct.email}\nTo: ${to.join(", ")}${cc.length ? `\nCc: ${cc.join(", ")}` : ""}\nSubject: ${m.subject || (m.reply ? "(reply)" : "(no subject)")}${files.length ? `\nAttached: ${files.map((f) => f.filename).join(", ")}` : ""}\n\n${body}`;
         const c: ShellCard = { id: call.id, kind: "email", command: summary, reason: send ? `Send email to ${to.join(", ")}` : `Draft to ${to.join(", ")}`, status: "running" };
         if (send) {
-          // Auto mode sends to people you've written to before; anything else waits for the user.
-          const known = bot.auto_mode && (await Promise.all([...to, ...cc].map((x) => mailOps.sentTo(acct, p, x)))).every(Boolean);
+          // Auto mode sends to people you've written to before; anything else, and any file from the phone, waits for the user.
+          const known = bot.auto_mode && !files.length && (await Promise.all([...to, ...cc].map((x) => mailOps.sentTo(acct, p, x)))).every(Boolean);
           if (!known) {
             const ok = await ask(bot, c, conversationId, card);
             if (!ok) return { result: "The user did not approve sending this email, so it wasn't sent. Don't retry; offer to save it as a draft.", card: { ...c, status: "denied" } };
