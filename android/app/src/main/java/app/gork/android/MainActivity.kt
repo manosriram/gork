@@ -302,7 +302,7 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: 
         items(bots, key = { it.id }) { b ->
             val on = b.id == sel
             // Tap: chat. Long press: edit.
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(onClickLabel = "Chat with ${b.name}", onLongClickLabel = "Edit ${b.name}", onLongClick = { edit(b) }) { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = null, indication = null, onClickLabel = "Chat with ${b.name}", onLongClickLabel = "Edit ${b.name}", onLongClick = { edit(b) }) { pick(b.id) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(68.dp).border(2.5.dp, if (on) hex(b.tone) else Color.Transparent, CircleShape).padding(5.dp)) {
                     Avatar(b, 58.dp, working = b.id in working)
                 }
@@ -312,7 +312,7 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, pick: 
         }
         // Only once the bots are in: a lone first item would keep the row scrolled to it when they load.
         if (bots.isNotEmpty()) item(key = "+new") {
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "New bot") { edit(null) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(interactionSource = null, indication = null, onClickLabel = "New bot") { edit(null) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(68.dp).padding(5.dp).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
