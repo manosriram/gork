@@ -40,7 +40,7 @@ private fun PageHeader(title: String, back: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, back: () -> Unit) {
+fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, open: (bot: String, conversation: Int, title: String) -> Unit, back: () -> Unit) {
     var tasks by remember { mutableStateOf<List<TaskItem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -65,7 +65,11 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, back: () -> Unit) {
             items(tasks.orEmpty(), key = { it.id }) { t ->
                 TaskCard(t, bots.firstOrNull { it.id == t.botId },
                     toggle = { on -> act("change it") { Api.obj("api/tasks/${t.id}", "PUT", JSONObject().put("enabled", on)) } },
-                    runNow = { act("run it") { Api.obj("api/tasks/${t.id}/run", "POST"); snack.showSnackbar("Running “${t.title}”") } },
+                    runNow = { act("run it") {
+                        // A run opens its chat, where the bot is shown at work; a reminder just goes out.
+                        val c = Api.obj("api/tasks/${t.id}/run", "POST").optInt("conversation_id")
+                        if (!t.remind && c > 0) open(t.botId, c, t.title) else snack.showSnackbar("Sent “${t.title}”")
+                    } },
                     delete = { deleting = t })
             }
         }
@@ -192,7 +196,7 @@ private fun CardList() {
                 Text("$label$brand ••${c.getString("last4")}", style = MaterialTheme.typography.titleMedium)
                 Text("Expires ${c.getString("exp")}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            IconButton({ removing = c }) { Icon(Icons.Outlined.Delete, "Remove card", tint = cs.onSurfaceVariant) }
+            ClayIconButton(Icons.Outlined.Delete, "Remove card", { removing = c }, size = 38.dp)
         }
     }
     if (adding) ClayCard(Modifier.fillMaxWidth()) {

@@ -50,7 +50,10 @@ final class RootModel: ObservableObject {
     @Published var approvals: [Approval] = []
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     @Published var helperLive: [Int: HelperLive] = [:]
-    struct HelperLive: Equatable { var task: String; var text = ""; var steps: [Step] = [] }
+    struct HelperLive: Equatable { var task: String; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil }
+    /// Task runs in progress, shown in Gork's chat as handoff cards with a Watch link.
+    @Published var liveRuns: [LiveRun] = []
+    struct LiveRun: Identifiable, Equatable { let id: Int; let bot: String; let title: String } // id: the run's chat
 
     /// One chat model per bot, kept while the app runs, so a reply in progress survives switching screens.
     private var chats: [String: ChatModel] = [:]
@@ -120,6 +123,9 @@ final class RootModel: ObservableObject {
             do {
                 taskTick += 1 // catch up on anything missed while disconnected
                 if let list: [Approval] = try? await API.get("api/approvals") { approvals = list }
+                // gorkd replays the task runs still going (with their progress) on connect: drop ours, which may have finished meanwhile.
+                for r in liveRuns { helperLive[r.id] = nil }
+                liveRuns = []
                 for try await e in API.events() {
                     delay = 1
                     handle(e)
@@ -142,12 +148,25 @@ final class RootModel: ObservableObject {
             approvals.removeAll { $0.id == id }
             return
         }
+        if e.type == "task_progress", let c = e.conversation_id {
+            var h = helperLive[c] ?? .init(task: liveRuns.first { $0.id == c }?.title ?? "")
+            if let d = e.delta { h.text += d }
+            if let r = e.rewind { h.text = r }
+            if let st = e.step { if let i = h.steps.firstIndex(where: { $0.id == st.id }) { h.steps[i] = st } else { h.steps.append(st) } }
+            helperLive[c] = h
+            return
+        }
         taskTick += 1
         guard e.type == "task_run", let task = e.task, let run = e.run else { return }
         if run.status == "running" {
             if task.action == "run" { working.insert(task.bot_id) }
+            if task.action == "run", let c = run.conversation_id {
+                if helperLive[c] == nil { helperLive[c] = .init(task: task.title, startedAt: date(run.started_at)) }
+                if !liveRuns.contains(where: { $0.id == c }) { liveRuns.append(.init(id: c, bot: task.bot_id, title: task.title)) }
+            }
         } else {
             working.remove(task.bot_id)
+            if let c = run.conversation_id { helperLive[c] = nil; liveRuns.removeAll { $0.id == c } }
             Notifier.shared.post(task: task, run: run, botName: bot(task.bot_id)?.name ?? task.bot_id)
         }
     }

@@ -31,6 +31,8 @@ export type TaskRun = {
 export type GorkEvent =
   | { type: "tasks_changed" }
   | { type: "task_run"; task: Task; run: TaskRun }
+  // A running task's bot at work, so its chat can show it live: same fields as a chat stream's delta/rewind/step.
+  | { type: "task_progress"; conversation_id: number; delta?: string; rewind?: string; step?: unknown }
   | { type: "approval"; approval: Approval }
   | { type: "approval_done"; id: string; approved: boolean }
   | { type: "google_changed" }
@@ -40,6 +42,33 @@ export const events = {
   emit: (e: GorkEvent) => listeners.forEach((l) => l(e)),
   on: (l: (e: GorkEvent) => void) => (listeners.add(l), () => listeners.delete(l)),
 };
+
+// Each running task's progress so far, keyed by its chat, so an app that connects mid-run (or reconnects) catches up.
+type Live = { task: Task; run: TaskRun; text: string; steps: { id: string }[] };
+const live = new Map<number, Live>();
+events.on((e) => {
+  if (e.type === "task_run" && e.run.conversation_id && e.task.action === "run") {
+    if (e.run.status === "running") live.set(e.run.conversation_id, { task: e.task, run: e.run, text: "", steps: [] });
+    else live.delete(e.run.conversation_id);
+  }
+  const l = e.type === "task_progress" ? live.get(e.conversation_id) : undefined;
+  if (!l || e.type !== "task_progress") return;
+  if (e.delta !== undefined) l.text += e.delta;
+  if (e.rewind !== undefined) l.text = e.rewind;
+  const st = e.step as { id: string } | undefined;
+  if (st) {
+    const i = l.steps.findIndex((x) => x.id === st.id);
+    if (i >= 0) l.steps[i] = st;
+    else l.steps.push(st);
+  }
+});
+/** Events that replay every running task's progress: a task_run "running", its text so far, then its steps. */
+export const liveSnapshot = (): GorkEvent[] =>
+  [...live.entries()].flatMap(([conversation_id, l]) => [
+    { type: "task_run" as const, task: l.task, run: l.run },
+    { type: "task_progress" as const, conversation_id, rewind: l.text },
+    ...l.steps.map((step) => ({ type: "task_progress" as const, conversation_id, step })),
+  ]);
 
 // ---- Schedules ----
 
@@ -253,20 +282,24 @@ export function createScheduler(db: Db, runBot: RunBot) {
     running.add(t.id);
     const q = db.raw;
     const bot = db.bot(t.bot_id);
-    let run = q.query("INSERT INTO task_runs (task_id, started_at, status) VALUES (?, ?, 'running') RETURNING *").get(t.id, Date.now()) as TaskRun;
-    events.emit({ type: "task_run", task: t, run });
     let status: TaskRun["status"] = "ok";
     let summary = t.prompt;
-    // A reminder points back at the chat it was set in (if that chat is still there); a run gets its own.
+    // A reminder points back at the chat it was set in (if that chat is still there); a run gets its own,
+    // made before the run is announced so the app can open it (and watch it) right away.
     let conversationId: number | null = t.conversation_id && db.conversation(t.conversation_id) ? t.conversation_id : null;
     let messageId: number | null = null;
+    if (t.action === "run" && bot) {
+      conversationId = db.createConversation(bot.id, t.title).id;
+      messageId = db.addMessage(conversationId, "user", `Scheduled task "${t.title}":\n${t.prompt}`).id;
+    }
+    let run = q
+      .query("INSERT INTO task_runs (task_id, started_at, status, conversation_id, message_id) VALUES (?, ?, 'running', ?, ?) RETURNING *")
+      .get(t.id, Date.now(), conversationId, messageId) as TaskRun;
+    events.emit({ type: "task_run", task: t, run });
     try {
       if (t.action === "run") {
         if (!bot) throw new Error("Its bot was deleted");
-        const convo = db.createConversation(bot.id, t.title);
-        conversationId = convo.id;
-        messageId = db.addMessage(convo.id, "user", `Scheduled task "${t.title}":\n${t.prompt}`).id;
-        const out = await runBot(bot, convo.id);
+        const out = await runBot(bot, conversationId!);
         summary = out.text || out.error || "Finished without a reply.";
         if (out.error) status = "error";
       }

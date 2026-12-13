@@ -3,7 +3,7 @@ import { runTurn } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn } from "./llm";
 import { createServer } from "./main";
-import { checkSchedule, createScheduler, describe as describeSchedule, events, taskStore, type GorkEvent } from "./tasks";
+import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 
 const inAnHour = () => {
   const d = new Date(Date.now() + 3_600_000);
@@ -160,12 +160,19 @@ test("tasks API: list, pause/resume, reschedule, run now, today, events stream",
     const ac = new AbortController();
     const res = await fetch(`${srv.url.href}api/events`, { signal: ac.signal });
     const reader = res.body!.getReader();
-    expect((await api(`/tasks/${t.id}/run`, "POST")).status).toBe(202);
+    const started = await api(`/tasks/${t.id}/run`, "POST");
+    expect(started.status).toBe(202);
+    // Run now hands back the run with its chat already made, so the app can open it and watch.
+    const run = await started.json();
+    expect(run.conversation_id).toBeGreaterThan(0);
+    expect(db.messages(run.conversation_id)[0].content).toBe('Scheduled task "Digest":\nSum up');
     let got = "";
     const dec = new TextDecoder();
     while (!got.includes('"status":"ok"')) got += dec.decode((await reader.read()).value);
     ac.abort();
     expect(got).toContain('"type":"task_run"');
+    expect(got).toContain(`"status":"running","summary":"","conversation_id":${run.conversation_id}`);
+    expect(got).toContain(`{"type":"task_progress","conversation_id":${run.conversation_id},"delta":"All done."}`);
 
     const runs = await (await api(`/tasks/${t.id}/runs`)).json();
     expect(runs[0]).toMatchObject({ status: "ok", summary: "All done." });
@@ -190,4 +197,44 @@ test("a reminder's finished run points back at the chat it was set in", async ()
   const t = store.create({ bot_id: "gork", title: "Stretch", prompt: "Stretch", action: "remind", cron: null, run_at: past, next_run_at: past, conversation_id: chat.id });
   await createScheduler(db, async () => ({ text: "" })).tick();
   expect(store.lastRun(t.id)).toMatchObject({ status: "ok", conversation_id: chat.id });
+});
+
+test("an app that connects mid-run gets the run and its progress so far, and the run drops out once done", async () => {
+  const db = openDb(":memory:");
+  let finish!: () => void;
+  const held = new Promise<void>((r) => (finish = r));
+  const chat: ChatFn = async function* () {
+    yield { text: "Checked 3 of 10 sites. " };
+    await held; // a long run, still going when the app connects
+    yield { text: "Done." };
+  };
+  process.env.GORK_API_KEY = "test";
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat, scheduler: false });
+  const store = taskStore(db);
+  const read = async (until: string) => {
+    const ac = new AbortController();
+    const reader = (await fetch(`${srv.url.href}api/events`, { signal: ac.signal })).body!.getReader();
+    const dec = new TextDecoder();
+    let got = "";
+    while (!got.includes(until)) got += dec.decode((await reader.read()).value);
+    ac.abort();
+    return got;
+  };
+  try {
+    const t = store.create({ bot_id: "mail", title: "Price watch", prompt: "Check prices", action: "run", cron: null, run_at: null, next_run_at: null });
+    const run = await (await fetch(`${srv.url.href}api/tasks/${t.id}/run`, { method: "POST" })).json();
+    while (!(liveSnapshot()[1] as any)?.rewind) await Bun.sleep(10); // the first words are in
+
+    const got = await read('"rewind"');
+    expect(got).toContain(`"type":"task_run"`);
+    expect(got).toContain(`"status":"running"`);
+    expect(got).toContain(`{"type":"task_progress","conversation_id":${run.conversation_id},"rewind":"Checked 3 of 10 sites. "}`);
+
+    finish();
+    while (store.lastRun(t.id)!.status === "running") await Bun.sleep(10);
+    expect(liveSnapshot()).toEqual([]);
+  } finally {
+    finish();
+    srv.stop(true);
+  }
 });

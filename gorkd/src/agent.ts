@@ -189,28 +189,30 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         // Where in the reply this call happened, so its card shows between the text before and after it.
         const at = text.length;
         const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
+        // Auto mode as it is now, not when the reply started: turning it on mid-reply applies to the next command.
+        const now = { ...bot, auto_mode: db.bot(bot.id)?.auto_mode ?? bot.auto_mode };
         let result: string;
         if (call.name === "delegate") {
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
         } else if (call.name === "shell" && hasShell(bot)) {
-          const r = await runShellTool(bot, call, o.conversationId, card, o.signal);
+          const r = await runShellTool(now, call, o.conversationId, card, o.signal);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (MAIL_TOOL_NAMES.has(call.name) && hasEmail(bot)) {
-          const r = await runMailTool(db, bot, call, o.conversationId, card);
+          const r = await runMailTool(db, now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (CALENDAR_TOOL_NAMES.has(call.name) && hasCalendar(bot)) {
-          const r = await runCalendarTool(db, bot, call, o.conversationId, card);
+          const r = await runCalendarTool(db, now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (BROWSER_TOOL_NAMES.has(call.name) && hasBrowser(bot)) {
-          const r = await runBrowserTool(bot, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
+          const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
           result = r.result;
           // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
@@ -218,7 +220,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           pageResults.push(history.length);
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(bot, hasBrowser(bot)).some((t) => t.function.name === call.name)) {
-          const r = await runPhoneTool(bot, call, o.conversationId, card);
+          const r = await runPhoneTool(now, call, o.conversationId, card);
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });

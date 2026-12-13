@@ -75,8 +75,11 @@ final class TasksModel: ObservableObject {
         await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: ["enabled": on]) }
     }
 
-    func runNow(_ task: GorkTask) async {
-        await act { let _: [String: Bool] = try await API.send("POST", "api/tasks/\(task.id)/run") }
+    /// Starts the task; returns its run, whose chat already exists.
+    func runNow(_ task: GorkTask) async -> TaskRun? {
+        var run: TaskRun?
+        await act { run = try await API.send("POST", "api/tasks/\(task.id)/run") }
+        return run
     }
 
     func delete(_ task: GorkTask) async {
@@ -245,7 +248,12 @@ struct TasksPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
             HStack(spacing: 8) {
-                Button { Task { await m.runNow(task) } } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
+                Button {
+                    Task {
+                        // A run opens its chat, where the bot is shown at work; a reminder just goes out.
+                        if let run = await m.runNow(task), task.action == "run", let c = run.conversation_id { root.open(bot: task.bot_id, conversation: c, message: run.message_id) }
+                    }
+                } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
                     .buttonStyle(PrimaryButton(height: 34))
                     .disabled(task.running)
                 if !task.finished {
@@ -285,7 +293,7 @@ struct TasksPage: View {
                         .font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
                     Spacer()
                     if let convo = run.conversation_id {
-                        Button("Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
+                        Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
                             .buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                     }
                 }

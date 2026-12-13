@@ -12,7 +12,7 @@ import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount } from 
 import { browserShot, closeBrowser } from "./browser";
 import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
-import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
+import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
@@ -69,8 +69,18 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   const chat = opts.chat ?? streamChat;
   const tasks = taskStore(db);
   const scheduler = createScheduler(db, async (bot, conversationId) => {
-    const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send: () => {} });
-    return { text: r.message?.content ?? "", error: r.error };
+    // Registered like a chat reply, so the chat's Stop button stops it; its progress goes out as events for the apps.
+    const stop = new AbortController();
+    running.set(conversationId, stop);
+    const send = (e: any) => {
+      if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
+    };
+    try {
+      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal });
+      return { text: r.message?.content ?? "", error: r.error };
+    } finally {
+      if (running.get(conversationId) === stop) running.delete(conversationId);
+    }
   });
   if (opts.scheduler !== false) scheduler.start();
   const taskOr404 = (id: string) => tasks.task(Number(id));
@@ -105,7 +115,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (typeof v === "string") return bad(v);
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
-          return json(db.updateBot(req.params.id, v));
+          const bot = db.updateBot(req.params.id, v);
+          if (v.auto_mode === true) approvals.autoApprove(bot.id);
+          return json(bot);
         },
         DELETE: (req) => {
           const bot = db.bot(req.params.id);
@@ -283,8 +295,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const t = taskOr404(req.params.id);
           if (!t) return bad("Unknown task", 404);
           if (!t.cron) tasks.update(t.id, { next_run_at: null });
-          void scheduler.execute(t);
-          return json({ ok: true }, 202);
+          void scheduler.execute(t); // its run (and chat) are recorded before its first await
+          return json(tasks.lastRun(t.id), 202);
         },
       },
 
@@ -416,11 +428,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
                 detach();
                 clearInterval(ping);
               };
-              off = events.on((e: GorkEvent) =>
-                write(`data: ${JSON.stringify(e.type === "task_run" ? { ...e, task: tasks.view(e.task) } : e)}\n\n`),
-              );
+              const emit = (e: GorkEvent) => write(`data: ${JSON.stringify(e.type === "task_run" ? { ...e, task: tasks.view(e.task) } : e)}\n\n`);
+              off = events.on(emit);
               ping = setInterval(() => write(": ping\n\n"), 15_000);
               write(": hello\n\n");
+              liveSnapshot().forEach(emit); // tasks already running, with their progress so far
               req.signal.addEventListener("abort", close);
             },
             cancel() {

@@ -238,7 +238,7 @@ struct ChatView: View {
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
             if !model.loaded && model.messages.isEmpty && !model.sending {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil {
+            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
             } else {
             ScrollViewReader { proxy in
@@ -257,9 +257,31 @@ struct ChatView: View {
                                     .padding(.leading, 40)
                             }
                         }
+                        // Scheduled tasks running now, handed off like a delegation: Watch opens the run's chat.
+                        if bot.isMaster {
+                            ForEach(root.liveRuns) { r in
+                                HandoffCard(botId: r.bot, task: "Scheduled: \(r.title)", detail: root.approvals.first(where: { $0.conversation_id == r.id }).map { "Needs your OK: \($0.reason.isEmpty ? $0.command : $0.reason)" } ?? root.helperLive[r.id].map { $0.text.isEmpty ? $0.steps.last(where: { $0.status == "running" })?.label ?? "" : $0.text } ?? "", status: "working", conversation: r.id)
+                                    .padding(.leading, 40)
+                            }
+                        }
                         // Another bot handed this chat a task: show it working here too.
                         if !model.sending, let cur = model.current, let h = root.helperLive[cur] {
-                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true)
+                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, startedAt: h.startedAt)
+                        }
+                        // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here, not only on Today.
+                        if !model.sending, let cur = model.current {
+                            ForEach(root.approvals.filter { $0.conversation_id == cur }) { a in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: 13, weight: .semibold))
+                                    CommandText(command: a.command, email: a.kind != nil)
+                                    ApprovalButtons(id: a.id, kind: a.kind)
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 14)
+                                .frame(maxWidth: 540, alignment: .leading)
+                                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+                                .padding(.leading, 40)
+                            }
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
@@ -526,13 +548,15 @@ private struct HandoffCard: View {
                     case "error": Image(systemName: "exclamationmark.triangle.fill").font(.ui(size: 11)).foregroundStyle(Color(hex: "#E8590C")).padding(.top, 2)
                     default: Image(systemName: "checkmark").font(.ui(size: 11, weight: .bold)).foregroundStyle(Color(hex: "#2F9E44")).padding(.top, 2)
                     }
-                    Text(detail.isEmpty ? "Working on it…" : detail)
+                    let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text(text.isEmpty ? "Working on it…" : text)
                         .font(.ui(size: 13))
                         .foregroundStyle(t.muted)
                         .lineLimit(status == "working" ? 3 : nil)
                         .multilineTextAlignment(.leading)
                         .textSelection(.enabled)
                 }
+                .padding(.leading, bot == nil ? 0 : 46) // under the title, not the avatar (36 + 10 spacing)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: 540, alignment: .leading)
