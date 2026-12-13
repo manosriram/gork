@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -108,6 +109,9 @@ private val perms = listOf(
     Perm(Icons.Outlined.Sms, "Text messages", "Read texts and one-time codes; send a text when you approve it.", listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS), { has(it, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS) }),
     Perm(Icons.Outlined.Contacts, "Contacts", "Know who “text Mom” means.", listOf(Manifest.permission.READ_CONTACTS), { has(it, Manifest.permission.READ_CONTACTS) }),
     Perm(Icons.Outlined.CalendarMonth, "Calendars", "See every calendar on this phone, Samsung ones included.", listOf(Manifest.permission.READ_CALENDAR), { has(it, Manifest.permission.READ_CALENDAR) }),
+    Perm(Icons.Outlined.PhotoLibrary, "Photos & files", "Find a photo, PDF or download and share it when you ask.", emptyList(), { Environment.isExternalStorageManager() }) { c ->
+        c.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${c.packageName}")))
+    },
     Perm(Icons.Outlined.NotificationsActive, "Notification access", "Read alerts from other apps: WhatsApp, banks, deliveries, codes.", emptyList(), NotifyListener::enabled) { c ->
         c.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(c, NotifyListener::class.java).flattenToString()))
     },

@@ -2,9 +2,16 @@ package app.gork.android
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns as F
+import android.util.Base64
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Telephony
@@ -23,6 +30,8 @@ object PhoneBridge {
         "calendar" -> calendar(c, a.optLong("from"), a.optLong("to"))
         "send_sms" -> sendSms(c, a.getString("to"), a.getString("text"))
         "otp" -> otp(c, a.optLong("since"), a.optString("from"))
+        "files" -> files(c, a.optString("query"), a.optString("kind"), a.optLong("since"), a.optInt("limit", 30), a.optString("contains"))
+        "file_get" -> fileGet(c, a.getString("id").toLong(), a.optLong("max", 20L shl 20))
         else -> throw IllegalArgumentException("The phone app doesn't know \"$op\" yet; update Gork on the phone.")
     }
 
@@ -113,6 +122,80 @@ object PhoneBridge {
         val sm = c.getSystemService(SmsManager::class.java)
         sm.sendMultipartTextMessage(number, null, sm.divideMessage(text), null, null)
         return if (number == to) to else "$to ($number)"
+    }
+
+    private val FILES = MediaStore.Files.getContentUri("external")
+    private fun needFiles() {
+        if (!Environment.isExternalStorageManager()) throw SecurityException("Gork can't see photos and files on the phone yet. Turn on Photos & files in the Gork app › Settings › Phone access.")
+    }
+
+    /** A PDF's text, first `pages` pages. Android 15+ reads it with the system PDF renderer; older phones can't. */
+    fun pdfText(c: Context, uri: Uri, pages: Int): String {
+        if (Build.VERSION.SDK_INT < 35) throw UnsupportedOperationException("Reading PDFs needs Android 15 or newer.")
+        val fd = c.contentResolver.openFileDescriptor(uri, "r") ?: return ""
+        return PdfRenderer(fd).use { r ->
+            (0 until minOf(r.pageCount, pages)).joinToString("\n\n") { i -> r.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text } } }
+        }
+    }
+
+    private fun textOf(c: Context, id: Long, mime: String, pages: Int): String? = runCatching {
+        val uri = ContentUris.withAppendedId(FILES, id)
+        when {
+            mime == "application/pdf" -> pdfText(c, uri, pages)
+            mime.startsWith("text/") -> c.contentResolver.openInputStream(uri)!!.use { it.readNBytes(200_000).decodeToString() }
+            else -> null
+        }
+    }.getOrNull()
+
+    /** Photos, videos, PDFs and documents by name or folder, newest first. With `contains`, PDFs and text files with the most of those words first. */
+    private fun files(c: Context, query: String, kind: String, since: Long, limit: Int, contains: String): JSONArray {
+        needFiles()
+        val words = contains.lowercase().split(Regex("\\W+")).filter { it.length > 2 }
+        if (words.isNotEmpty()) {
+            // ponytail: reads the first 5 pages of the newest 300 PDFs/text files each time; index them if that gets slow.
+            val hits = ArrayList<Pair<Int, JSONObject>>()
+            val candidates = files(c, query, if (kind == "pdf") "pdf" else "readable", since, 300, "")
+            for (i in 0 until candidates.length()) {
+                val f = candidates.getJSONObject(i)
+                val text = textOf(c, f.getString("id").toLong(), f.getString("mime"), 5)?.lowercase() ?: continue
+                val found = words.filter { it in text } // "shakespeare poems" still finds a sonnet that never says "poems"
+                if (found.isEmpty()) continue
+                val at = text.indexOf(found[0])
+                hits += found.size to f.put("snippet", text.substring(maxOf(0, at - 60), minOf(text.length, at + 140)).replace(Regex("\\s+"), " ").trim())
+            }
+            return JSONArray().apply { hits.sortedByDescending { it.first }.take(limit).forEach { put(it.second) } } // stable: newest first among equals
+        }
+        val where = mutableListOf("${F.MIME_TYPE} IS NOT NULL", "${F.SIZE} > 0")
+        val args = mutableListOf<String>()
+        if (query.isNotBlank()) { where += "(${F.DISPLAY_NAME} LIKE ? OR ${F.RELATIVE_PATH} LIKE ?)"; args += "%$query%"; args += "%$query%" }
+        if (since > 0) { where += "${F.DATE_MODIFIED} > ?"; args += (since / 1000).toString() }
+        when (kind) {
+            "photo" -> where += "${F.MIME_TYPE} LIKE 'image/%'"
+            "video" -> where += "${F.MIME_TYPE} LIKE 'video/%'"
+            "pdf" -> where += "${F.MIME_TYPE} = 'application/pdf'"
+            "document" -> where += "${F.MIME_TYPE} NOT LIKE 'image/%' AND ${F.MIME_TYPE} NOT LIKE 'video/%' AND ${F.MIME_TYPE} NOT LIKE 'audio/%'"
+            "readable" -> where += "(${F.MIME_TYPE} = 'application/pdf' OR ${F.MIME_TYPE} LIKE 'text/%')"
+        }
+        val out = JSONArray()
+        c.contentResolver.query(FILES, arrayOf(F._ID, F.DISPLAY_NAME, F.RELATIVE_PATH, F.MIME_TYPE, F.SIZE, F.DATE_MODIFIED),
+            where.joinToString(" AND "), args.toTypedArray(), "${F.DATE_MODIFIED} DESC")?.use {
+            while (it.moveToNext() && out.length() < limit) out.put(JSONObject().put("id", it.getLong(0).toString()).put("name", it.getString(1).orEmpty())
+                .put("folder", it.getString(2).orEmpty()).put("mime", it.getString(3).orEmpty()).put("size", it.getLong(4)).put("at", it.getLong(5) * 1000))
+        }
+        return out
+    }
+
+    /** One file's bytes, base64, for gorkd to keep. */
+    private fun fileGet(c: Context, id: Long, max: Long): JSONObject {
+        needFiles()
+        val uri = ContentUris.withAppendedId(FILES, id)
+        val (name, mime, size) = c.contentResolver.query(uri, arrayOf(F.DISPLAY_NAME, F.MIME_TYPE, F.SIZE), null, null, null)?.use {
+            if (it.moveToFirst()) Triple(it.getString(0).orEmpty(), it.getString(1).orEmpty(), it.getLong(2)) else null
+        } ?: throw IllegalArgumentException("No file with id $id on the phone.")
+        if (size > max) throw IllegalArgumentException("$name is ${size shr 20} MB; Gork copies files up to ${max shr 20} MB.")
+        val bytes = c.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        val text = if (mime == "application/pdf") runCatching { pdfText(c, uri, 30) }.getOrNull() else null
+        return JSONObject().put("name", name).put("mime", mime).put("size", bytes.size).put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("text", text ?: JSONObject.NULL)
     }
 
     private val OTP_HINT = Regex("otp|code|verif|passcode|password|pin|one.?time|2fa|login", RegexOption.IGNORE_CASE)

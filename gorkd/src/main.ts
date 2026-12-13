@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { runTurn } from "./agent";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
@@ -15,7 +15,7 @@ import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
-import { phone } from "./phone";
+import { filesDir, phone } from "./phone";
 
 const SECRET = "model-api-key";
 
@@ -423,6 +423,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             },
           });
           return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+        },
+      },
+
+      // Files bots copied from the phone (phone_file_get).
+      "/api/files/:name": {
+        GET: (req) => {
+          const name = basename(decodeURIComponent(req.params.name));
+          const f = Bun.file(join(filesDir(), name));
+          return f.size ? new Response(f, { headers: { "content-disposition": `inline; filename="${name.replace(/^\d+-/, "").replace(/"/g, "")}"` } }) : bad("No such file", 404);
         },
       },
 

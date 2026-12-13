@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval, type ShellCard } from "./shell";
@@ -45,7 +48,8 @@ export function askPhone(op: string, args: Record<string, unknown>, timeoutMs = 
 export const hasPhone = (bot: Bot) => !!bot.is_master || bot.skills.includes("phone");
 
 export const PHONE_GUIDE = `You can use the user's Android phone: read text messages (phone_messages), recent notifications from any app such as WhatsApp or bank alerts (phone_notifications), contacts (phone_contacts) and the phone's calendars, including Samsung-only ones (phone_calendar), and send a text (phone_send_sms, the user approves first).
-When a website sends a one-time code to the phone, call phone_otp right after triggering it and type the code in; don't ask the user for it.`;
+When a website sends a one-time code to the phone, call phone_otp right after triggering it and type the code in; don't ask the user for it.
+Photos and files on the phone: find them with phone_files (by name, folder like Camera, Screenshots, Download or WhatsApp, type and date; use contains to search inside PDFs when the name won't say, e.g. a scan), then phone_file_get copies one over, gives you a link, and its text for PDFs. Put that link in your reply as a markdown link so the user can open it. You can't see what's inside photos; pick them by name, folder and date.`;
 
 const fn = (name: string, description: string, properties: Record<string, object>, required: string[] = []): Tool => ({
   type: "function",
@@ -79,11 +83,26 @@ export function phoneTools(bot: Bot, browser: boolean): Tool[] {
       to: { type: "string", description: "Phone number, or a contact's exact name" },
       text: { type: "string" },
     }, ["to", "text"]),
+    fn("phone_files", "Find photos, videos, PDFs and other files on the user's phone, newest first.", {
+      query: { type: "string", description: "Part of the file or folder name, e.g. passport, invoice, Screenshots (optional)" },
+      contains: { type: "string", description: "Words to look for inside the file: searches the text of PDFs and text files, best matches first, e.g. \"shakespeare sonnet\" (optional; slower)" },
+      kind: { type: "string", enum: ["any", "photo", "video", "pdf", "document"], description: "Default any" },
+      days: { type: "number", description: "Only files from the last N days (optional)" },
+      limit: { type: "number", description: "Most files to return (default 30)" },
+    }),
+    fn("phone_file_get", "Copy one file from the phone to Gork and get a link to it (and its text, for small text files).", {
+      id: { type: "string", description: "The file's id from phone_files" },
+    }, ["id"]),
     otpTool,
   ];
 }
 
-export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp"]);
+// Files copied from the phone live here and are served at /api/files/<name>.
+export const filesDir = () => join(process.env.GORK_DATA ?? join(homedir(), ".gork"), "files");
+const MAX_FILE = 20 * 1024 * 1024;
+const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get"]);
 
 const time = (ms: number) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const DAY = 86_400_000;
@@ -128,6 +147,27 @@ export async function runPhoneTool(bot: Bot, call: ToolCall, conversationId: num
         const sentTo: string = await askPhone("send_sms", { to, text });
         card({ ...c, status: "done" });
         return { result: `Sent to ${sentTo}.`, card: { ...c, status: "done" } };
+      }
+      case "phone_files": {
+        const days = Number(a.days) > 0 ? Number(a.days) : 0;
+        const contains = String(a.contains ?? "").trim();
+        const list: { id: string; name: string; folder: string; mime: string; size: number; at: number; snippet?: string }[] = await askPhone("files", {
+          query: String(a.query ?? ""), kind: ["photo", "video", "pdf", "document"].includes(a.kind) ? a.kind : "any",
+          since: days ? Date.now() - days * DAY : 0, limit: Math.min(100, Number(a.limit) || 30), contains,
+        }, contains ? 120_000 : 20_000); // reading inside PDFs takes a while
+        return { result: list.length ? list.map((f) => `id ${f.id}: ${f.folder}${f.name} (${f.mime || "file"}, ${size(f.size)}, ${time(f.at)})${f.snippet ? `\n  “…${f.snippet}…”` : ""}`).join("\n") : "No matching files." };
+      }
+      case "phone_file_get": {
+        const f: { name: string; mime: string; size: number; data: string; text?: string | null } = await askPhone("file_get", { id: String(a.id ?? ""), max: MAX_FILE }, 120_000);
+        const bytes = Buffer.from(f.data, "base64");
+        // The id keeps two files with the same name apart; basename keeps it inside the folder.
+        const name = `${String(a.id).replace(/\D/g, "")}-${basename(f.name).replace(/[^\w.\- ]/g, "_")}`;
+        mkdirSync(filesDir(), { recursive: true });
+        writeFileSync(join(filesDir(), name), bytes);
+        const link = `[${basename(f.name)}](/api/files/${encodeURIComponent(name)})`;
+        const body = f.text ?? (/^text\/|json|csv|xml/.test(f.mime) && bytes.length <= 200_000 ? bytes.toString("utf8") : "");
+        const text = body.trim() ? `\n\nContents:\n${body.slice(0, 12_000)}${body.length > 12_000 ? "\n… (cut off)" : ""}` : f.mime === "application/pdf" ? "\n\n(No text in this PDF: probably a scanned image.)" : "";
+        return { result: `Copied ${f.name} (${size(bytes.length)}). Link for the user: ${link}${text}` };
       }
       case "phone_otp": {
         const wait = Math.min(180, Math.max(5, Number(a.wait_seconds) || 90)) * 1000;

@@ -392,6 +392,10 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${denied ? "Didn't text" : result ? "Texted" : "Texting"} ${short(a.to, 40)}`);
     case "phone_otp":
       return r(result ? "Got the code from your phone" : "Waiting for a code on your phone");
+    case "phone_files":
+      return r(`${result ? "Looked through" : "Looking through"} ${a.kind && a.kind !== "any" ? `${a.kind}s` : "files"} on your phone${a.query || a.contains ? ` for “${short(a.contains || a.query, 40)}”` : ""}`);
+    case "phone_file_get":
+      return r(`${result ? "Copied" : "Copying"} a file from your phone`);
     case "calendar_events": {
       const n = result?.split("\n").filter((l) => l.startsWith("[")).length;
       return r(`${result ? "Checked" : "Checking"} your calendar${a.query ? ` for “${short(a.query, 40)}”` : ""}`, n === undefined ? undefined : `${n} event${n === 1 ? "" : "s"}`);

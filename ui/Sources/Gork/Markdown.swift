@@ -62,6 +62,8 @@ struct MarkdownText: View {
     }
 
     private func inline(_ s: String) -> Text {
+        // Files bots copied from the phone are linked as /api/files/…: open them on the Gork server.
+        let s = s.replacingOccurrences(of: "](/api/", with: "](\(API.base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/api/")
         let a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         return Text(a)
     }
