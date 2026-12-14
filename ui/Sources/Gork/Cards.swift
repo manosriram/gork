@@ -91,7 +91,7 @@ struct CardSettings: View {
             }
             if m.adding { form }
             if let e = m.error {
-                Text(e).font(.ui(size: 12)).foregroundStyle(Color(hex: "#D08A2E")).textSelection(.enabled)
+                Text(e).font(.ui(size: 12)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

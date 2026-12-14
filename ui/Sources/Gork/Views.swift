@@ -125,18 +125,18 @@ final class ChatModel: ObservableObject {
         sending = true
         streaming = ""
         startedAt = Date()
-        root?.working.insert(bot.id)
+        root?.setWorking(bot.id, "chat", true)
         Task {
             defer {
                 sending = false
                 startedAt = nil
                 liveSteps = []
                 streaming = ""
-                for d in live { root?.working.remove(d.bot); root?.helperLive[d.conversation_id] = nil }
+                for d in live { root?.setWorking(d.bot, "handoff:\(d.id)", false); root?.helperLive[d.conversation_id] = nil }
                 live = []
                 liveTasks = []
                 liveShell = []
-                root?.working.remove(bot.id)
+                root?.setWorking(bot.id, "chat", false)
             }
             do {
                 if current == nil {
@@ -150,10 +150,10 @@ final class ChatModel: ObservableObject {
                         live.removeAll { $0.id == d.id }
                         live.append(d)
                         if d.status == "working" {
-                            root?.working.insert(d.bot)
+                            root?.setWorking(d.bot, "handoff:\(d.id)", true)
                             if root?.helperLive[d.conversation_id] == nil { root?.helperLive[d.conversation_id] = .init(task: d.task) }
                         } else {
-                            root?.working.remove(d.bot)
+                            root?.setWorking(d.bot, "handoff:\(d.id)", false)
                             root?.helperLive[d.conversation_id] = nil
                         }
                     }
@@ -296,7 +296,7 @@ struct ChatView: View {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .font(.ui(size: 13))
                                 .textSelection(.enabled)
-                                .foregroundStyle(Color(hex: "#D08A2E"))
+                                .foregroundStyle(Theme.attention)
                                 .padding(.leading, Reply.indent)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -388,7 +388,7 @@ struct ChatView: View {
                         }
                         .frame(height: 18)
                         .padding(.horizontal, 7)
-                        .background(Color(hex: "#D08A2E").opacity(0.12), in: Capsule())
+                        .background(Theme.attention.opacity(0.12), in: Capsule())
                         .foregroundStyle(Color(hex: "#B8761F"))
                         .fixedSize()
                         .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
@@ -575,7 +575,7 @@ private struct HandoffCard: View {
         let bot = root.bot(botId)
         HStack(spacing: Reply.gap) {
             Group {
-                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working", idle: false) } else { Color.clear }
+                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working", idle: false, blinkOnly: true) } else { Color.clear }
             }
             .frame(width: Reply.icon, height: Reply.icon)
             // The live step sits under the title, in the same column.
@@ -618,8 +618,8 @@ private struct StepTicker: View {
                     Group {
                         switch s.status {
                         case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#D08A2E"))
-                        default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
+                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
+                        default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
                         }
                     }
                     .font(.ui(size: 12)).frame(width: 14)
@@ -837,14 +837,14 @@ struct ShellCardView: View {
     private var email: Bool { card.kind != nil } // an email/calendar/browser action rather than a command
     private var status: (String, Color) {
         switch card.status {
-        case "pending": return ("Waiting for your OK", Color(hex: "#D08A2E"))
+        case "pending": return ("Waiting for your OK", Theme.attention)
         case "running": return (email ? "Working…" : "Running…", t.muted)
         case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
         case "stopped": return ("Stopped by you", t.muted)
         default:
-            if email { return (card.output ?? "Done", Color(hex: "#2F9E44")) }
-            guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#D08A2E")) }
-            return code == 0 ? ("Done", Color(hex: "#2F9E44")) : ("Finished with exit code \(code)", Color(hex: "#D08A2E"))
+            if email { return (card.output ?? "Done", Theme.ok) }
+            guard let code = card.exit_code else { return ("Stopped: took too long", Theme.attention) }
+            return code == 0 ? ("Done", Theme.ok) : ("Finished with exit code \(code)", Theme.attention)
         }
     }
 
@@ -886,7 +886,7 @@ struct ShellCardView: View {
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Color(hex: "#D08A2E").opacity(0.5) : t.line))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
     }
 }
 
@@ -963,8 +963,8 @@ private struct StepsView: View {
                         Group {
                             switch s.status {
                             case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-                            case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#D08A2E"))
-                            default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
+                            case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
+                            default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
                             }
                         }
                         .font(.ui(size: 12))
@@ -1016,7 +1016,7 @@ private struct BrowserPanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "globe").font(.ui(size: 13, weight: .semibold)).foregroundStyle(t.accent)
                 Text("Browser").font(.ui(size: 14, weight: .bold))
-                if working { Circle().fill(Color(hex: "#2F9E44")).frame(width: 7, height: 7).help("The bot is using the browser") }
+                if working { Circle().fill(Theme.ok).frame(width: 7, height: 7).help("The bot is using the browser") }
                 Spacer()
                 Button(action: close) { Image(systemName: "xmark").font(.ui(size: 11, weight: .bold)) }
                     .buttonStyle(.plain).pointerCursor()

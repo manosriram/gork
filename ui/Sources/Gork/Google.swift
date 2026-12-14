@@ -82,7 +82,7 @@ struct GoogleSettings: View {
                         Text(a.email).font(.ui(size: 14, weight: .semibold))
                         Text(a.needs_reconnect == true ? "Signed out by Google — connect again" : "Google Calendar")
                             .font(.ui(size: 12))
-                            .foregroundStyle(a.needs_reconnect == true ? Color(hex: "#D08A2E") : t.muted)
+                            .foregroundStyle(a.needs_reconnect == true ? Theme.attention : t.muted)
                     }
                     Spacer()
                     if a.needs_reconnect == true {
@@ -103,7 +103,7 @@ struct GoogleSettings: View {
                 }
             }
             if let e = m.error {
-                Text(e).font(.ui(size: 12)).foregroundStyle(Color(hex: "#D08A2E")).textSelection(.enabled)
+                Text(e).font(.ui(size: 12)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

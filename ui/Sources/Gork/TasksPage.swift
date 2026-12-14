@@ -21,8 +21,8 @@ private func duration(_ run: TaskRun) -> String? {
 
 private func statusColor(_ status: String) -> Color {
     switch status {
-    case "ok": Color(hex: "#2F9E44")
-    case "error": Color(hex: "#D08A2E")
+    case "ok": Theme.ok
+    case "error": Theme.attention
     default: Color(hex: "#8A8A93")
     }
 }
@@ -115,7 +115,7 @@ struct TasksPage: View {
             .textSelection(.enabled)
             tabs
             if let error = m.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Color(hex: "#D08A2E")).textSelection(.enabled)
+                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
             if m.loaded && m.items(m.tab).isEmpty {
                 empty
@@ -211,7 +211,7 @@ struct TasksPage: View {
                     Text(last.status == "ok" ? "Last: OK" : "Last: failed")
                         .font(.ui(size: 11, weight: .semibold))
                         .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background((last.status == "ok" ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).opacity(0.12), in: Capsule())
+                        .background((last.status == "ok" ? Theme.ok : Theme.danger).opacity(0.12), in: Capsule())
                         .foregroundStyle(last.status == "ok" ? Color(hex: "#2B8A3E") : Color(hex: "#C92A2A"))
                 }
             }
@@ -407,7 +407,7 @@ struct ScheduleEditor: View {
                     .datePickerStyle(.graphical).labelsHidden()
             }
 
-            if let error { Text(error).font(.ui(size: 12)).foregroundStyle(Color(hex: "#E03131")).textSelection(.enabled) }
+            if let error { Text(error).font(.ui(size: 12)).foregroundStyle(Theme.danger).textSelection(.enabled) }
 
             HStack(spacing: 10) {
                 Spacer()

@@ -42,8 +42,16 @@ final class RootModel: ObservableObject {
     @Published var editor: EditorTarget?
     /// Conversation to show once the target bot's chat appears (e.g. after clicking a handoff card).
     @Published var pendingConversation: Int?
+    /// What each bot is busy with (a chat reply, a handoff, a task run), so one finishing can't clear another.
+    @Published private var busy: [String: Set<String>] = [:]
     /// Bots currently busy, so their avatars animate everywhere.
-    @Published var working: Set<String> = []
+    var working: Set<String> { Set(busy.keys) }
+    func setWorking(_ bot: String, _ source: String, _ on: Bool) {
+        if on { busy[bot, default: []].insert(source) } else {
+            busy[bot]?.remove(source)
+            if busy[bot]?.isEmpty == true { busy[bot] = nil }
+        }
+    }
     /// Bumped whenever tasks change or run, so the Tasks page and Today panel reload.
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
@@ -126,6 +134,7 @@ final class RootModel: ObservableObject {
                 // gorkd replays the task runs still going (with their progress) on connect: drop ours, which may have finished meanwhile.
                 for r in liveRuns { helperLive[r.id] = nil }
                 liveRuns = []
+                busy = busy.compactMapValues { s in let k = s.filter { !$0.hasPrefix("run:") }; return k.isEmpty ? nil : k }
                 for try await e in API.events() {
                     delay = 1
                     handle(e)
@@ -159,13 +168,13 @@ final class RootModel: ObservableObject {
         taskTick += 1
         guard e.type == "task_run", let task = e.task, let run = e.run else { return }
         if run.status == "running" {
-            if task.action == "run" { working.insert(task.bot_id) }
+            if task.action == "run" { setWorking(task.bot_id, "run:\(run.id)", true) }
             if task.action == "run", let c = run.conversation_id {
                 if helperLive[c] == nil { helperLive[c] = .init(task: task.title, startedAt: date(run.started_at)) }
                 if !liveRuns.contains(where: { $0.id == c }) { liveRuns.append(.init(id: c, bot: task.bot_id, title: task.title)) }
             }
         } else {
-            working.remove(task.bot_id)
+            setWorking(task.bot_id, "run:\(run.id)", false)
             if let c = run.conversation_id { helperLive[c] = nil; liveRuns.removeAll { $0.id == c } }
             Notifier.shared.post(task: task, run: run, botName: bot(task.bot_id)?.name ?? task.bot_id)
         }
@@ -350,7 +359,7 @@ private struct Sidebar: View {
             .scrollIndicators(.never)
 
             if collapsed {
-                Circle().fill(root.error == nil ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).frame(width: 8, height: 8)
+                Circle().fill(root.error == nil ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
                     .help(root.error == nil ? "Connected to \(URL(string: serverURL)?.host() ?? serverURL)" : "Can't reach gorkd")
             } else {
                 statusCard
@@ -370,13 +379,13 @@ private struct Sidebar: View {
             row(on: root.route == .chat(bot.id), label: bot.name, tall: true) {
                 let dot = Group {
                     if root.approvals.contains(where: { $0.bot_id == bot.id }) {
-                        Circle().fill(Color(hex: "#F5B700")).frame(width: 7, height: 7).help("Waiting for you")
+                        Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
                     } else if root.working.contains(bot.id) {
                         BlinkDot()
                     }
                 }
                 // Bot rows are taller than the nav rows, so the character can be big; it fills ~3/4 of its box.
-                AvatarView(bot: bot, size: 50, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
+                AvatarView(bot: bot, size: 46, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
                     .frame(width: 36, height: 40)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {
@@ -427,7 +436,7 @@ private struct Sidebar: View {
         let busy = !root.working.isEmpty
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Circle().fill(ok ? Color(hex: "#2F9E44") : Color(hex: "#E03131")).frame(width: 8, height: 8)
+                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
                 Text(!ok ? "Can't reach gorkd" : busy ? "\(root.working.count) bot\(root.working.count == 1 ? "" : "s") working" : "All bots ready")
                     .font(.ui(size: 13, weight: .semibold))
             }
@@ -472,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct BlinkDot: View {
     @State private var dim = false
     var body: some View {
-        Circle().fill(Color(hex: "#2F9E44")).frame(width: 7, height: 7)
+        Circle().fill(Theme.ok).frame(width: 7, height: 7)
             .opacity(dim ? 0.25 : 1)
             .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dim)
             .onAppear { dim = true }

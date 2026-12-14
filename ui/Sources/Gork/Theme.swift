@@ -19,6 +19,9 @@ struct Theme {
         }
     }
 
+    /// Status colours, the same in both modes: running/connected, needs you (approvals, warnings), failed/destructive.
+    static let ok = Color(hex: "#2F9E44"), attention = Color(hex: "#D08A2E"), danger = Color(hex: "#E03131")
+
     /// Text on top of the accent color.
     var onAccent: Color { isDark ? Color(hex: "#111113") : .white }
     /// The page ground: a soft vertical fall-off rather than a flat fill.
@@ -81,7 +84,7 @@ struct SecondaryButton: ButtonStyle {
     var danger = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let red = Color(hex: "#E03131")
+        let red = Theme.danger
         Hovering { hover in
             configuration.label
                 .lineLimit(1)
