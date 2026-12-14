@@ -1,5 +1,7 @@
 import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
+import type { FileRef } from "./phone";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
+import { immich, namedPeople, photosTool, runPhotosTool } from "./photos";
 import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools } from "./web";
 import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
@@ -41,7 +43,7 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b) };
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos") };
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
 
 function delegateTool(bots: Bot[]): Tool {
@@ -156,7 +158,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   // Gork routes: a skill some bot has is that bot's job, start to end, so Gork doesn't get its tools.
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
-  const tools = [...webTools(searchKey), ...memoryTools, ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
+  const tools = [...webTools(searchKey), ...memoryTools, ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -166,6 +169,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const records: ToolRecord[] = [];
   const cards: TaskCard[] = [];
   const shellCards: ShellCard[] = [];
+  const files: FileRef[] = []; // photos found this turn, shown under the reply
   const steps: Step[] = [];
   const pageResults: number[] = []; // history indices of browser results holding a full page snapshot
   const acted = () => delegations.length + records.length > 0;
@@ -231,6 +235,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           const d = await delegate(o, call, skillBots);
           result = d.result;
           if (d.delegation) delegations.push(d.delegation);
+          // Photos the helper found show under Gork's reply too, not only in the helper's chat.
+          for (const f of d.files ?? []) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
         } else if (call.name === "shell" && own("machines")) {
           const r = await runShellTool(now, call, o.conversationId, card, o.signal);
           result = r.result;
@@ -259,6 +265,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
+        } else if (call.name === "photos" && photos) {
+          const r = await runPhotosTool(call);
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          for (const f of r.files) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
         } else if (WEB_TOOL_NAMES.has(call.name)) {
           result = await (early.get(call.id) ?? runWebTool(call));
           // Page text is big: the saved reply keeps a short version.
@@ -307,7 +318,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   text = text.trim();
   for (const c of shellCards) c.at = Math.max(0, Math.min(text.length, (c.at ?? text.length) - lead));
   if (!text && !acted() && !stopped) return { message: null, error };
-  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped });
+  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped, ...(files.length ? { files } : {}) });
   mark("turn.end", { tools: records.map((r) => r.name), delegated: delegations.map((d) => d.bot) });
   o.send({ done: message });
   // Long chat: fold the oldest messages into the summary now, after the reply, ready for the next turn.
@@ -337,7 +348,7 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
   }
 }
 
-async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation }> {
+async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
   let args: { bot?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
@@ -374,7 +385,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   });
   d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
   o.send({ delegate: { ...d, status: sub.message ? "done" : "error" } });
-  return { result: d.result, delegation: d };
+  return { result: d.result, delegation: d, files: sub.message?.files };
 }
 
 const hasShell = (bot: Bot) => !!bot.is_master || bot.skills.includes("machines");
@@ -404,6 +415,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
   const denied = result && /did not approve/.test(result) ? "You said no" : undefined;
   const r = (label: string, detail?: string) => ({ label, detail: err ?? denied ?? detail });
   switch (call.name) {
+    case "photos":
+      return r(`${result ? "Looked through" : "Looking through"} your photos${a.people?.length ? ` of ${people(a.people)}` : ""}${a.query ? ` for “${short(a.query, 40)}”` : ""}`);
     case "delegate": {
       const b = bots.find((x) => x.id === String(a.bot ?? "").toLowerCase());
       return r(`${result ? "Asked" : "Asking"} ${b?.name ?? a.bot ?? "a helper"}`);
