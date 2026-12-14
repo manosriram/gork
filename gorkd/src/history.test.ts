@@ -98,3 +98,22 @@ test("model calls per turn: plain chat 1, a hand-off 2 (router + bot, no rewordi
   expect(n).toBe(2);
   expect(message!.delegations?.[0]?.bot).toBe("mail");
 });
+
+test("a follow-up hand-off to the same bot continues its chat, so it knows what it asked", async () => {
+  const db = openDb(":memory:");
+  const helperSaw: ChatMessage[][] = [];
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    if (JSON.stringify(tools ?? []).includes('"delegate"')) return void (yield { toolCalls: [{ id: `d${helperSaw.length}`, name: "delegate", arguments: JSON.stringify({ bot: "mail", needs: [] }) }] });
+    helperSaw.push(messages);
+    yield { text: helperSaw.length === 1 ? "Two numbers: 87784 75093 and 95972 20979. Which one?" : "Messaging 87784 75093." };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "message Bubu that I'm late");
+  const first = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  db.addMessage(convo.id, "user", "877 one");
+  const second = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(second.message!.delegations![0].conversation_id).toBe(first.message!.delegations![0].conversation_id);
+  const said = JSON.stringify(helperSaw[1]);
+  expect(said).toContain("message Bubu that I'm late");
+  expect(said).toContain("Which one?");
+});

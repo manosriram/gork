@@ -368,7 +368,9 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   if (missing.length)
     return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
 
-  const convo = o.db.createConversation(target.id, task.slice(0, 60));
+  // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
+  const earlier = o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []).findLast((x) => x.bot === target.id);
+  const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60));
   o.db.addMessage(convo.id, "user", task, { files: asked?.files });
   const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "" };
   o.send({ delegate: { ...d, status: "working" } });
