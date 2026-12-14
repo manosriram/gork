@@ -25,7 +25,7 @@ fun Bot.blockId() = if (isMaster) Blocks.GORK else Blocks.resolve(character, ton
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
-    BlockAvatar(bot.blockId(), size, working, Blocks.seedOf(bot.tone + bot.character), animated = working || idle, modifier = modifier)
+    BlockAvatar(bot.blockId(), size, working, Blocks.seedOf(bot.tone + bot.character), animated = working || idle, modifier = modifier, tint = Blocks.tint(bot.tone))
 
 /** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
 fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {
@@ -33,7 +33,7 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { with(Blocks) { drawBlock(Blocks.char(bot.blockId()), false, 0.3, 0) } }
+    ) { with(Blocks) { drawBlock(Blocks.char(bot.blockId()), false, 0.3, 0, Blocks.tint(bot.tone)) } }
     return img.asAndroidBitmap()
 }
 

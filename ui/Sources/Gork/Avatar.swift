@@ -23,7 +23,7 @@ struct AvatarView: View {
 
     var body: some View {
         let id = Blocks.resolve(character, tone: tone)
-        BlockAvatar(id: id, size: size, working: working, seed: (tone + character).unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }, animated: working || idle, blinkOnly: blinkOnly)
+        BlockAvatar(id: id, size: size, working: working, seed: (tone + character).unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }, animated: working || idle, blinkOnly: blinkOnly, tint: Blocks.tint(tone))
     }
 }
 

@@ -61,6 +61,20 @@ object Blocks {
         "butter" to Mat(rgb("#ffe7a3"), rgb("#9c7420"), hex("#3a2a08")),
         "lilac" to Mat(rgb("#d8ccff"), rgb("#5a489c"), hex("#1e1638")),
     )
+    /** Colours a bot can wear, picked in its editor and saved as its tone. Any other tone keeps the character's own colours. Same list as the Mac's. */
+    val tints = listOf(
+        Triple("Blush", "#FFD0E0", Mat(rgb("#ffd0e0"), rgb("#a3476b"), hex("#3a0f22"))),
+        Triple("Peach", "#FFD8B8", Mat(rgb("#ffd8b8"), rgb("#b0612a"), hex("#3a1c08"))),
+        Triple("Pistachio", "#E2F5B8", Mat(rgb("#e2f5b8"), rgb("#6a8a22"), hex("#222c08"))),
+        Triple("Aqua", "#BDF0F0", Mat(rgb("#bdf0f0"), rgb("#2a7f86"), hex("#0b2a2d"))),
+        Triple("Orchid", "#F3C9F2", Mat(rgb("#f3c9f2"), rgb("#8e3f8c"), hex("#2e0c2d"))),
+    )
+    fun tint(tone: String): Mat? = tints.firstOrNull { it.second.equals(tone, ignoreCase = true) }?.third
+    /** The dark, glowing characters stay dark: their white eyes would vanish on a pastel body. */
+    fun tintable(ch: Char) = mats[ch.parts[ch.main].m]?.glow == false
+    /** A character's own body colour, as a tone ("Original" in the editor). */
+    fun ownTone(ch: Char): String = mats.getValue(ch.parts[ch.main].m).hi.let { "#%02X%02X%02X".format(Math.round(it.x * 255), Math.round(it.y * 255), Math.round(it.z * 255)) }
+
     private val light = V3(-0.45, 0.75, 0.85).norm()
     private fun shade(m: Mat, n: V3): Color {
         val i = (n dot light).coerceIn(0.0, 1.0)
@@ -151,8 +165,9 @@ object Blocks {
         return P
     }
 
+    /** eye: drawn in the body's eye colour, so it follows a tint. */
     class Decal(val s: Surf, val pts: List<UV>, val fill: Color? = null, val stroke: Color? = null, val width: Double = 0.0,
-                val glow: Boolean = false, val blink: Double? = null, val soft: Boolean = false)
+                val glow: Boolean = false, val blink: Double? = null, val soft: Boolean = false, val eye: Boolean = false)
     class Part(val F: List<Face>, val m: String, val glow: Boolean = false) {
         val N: List<V3> = F.map { ((it[1] - it[0]) cross (it[2] - it[0])).norm() }
     }
@@ -168,19 +183,19 @@ object Blocks {
         val col = m.eye; val glow = m.glow; val out = mutableListOf<Decal>()
         for (x in listOf(-gap / 2, gap / 2)) when (kind) {
             "squircle" -> {
-                out.add(Decal(s, rrect(x, cy, size * 0.8, size, size * 0.3), col, glow = glow, blink = cy))
+                out.add(Decal(s, rrect(x, cy, size * 0.8, size, size * 0.3), col, glow = glow, blink = cy, eye = true))
                 if (!glow) out.add(Decal(s, ellipse(x + size * 0.16 + look.first, cy - size * 0.2 + look.second, size * 0.11, size * 0.11, 8), Color.White, blink = cy))
             }
-            "pill" -> out.add(Decal(s, rrect(x, cy, size * 0.42, size, size * 0.21), col, glow = glow, blink = cy))
+            "pill" -> out.add(Decal(s, rrect(x, cy, size * 0.42, size, size * 0.21), col, glow = glow, blink = cy, eye = true))
             "round", "dot" -> {
-                out.add(Decal(s, ellipse(x, cy, if (kind == "dot") size / 2 else size * 0.42, size / 2), col, glow = glow, blink = cy))
+                out.add(Decal(s, ellipse(x, cy, if (kind == "dot") size / 2 else size * 0.42, size / 2), col, glow = glow, blink = cy, eye = true))
                 if (!glow) out.add(Decal(s, ellipse(x + size * 0.14, cy - size * 0.16, size * 0.13, size * 0.13, 8), Color.White, blink = cy))
             }
-            "happy" -> out.add(Decal(s, arc(x, cy + size * 0.15, size * 0.5, true), stroke = col, width = size * 0.24, glow = glow, blink = cy))
-            "sleepy" -> out.add(Decal(s, arc(x, cy - size * 0.1, size * 0.5, false), stroke = col, width = size * 0.22, glow = glow, blink = cy))
-            "tri" -> out.add(Decal(s, tri(x, cy, size), col, glow = glow, blink = cy))
+            "happy" -> out.add(Decal(s, arc(x, cy + size * 0.15, size * 0.5, true), stroke = col, width = size * 0.24, glow = glow, blink = cy, eye = true))
+            "sleepy" -> out.add(Decal(s, arc(x, cy - size * 0.1, size * 0.5, false), stroke = col, width = size * 0.22, glow = glow, blink = cy, eye = true))
+            "tri" -> out.add(Decal(s, tri(x, cy, size), col, glow = glow, blink = cy, eye = true))
             "almond" -> {
-                out.add(Decal(s, almond(x, cy, size * 0.6, size * 0.42), col, blink = cy))
+                out.add(Decal(s, almond(x, cy, size * 0.6, size * 0.42), col, blink = cy, eye = true))
                 out.add(Decal(s, ellipse(x, cy, size * 0.07, size * 0.3, 8), hex("#e9d27a"), blink = cy))
             }
         }
@@ -234,7 +249,7 @@ object Blocks {
     }
 
     fun char(id: String) = chars.firstOrNull { it.id == id } ?: chars[0]
-    const val GORK = "block_obsidian"
+    const val GORK = "block_screen"
     fun isBlock(character: String) = character.startsWith("block_")
     /** The character a bot wears: its own pick, or (for bots made before blocks) one chosen from its old look. Same pick as the Mac. */
     fun resolve(character: String, tone: String): String {
@@ -291,10 +306,12 @@ object Blocks {
 
     private class Item(val z: Double, val pts: List<Offset>, val fill: Color?, val stroke: Color?, val width: Float, val glow: Boolean, val edge: Boolean)
 
-    private fun collect(list: MutableList<Item>, parts: List<Part>, decals: List<Decal>, o: O, blink: Double) {
+    /** tint repaints every part in the body's material, and the eyes. */
+    private fun collect(list: MutableList<Item>, ch: Char, o: O, blink: Double, tint: Mat?) {
         val body = mutableListOf<Item>()
-        for (part in parts) {
-            val m = mats.getValue(part.m)
+        val main = ch.parts[ch.main].m
+        for (part in ch.parts) {
+            val m = if (tint != null && part.m == main) tint else mats.getValue(part.m)
             for ((fi, f) in part.F.withIndex()) {
                 val n = viewN(part.N[fi], o)
                 if (n.z <= 0.0001) continue
@@ -303,16 +320,18 @@ object Blocks {
             }
         }
         list.addAll(body.sortedBy { it.z })
-        for (d in decals) {
+        for (d in ch.decals) {
             val cu = d.pts.sumOf { it.first } / d.pts.size; val cv = d.pts.sumOf { it.second } / d.pts.size
             if (viewN(d.s.n(cu, cv), o).z <= 0.05) continue
             val pts = d.pts.map { (u, v0) -> val v = d.blink?.let { it + (v0 - it) * blink } ?: v0; val p = project(d.s.at(u, v), o); Offset(p.x.toFloat(), p.y.toFloat()) }
-            list.add(Item(Double.POSITIVE_INFINITY, pts, d.fill, d.stroke, (d.width * o.scale).toFloat(), d.glow, false))
+            val eye = if (d.eye) tint?.eye else null
+            list.add(Item(Double.POSITIVE_INFINITY, pts, d.fill?.let { eye ?: it }, d.stroke?.let { eye ?: it }, (d.width * o.scale).toFloat(), d.glow, false))
         }
     }
 
     /** Draws `ch` filling the DrawScope (a square); the character stands on a ground line near the bottom. */
-    fun DrawScope.drawBlock(ch: Char, working: Boolean, t: Double, seed: Int) {
+    fun DrawScope.drawBlock(ch: Char, working: Boolean, t: Double, seed: Int, tint: Mat? = null) {
+        val tinted = if (tintable(ch)) tint else null
         val size = this.size.width.toDouble()
         val p = pose(working, t, seed)
         // Fit: as large as the shape allows (tall ones leave room to hop), centred in the square.
@@ -326,15 +345,17 @@ object Blocks {
         }
         if (p.split > 0) {
             // Typing: three flat dots in the character's material, bouncing in turn.
-            val m = mats.getValue(ch.parts[ch.main].m)
+            val m = tinted ?: mats.getValue(ch.parts[ch.main].m)
             val hi = Color(m.hi.x.toFloat(), m.hi.y.toFloat(), m.hi.z.toFloat()); val lo = Color(m.lo.x.toFloat(), m.lo.y.toFloat(), m.lo.z.toFloat())
-            val spread = 0.95 * S * p.split; val r = S * (0.24 - 0.06 * p.split)
+            // Sized and centred by the frame, not the character: a compact character's scale would push the outer dots (and glow) past the edge.
+            val D = min(S, size * 0.38); val mid = size / 2
+            val spread = 0.95 * D * p.split; val r = D * (0.24 - 0.06 * p.split)
             for (j in 0 until 3) {
                 val ph = p.typing * 2 * PI * 1.5 - j * 0.9
                 val hop = if (p.split >= 1) max(0.0, sin(ph)) else 0.0; val sq = if (p.split >= 1) 0.14 * max(0.0, -sin(ph)) else 0.0
-                val x = cx + (j - 1) * spread; val rx = r * (1 + sq * 0.6); val ry = r * (1 - sq)
-                val y = gy - ry - (p.o.lift + hop * 0.3) * S
-                shadow((j - 1) * spread, r / S * 1.1, p.o.lift + hop * 0.3)
+                val x = mid + (j - 1) * spread; val rx = r * (1 + sq * 0.6); val ry = r * (1 - sq)
+                val y = gy - ry - (p.o.lift + hop * 0.3) * D
+                shadow(mid - cx + (j - 1) * spread, r / S * 1.1, p.o.lift + hop * 0.3)
                 val tl = Offset((x - rx).toFloat(), (y - ry).toFloat()); val sz = androidx.compose.ui.geometry.Size((2 * rx).toFloat(), (2 * ry).toFloat())
                 if (m.glow) {
                     drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent), Offset(x.toFloat(), y.toFloat()), (rx * 1.5).toFloat()), (rx * 1.5).toFloat(), Offset(x.toFloat(), y.toFloat()))
@@ -346,7 +367,7 @@ object Blocks {
         val list = mutableListOf<Item>()
         val o = p.o.apply { sx *= p.k; sy *= p.k; scale = S; dx = cx; dy = gy }
         shadow(0.0, 0.62 * p.k, o.lift)
-        collect(list, ch.parts, ch.decals, o, p.blink)
+        collect(list, ch, o, p.blink, tinted)
         val glowW = max(1.0, size * 0.022).toFloat()
         for (it in list) {
             val path = Path().apply { it.pts.forEachIndexed { i, q -> if (i == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y) } }
@@ -367,11 +388,11 @@ object Blocks {
 /** A block character, alive: blinks while idle, or works (spins into three typing dots and back).
  *  Small avatars stay still unless working. */
 @Composable
-fun BlockAvatar(id: String, size: Dp, working: Boolean = false, seed: Int = 0, animated: Boolean = true, modifier: Modifier = Modifier) {
+fun BlockAvatar(id: String, size: Dp, working: Boolean = false, seed: Int = 0, animated: Boolean = true, modifier: Modifier = Modifier, tint: Blocks.Mat? = null) {
     val ch = Blocks.char(id)
     val live = animated && (working || size.value >= 30f)
     // One long linear clock (a multiple of both loops), so the motion never jumps when it restarts.
     val t = if (live) rememberInfiniteTransition(label = "block").animateFloat(0f, 396f, infiniteRepeatable(tween(396_000, easing = LinearEasing), RepeatMode.Restart), label = "t").value else 0.3f
     // Still avatars all stand in the rest pose (seed 0), facing the same way as the logo.
-    Canvas(modifier.size(size)) { with(Blocks) { drawBlock(ch, working, t.toDouble(), if (live) seed else 0) } }
+    Canvas(modifier.size(size)) { with(Blocks) { drawBlock(ch, working, t.toDouble(), if (live) seed else 0, tint) } }
 }

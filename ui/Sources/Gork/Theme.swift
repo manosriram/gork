@@ -184,6 +184,7 @@ struct Tag: View {
     var body: some View {
         Text(text)
             .font(.ui(size: 12, weight: .medium))
+            .lineLimit(1).fixedSize() // a tag is one word or two: never broken mid-word
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(t.soft, in: RoundedRectangle(cornerRadius: 7))
             .foregroundStyle(t.muted)
@@ -249,7 +250,7 @@ struct Dropdown: View {
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
                 Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted).accessibilityHidden(true)
             }
             .font(.ui(size: 14))
             .padding(.horizontal, 12)

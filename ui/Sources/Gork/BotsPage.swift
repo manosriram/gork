@@ -3,9 +3,12 @@ import SwiftUI
 struct BotsPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
+    /// The grid's width: three columns need ~280pt cards, or skill tags get squeezed.
+    @State private var width: CGFloat = 1000
 
     var body: some View {
-        ScrollView {
+        let cols = width >= 876 ? 3 : 2
+        return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -21,9 +24,9 @@ struct BotsPage: View {
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 let cells = root.bots.map(Optional.some) + [nil] // nil = the "Create a bot" card
                 Grid(horizontalSpacing: 18, verticalSpacing: 18) {
-                    ForEach(Array(stride(from: 0, to: cells.count, by: 3)), id: \.self) { start in
+                    ForEach(Array(stride(from: 0, to: cells.count, by: cols)), id: \.self) { start in
                         GridRow {
-                            ForEach(start..<start + 3, id: \.self) { i in
+                            ForEach(start..<start + cols, id: \.self) { i in
                                 if i < cells.count {
                                     if let bot = cells[i] { BotCard(bot: bot) } else { newCard }
                                 } else {
@@ -33,6 +36,7 @@ struct BotsPage: View {
                         }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
             .frame(maxWidth: 1100, alignment: .leading)
@@ -119,7 +123,7 @@ private struct BotCard: View {
         switch bot.autonomy {
         case "ask": "Asks before every action"
         case "balanced": "Asks before anything big"
-        default: "Just does it · asks before paying"
+        default: bot.skills.contains("payments") ? "Just does it · asks before paying" : "Just does it"
         }
     }
 }

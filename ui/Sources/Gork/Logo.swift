@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: Gork's own block character (on a graphite tile for the app icon).
-/// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin and shadow (for the Dock / app switcher).
+/// The Gork mark: Gork's own block character, with no tile behind it (in the app and as the app icon).
+/// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin (for the Dock / app switcher).
 struct GorkLogo: View {
     var size: CGFloat
     var appIcon = false
@@ -12,24 +12,11 @@ struct GorkLogo: View {
             let s = canvas.width / 100
             ctx.scaleBy(x: s, y: s)
             if appIcon {
-                // macOS icon grid: the shape is ~80% of the canvas, centered, with a soft shadow.
+                // macOS icon grid: the shape is ~80% of the canvas, centred.
                 ctx.translateBy(x: 10, y: 10)
                 ctx.scaleBy(x: 0.8, y: 0.8)
             }
-            let tile = Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 23, style: .continuous)
-            if appIcon {
-                var shadow = ctx
-                shadow.addFilter(.shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 1.5))
-                shadow.fill(tile, with: .color(Color(hex: "#0B0B0C")))
-            }
-            // The tile is only for the app icon; in the app the character stands on its own.
-            if appIcon {
-                ctx.fill(tile, with: .linearGradient(Gradient(colors: [Color(hex: "#232327"), Color(hex: "#0B0B0C")]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 100)))
-                ctx.stroke(tile, with: .color(.white.opacity(0.08)), lineWidth: 1)
-            }
-            var g = ctx
-            if appIcon { g.translateBy(x: 16, y: 14) }
-            Blocks.draw(g, size: appIcon ? 68 : 100, ch: Blocks.char(Blocks.gork), working: false, t: 0.3, seed: 0)
+            Blocks.draw(ctx, size: 100, ch: Blocks.char(Blocks.gork), working: false, t: 0.3, seed: 0)
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")
