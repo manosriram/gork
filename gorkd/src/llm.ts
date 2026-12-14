@@ -1,3 +1,5 @@
+import { tokens, type Mark } from "./trace";
+
 // OpenAI-compatible chat completions, or the OpenAI Responses API, with streaming + tool calls. Plain fetch: no SDK.
 
 export type ToolCall = { id: string; name: string; arguments: string };
@@ -7,7 +9,7 @@ export type ChatMessage =
   | { role: "tool"; tool_call_id: string; content: string };
 export type Tool = { type: "function"; function: { name: string; description: string; parameters: object } };
 /** `session` is a stable id per conversation; OpenCode Go requires it (x-opencode-session) for routing and caching. */
-export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string; api?: "chat" | "responses" };
+export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string; api?: "chat" | "responses"; mark?: Mark };
 export type ChatEvent = { text: string } | { toolCalls: ToolCall[] };
 export type ChatFn = (cfg: ModelConfig, messages: ChatMessage[], tools?: Tool[], signal?: AbortSignal) => AsyncGenerator<ChatEvent>;
 
@@ -31,7 +33,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const streamChat: ChatFn = async function* (cfg, messages, tools, signal) {
   for (let attempt = 0; ; attempt++) {
     let res: Response;
+    const mark = cfg.mark ?? (() => {});
     try {
+      const body = JSON.stringify(cfg.api === "responses" ? responsesBody(cfg.model, messages, tools, cfg.session) : chatBody(cfg.model, messages, tools, !!cfg.mark));
+      const system = messages.filter((m) => m.role === "system").reduce((n, m) => n + String(m.content).length, 0);
+      mark("model.send", { model: cfg.model, api: cfg.api ?? "chat", chars: body.length, tokens: tokens(body.length), systemChars: system, messages: messages.length, tools: tools?.length ?? 0, attempt });
       res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + (cfg.api === "responses" ? "/responses" : "/chat/completions"), {
         method: "POST",
         headers: {
@@ -40,16 +46,17 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
           "user-agent": "gork/0.1",
           ...(cfg.session ? { "x-opencode-session": cfg.session } : {}),
         },
-        body: JSON.stringify(cfg.api === "responses" ? responsesBody(cfg.model, messages, tools) : chatBody(cfg.model, messages, tools)),
+        body,
         signal,
       });
+      mark("model.headers", { status: res.status });
     } catch (e) {
       if (signal?.aborted || attempt >= RETRY_DELAYS.length) throw new Error(`Couldn't reach the model provider: ${(e as Error).message}`);
       await sleep(RETRY_DELAYS[attempt]);
       continue;
     }
     if (res.ok && res.body) {
-      yield* parseSse(res.body);
+      yield* parseSse(res.body, mark);
       return;
     }
     const body = await res.text().catch(() => "");
@@ -63,15 +70,17 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
 
 /** A chat completions request. DeepSeek's thinking is turned off: it adds up to ~6s a call (100-400 reasoning tokens
  *  on simple tool steps) and the first token comes no sooner; other models are sent nothing extra. */
-export function chatBody(model: string, messages: ChatMessage[], tools?: Tool[]) {
-  return { model, messages, stream: true, ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}) };
+export function chatBody(model: string, messages: ChatMessage[], tools?: Tool[], usage = false) {
+  return { model, messages, stream: true, ...(usage ? { stream_options: { include_usage: true } } : {}), ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}) };
 }
 
-/** The same conversation as an OpenAI Responses request: system → instructions, tool calls and results → their own items. */
-export function responsesBody(model: string, messages: ChatMessage[], tools?: Tool[]) {
-  const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const input = messages.flatMap((m): object[] => {
-    if (m.role === "system") return [];
+/** The same conversation as an OpenAI Responses request: the first system message → instructions, later ones →
+ *  developer items where they stand (so the cached prefix stays put), tool calls and results → their own items.
+ *  `cacheKey` (the conversation's session id) keeps its requests on the same prompt cache. */
+export function responsesBody(model: string, messages: ChatMessage[], tools?: Tool[], cacheKey?: string) {
+  const instructions = messages[0]?.role === "system" ? messages[0].content : "";
+  const input = messages.flatMap((m, i): object[] => {
+    if (m.role === "system") return i === 0 ? [] : [{ role: "developer", content: m.content }];
     if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: m.content }];
     if (m.role === "user") return [{ role: "user", content: m.content }];
     return [
@@ -81,17 +90,23 @@ export function responsesBody(model: string, messages: ChatMessage[], tools?: To
   });
   return {
     model, input, stream: true, store: false,
+    ...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
     ...(instructions ? { instructions } : {}),
     ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })) } : {}),
   };
 }
 
 // Turns an OpenAI-style SSE stream (chat completions or Responses) into text events, then one toolCalls event (if any) at the end.
-export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatEvent> {
+export async function* parseSse(body: ReadableStream<Uint8Array>, mark: Mark = () => {}): AsyncGenerator<ChatEvent> {
   const decoder = new TextDecoder();
+  let firstText = true, firstTool = true, firstByte = true;
+  const text = () => firstText && ((firstText = false), mark("model.first_text"));
+  const tool = () => firstTool && ((firstTool = false), mark("model.first_tool"));
+  let usage: any;
   const calls: ToolCall[] = []; // tool call pieces arrive spread over many chunks, keyed by index
   let buf = "";
   outer: for await (const chunk of body) {
+    if (firstByte) (firstByte = false), mark("model.first_byte");
     buf += decoder.decode(chunk, { stream: true });
     let nl: number;
     while ((nl = buf.indexOf("\n")) >= 0) {
@@ -109,17 +124,28 @@ export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerato
       if (json.error) throw new Error(json.error.message ?? JSON.stringify(json.error));
       // Responses API: text deltas, and each function call whole once its item is done.
       if (typeof json.type === "string") {
-        if (json.type === "response.output_text.delta" && json.delta) yield { text: json.delta };
+        if (json.type === "response.output_text.delta" && json.delta) {
+          text();
+          yield { text: json.delta };
+        } else if (json.type === "response.output_item.added" && json.item?.type === "function_call") tool();
         else if (json.type === "response.output_item.done" && json.item?.type === "function_call")
           calls.push({ id: json.item.call_id ?? json.item.id ?? "", name: json.item.name ?? "", arguments: json.item.arguments ?? "" });
         else if (json.type === "response.failed" || json.type === "error")
           throw new Error(json.response?.error?.message ?? json.message ?? "The model failed to answer");
-        else if (json.type === "response.completed") break outer;
+        else if (json.type === "response.completed") {
+          usage = json.response?.usage;
+          break outer;
+        }
         continue;
       }
+      if (json.usage) usage = json.usage;
       const delta = json.choices?.[0]?.delta;
-      if (delta?.content) yield { text: delta.content };
+      if (delta?.content) {
+        text();
+        yield { text: delta.content };
+      }
       for (const tc of delta?.tool_calls ?? []) {
+        tool();
         const c = (calls[tc.index ?? 0] ??= { id: "", name: "", arguments: "" });
         if (tc.id) c.id = tc.id;
         if (tc.function?.name) c.name += tc.function.name;
@@ -127,6 +153,12 @@ export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerato
       }
     }
   }
+  mark("model.end", usage ? {
+    input: usage.input_tokens ?? usage.prompt_tokens,
+    cached: usage.input_tokens_details?.cached_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0,
+    output: usage.output_tokens ?? usage.completion_tokens,
+    reasoning: usage.output_tokens_details?.reasoning_tokens ?? usage.completion_tokens_details?.reasoning_tokens ?? 0,
+  } : {});
   const done = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
   if (done.length) yield { toolCalls: done };
 }

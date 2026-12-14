@@ -26,11 +26,30 @@ const cache = new Map<string, { at: number; models: ModelInfo[] }>();
 
 /**
  * Chat models that support tools over an API gorkd speaks: OpenAI chat completions (preferred) or OpenAI Responses.
- * Cached for an hour; the last good list is kept in the db so the app works while the list endpoint is down.
+ * Refreshed hourly in the background: a caller only waits for the network when there's no list at all, so a turn
+ * never sits behind this fetch. The last good list is kept in the db so the app works while the endpoint is down.
  */
 export async function listModels(db: Db, p: Provider): Promise<ModelInfo[]> {
   const hit = cache.get(p.id);
   if (hit && Date.now() - hit.at < TTL) return hit.models;
+  const saved = hit?.models ?? db.getSetting(`models:${p.id}`);
+  if (saved) {
+    void fetchModels(db, p).catch(() => {});
+    return typeof saved === "string" ? (JSON.parse(saved) as ModelInfo[]).map((m) => ({ ...m, api: m.api ?? "chat" })) : saved; // lists saved before Responses support had no api
+  }
+  return fetchModels(db, p);
+}
+
+const inflight = new Map<string, Promise<ModelInfo[]>>();
+function fetchModels(db: Db, p: Provider): Promise<ModelInfo[]> {
+  const running = inflight.get(p.id);
+  if (running) return running;
+  const job = loadModels(db, p).finally(() => inflight.delete(p.id));
+  inflight.set(p.id, job);
+  return job;
+}
+
+async function loadModels(db: Db, p: Provider): Promise<ModelInfo[]> {
   const key = `models:${p.id}`;
   try {
     const res = await fetch(process.env.GORK_MODELS_URL ?? p.modelsUrl, { signal: AbortSignal.timeout(10_000) });

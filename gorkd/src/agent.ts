@@ -8,6 +8,7 @@ import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./
 import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
+import type { Trace } from "./trace";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
 export const MAX_ROUNDS = 40;
@@ -36,6 +37,7 @@ type TurnOpts = {
   conversationId: number;
   send: Send;
   signal?: AbortSignal;
+  trace?: Trace;
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -70,11 +72,15 @@ const now = () => {
 };
 
 /** Rebuilds the model-facing history, expanding stored tool calls (delegations and others) back into calls + results. */
+// The provider reuses its prompt cache only when a request starts with an earlier request, whole. So nothing that
+// was sent before may change: the first system message holds only what stays put between turns, and the time each
+// user message was sent goes in a short system message before it, saved with it and resent as is (`context`).
 export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = [], own: (k: string) => boolean = (k) => TOOL_SKILLS[k](bot)): ChatMessage[] {
   const shell = own("machines") ? SHELL_GUIDE : undefined;
   const browser = own("browser") ? BROWSER_GUIDE : undefined;
-  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
+  const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
+    if (m.role === "user" && m.context) out.push({ role: "system", content: m.context });
     const calls: ToolRecord[] = [
       ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot }), result: d.result })),
       ...(m.calls ?? []),
@@ -102,6 +108,13 @@ const SUMMARY_PROMPT = `You keep a running summary of a chat between a user and 
 Merge the summary so far with the new messages into one updated summary, at most 250 words.
 Keep what later messages may rely on: the user's requests and preferences, decisions, names, dates, numbers, links, results of actions taken, and anything still open. Drop chit-chat. Reply with the summary only.`;
 
+/** The stored summary and the messages after it: what a turn sends, with no model call in the way. */
+function stored(o: TurnOpts): { summary?: string; recent: Message[] } {
+  const conv = o.db.conversation(o.conversationId)!;
+  return { summary: conv.summary ?? undefined, recent: o.db.messages(o.conversationId).filter((m) => m.id > conv.summary_upto) };
+}
+
+/** Folds older messages into the running summary. Runs after a reply, in the background, so the next turn uses it. */
 async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: string; recent: Message[] }> {
   const conv = o.db.conversation(o.conversationId)!;
   const recent = o.db.messages(o.conversationId).filter((m) => m.id > conv.summary_upto);
@@ -136,6 +149,8 @@ async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: strin
 /** Runs one bot reply for the conversation's latest user message. Streams events via send; saves and returns the reply. */
 export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   const { db, bot } = o;
+  const mark = (name: string, extra?: Record<string, unknown>) => o.trace?.mark(name, { bot: bot.id, ...extra });
+  mark("turn.start");
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
   // Gork routes: a skill some bot has is that bot's job, start to end, so Gork doesn't get its tools.
@@ -167,11 +182,21 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   o = { ...o, send };
   const onAbort = () => approvals.cancel(o.conversationId); // a pending OK becomes a no
   o.signal?.addEventListener("abort", onAbort);
+  let cfg: ModelConfig | undefined;
+  let recent: Message[] = [];
   try {
-    const cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId) };
-    const { summary, recent } = await compact(o, cfg);
+    cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId), mark };
+    mark("cfg");
+    const s = stored(o);
+    recent = s.recent;
+    const summary = s.summary;
+    mark("compact", { recent: recent.length });
+    // The time goes with the message it answers, once: saved, so later turns send exactly the same words.
+    const asked = recent.findLast((m) => m.role === "user");
+    if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
     history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x), own));
+    mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
@@ -189,9 +214,13 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         content: roundText.trim() || null,
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
+      // Web reads of one round don't depend on each other or on anything local: start them all now.
+      const webCalls = calls.filter((c) => WEB_TOOL_NAMES.has(c.name));
+      const early = new Map(webCalls.length > 1 ? webCalls.map((c) => [c.id, runWebTool(c)] as const) : []);
       for (const call of calls) {
         if (o.signal?.aborted) throw new Error("stopped");
         send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
+        mark("tool.start", { tool: call.name });
         // Where in the reply this call happened, so its card shows between the text before and after it.
         const at = text.length;
         const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
@@ -231,7 +260,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (WEB_TOOL_NAMES.has(call.name)) {
-          result = await runWebTool(call);
+          result = await (early.get(call.id) ?? runWebTool(call));
           // Page text is big: the saved reply keeps a short version.
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
         } else if (MEMORY_TOOL_NAMES.has(call.name)) {
@@ -249,6 +278,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = `Error: unknown tool ${call.name}`;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         }
+        mark("tool.end", { tool: call.name, chars: result.length });
         const done = stepLabel(call, allBots, result);
         send({ step: { id: call.id, ...done, status: /^Error/.test(result) ? "error" : "done" } });
         history.push({ role: "tool", tool_call_id: call.id, content: result });
@@ -278,7 +308,10 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   for (const c of shellCards) c.at = Math.max(0, Math.min(text.length, (c.at ?? text.length) - lead));
   if (!text && !acted() && !stopped) return { message: null, error };
   const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped });
+  mark("turn.end", { tools: records.map((r) => r.name), delegated: delegations.map((d) => d.bot) });
   o.send({ done: message });
+  // Long chat: fold the oldest messages into the summary now, after the reply, ready for the next turn.
+  if (cfg && recent.length + 1 >= KEEP + FOLD) void compact({ ...o, signal: undefined, trace: undefined }, { ...cfg, mark: undefined }).catch(() => {});
   return { message, error };
 }
 

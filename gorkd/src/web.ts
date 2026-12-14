@@ -5,10 +5,11 @@ import { secrets } from "./secrets";
 // ---- Web search (Brave Search API) and plain page reads ----
 
 const BRAVE = "brave-search-key";
+let braveKey: Promise<string | null> | undefined; // read once, kept in memory: it's checked on every turn
 export const webSecrets = {
-  get: async () => process.env.GORK_BRAVE_KEY ?? (await secrets.get(BRAVE).catch(() => null)),
-  set: (value: string) => secrets.set(BRAVE, value),
-  delete: () => secrets.delete(BRAVE).catch(() => false),
+  get: async () => process.env.GORK_BRAVE_KEY ?? (await (braveKey ??= secrets.get(BRAVE).catch(() => null))),
+  set: (value: string) => ((braveKey = undefined), secrets.set(BRAVE, value)),
+  delete: () => ((braveKey = undefined), secrets.delete(BRAVE).catch(() => false)),
 };
 export const webHttp = { fetch: (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }) };
 
