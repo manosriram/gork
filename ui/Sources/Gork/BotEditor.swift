@@ -253,11 +253,12 @@ struct BotEditor: View {
                     .buttonStyle(SecondaryButton(height: 30))
                     .fixedSize()
             }
+            VStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: 8), count: 7), spacing: 8) {
                 ForEach(Blocks.chars.filter { $0.id != Blocks.gork }, id: \.id) { ch in
                     let on = m.draft.character == ch.id
                     Button { m.draft.character = ch.id } label: {
-                        BlockAvatar(id: ch.id, size: 46, animated: false)
+                        BlockAvatar(id: ch.id, size: 46, animated: false, tint: Blocks.tint(m.draft.tone))
                             .frame(width: 52, height: 52)
                             .background(on ? t.selected : t.card, in: RoundedRectangle(cornerRadius: 13))
                             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(on ? t.ink : t.line, lineWidth: on ? 1.5 : 1))
@@ -267,6 +268,34 @@ struct BotEditor: View {
                     .accessibilityLabel(ch.name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
+            }
+            colours
+            }
+        }
+    }
+
+    /// Original (the character's own colours) or one of five pastels, saved as the bot's tone.
+    private var colours: some View {
+        let ch = Blocks.char(m.draft.character)
+        let can = Blocks.tintable(ch)
+        let own = Blocks.ownTone(ch)
+        let picked = !can || Blocks.tint(m.draft.tone) == nil ? own : m.draft.tone.uppercased()
+        return HStack(spacing: 10) {
+            ForEach([("Original", own)] + Blocks.tints.map { ($0.name, $0.hex) }, id: \.1) { name, hex in
+                let on = picked == hex
+                Button { m.draft.tone = hex } label: {
+                    Circle().fill(Color(hex: hex))
+                        .overlay(Circle().strokeBorder(.black.opacity(0.12)))
+                        .frame(width: 24, height: 24)
+                        .padding(3)
+                        .overlay(Circle().strokeBorder(on ? t.ink : .clear, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain).pointerCursor()
+                .disabled(!can && name != "Original")
+                .opacity(!can && name != "Original" ? 0.3 : 1)
+                .help(can || name == "Original" ? name : "\(ch.name) keeps its dark finish")
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }

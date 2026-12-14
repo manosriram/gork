@@ -26,6 +26,23 @@ enum Blocks {
         "butter": Mat(hi: rgb("#ffe7a3"), lo: rgb("#9c7420"), eye: Color(hex: "#3a2a08")),
         "lilac": Mat(hi: rgb("#d8ccff"), lo: rgb("#5a489c"), eye: Color(hex: "#1e1638")),
     ]
+    /// Colours a bot can wear, picked in its editor and saved as its tone. Any other tone keeps the character's own colours.
+    static let tints: [(name: String, hex: String, mat: Mat)] = [
+        ("Blush", "#FFD0E0", Mat(hi: rgb("#ffd0e0"), lo: rgb("#a3476b"), eye: Color(hex: "#3a0f22"))),
+        ("Peach", "#FFD8B8", Mat(hi: rgb("#ffd8b8"), lo: rgb("#b0612a"), eye: Color(hex: "#3a1c08"))),
+        ("Pistachio", "#E2F5B8", Mat(hi: rgb("#e2f5b8"), lo: rgb("#6a8a22"), eye: Color(hex: "#222c08"))),
+        ("Aqua", "#BDF0F0", Mat(hi: rgb("#bdf0f0"), lo: rgb("#2a7f86"), eye: Color(hex: "#0b2a2d"))),
+        ("Orchid", "#F3C9F2", Mat(hi: rgb("#f3c9f2"), lo: rgb("#8e3f8c"), eye: Color(hex: "#2e0c2d"))),
+    ]
+    static func tint(_ tone: String) -> Mat? { tints.first { $0.hex.caseInsensitiveCompare(tone) == .orderedSame }?.mat }
+    /// The dark, glowing characters stay dark: their white eyes would vanish on a pastel body.
+    static func tintable(_ ch: Char) -> Bool { !(mats[ch.parts[ch.main].m]?.glow ?? true) }
+    /// A character's own body colour, as a tone ("Original" in the editor).
+    static func ownTone(_ ch: Char) -> String {
+        let v = mats[ch.parts[ch.main].m]!.hi * 255
+        return String(format: "#%02X%02X%02X", Int(v.x.rounded()), Int(v.y.rounded()), Int(v.z.rounded()))
+    }
+
     static let light = simd_normalize(V(-0.45, 0.75, 0.85))
     static func shade(_ m: Mat, _ n: V) -> Color {
         let i = min(1, max(0, simd_dot(n, light)))
@@ -134,6 +151,8 @@ enum Blocks {
         let s: Surf; let pts: [UV]
         var fill: Color? = nil; var stroke: Color? = nil; var width = 0.0
         var glow = false; var blink: Double? = nil; var soft = false
+        /// Drawn in the body's eye colour, so it follows a tint.
+        var eye = false
     }
     struct Part {
         let F: [[V]]; let m: String; var glow = false
@@ -160,21 +179,21 @@ enum Blocks {
         for x in [-gap / 2, gap / 2] {
             switch kind {
             case "squircle":
-                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.8, size, size * 0.3), fill: col, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.8, size, size * 0.3), fill: col, glow: glow, blink: cy, eye: true))
                 if !glow { out.append(Decal(s: s, pts: ellipse(x + size * 0.16 + look.x, cy - size * 0.2 + look.y, size * 0.11, size * 0.11, 8), fill: .white, blink: cy)) }
             case "pill":
-                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.42, size, size * 0.21), fill: col, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.42, size, size * 0.21), fill: col, glow: glow, blink: cy, eye: true))
             case "round", "dot":
-                out.append(Decal(s: s, pts: ellipse(x, cy, kind == "dot" ? size / 2 : size * 0.42, size / 2), fill: col, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: ellipse(x, cy, kind == "dot" ? size / 2 : size * 0.42, size / 2), fill: col, glow: glow, blink: cy, eye: true))
                 if !glow { out.append(Decal(s: s, pts: ellipse(x + size * 0.14, cy - size * 0.16, size * 0.13, size * 0.13, 8), fill: .white, blink: cy)) }
             case "happy":
-                out.append(Decal(s: s, pts: arc(x, cy + size * 0.15, size * 0.5, up: true), stroke: col, width: size * 0.24, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: arc(x, cy + size * 0.15, size * 0.5, up: true), stroke: col, width: size * 0.24, glow: glow, blink: cy, eye: true))
             case "sleepy":
-                out.append(Decal(s: s, pts: arc(x, cy - size * 0.1, size * 0.5, up: false), stroke: col, width: size * 0.22, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: arc(x, cy - size * 0.1, size * 0.5, up: false), stroke: col, width: size * 0.22, glow: glow, blink: cy, eye: true))
             case "tri":
-                out.append(Decal(s: s, pts: tri(x, cy, size), fill: col, glow: glow, blink: cy))
+                out.append(Decal(s: s, pts: tri(x, cy, size), fill: col, glow: glow, blink: cy, eye: true))
             case "almond":
-                out.append(Decal(s: s, pts: almond(x, cy, size * 0.6, size * 0.42), fill: col, blink: cy))
+                out.append(Decal(s: s, pts: almond(x, cy, size * 0.6, size * 0.42), fill: col, blink: cy, eye: true))
                 out.append(Decal(s: s, pts: ellipse(x, cy, size * 0.07, size * 0.3, 8), fill: Color(hex: "#e9d27a"), blink: cy))
             default: break
             }
@@ -241,7 +260,7 @@ enum Blocks {
 
     static func char(_ id: String) -> Char { chars.first { $0.id == id } ?? chars[0] }
     /// Gork's own character.
-    static let gork = "block_obsidian"
+    static let gork = "block_screen"
     static func isBlock(_ character: String) -> Bool { character.hasPrefix("block_") }
     /// The character a bot wears: its own pick, or (for bots made before blocks) one chosen from its old look.
     static func resolve(_ character: String, tone: String) -> String {
@@ -308,9 +327,11 @@ enum Blocks {
 
     struct Item { var z: Double; var pts: [CGPoint]; var fill: Color?; var stroke: Color?; var width: CGFloat; var glow: Bool; var soft: Bool; var edge: Bool }
 
-    private static func collect(_ list: inout [Item], _ parts: [Part], _ decals: [Decal], _ o: O, blink: Double) {
-        for part in parts {
-            let m = mats[part.m]!
+    /// `tint` repaints every part in the body's material, and the eyes.
+    private static func collect(_ list: inout [Item], _ ch: Char, _ o: O, blink: Double, tint: Mat?) {
+        let body = ch.parts[ch.main].m
+        for part in ch.parts {
+            let m = tint != nil && part.m == body ? tint! : mats[part.m]!
             for (f, n0) in zip(part.F, part.N) {
                 let n = viewN(n0, o)
                 if n.z <= 0.0001 { continue }
@@ -320,7 +341,7 @@ enum Blocks {
             }
         }
         list.sort { $0.z < $1.z }
-        for d in decals {
+        for d in ch.decals {
             let c = d.pts.reduce(UV.zero, +) / Double(d.pts.count)
             if viewN(d.s.n(c.x, c.y), o).z <= 0.05 { continue }
             let pts = d.pts.map { q -> CGPoint in
@@ -328,12 +349,14 @@ enum Blocks {
                 let p = project(d.s.at(q.x, v), o)
                 return CGPoint(x: p.x, y: p.y)
             }
-            list.append(Item(z: .infinity, pts: pts, fill: d.fill, stroke: d.stroke, width: d.width * o.scale, glow: d.glow, soft: d.soft, edge: false))
+            let eye = d.eye ? tint?.eye : nil
+            list.append(Item(z: .infinity, pts: pts, fill: d.fill.map { eye ?? $0 }, stroke: d.stroke.map { eye ?? $0 }, width: d.width * o.scale, glow: d.glow, soft: d.soft, edge: false))
         }
     }
 
     /// Draws `ch` into a size×size square (the character stands on a ground line near the bottom).
-    static func draw(_ ctx: GraphicsContext, size: CGFloat, ch: Char, working: Bool, t: Double, seed: Int, blinkOnly: Bool = false) {
+    static func draw(_ ctx: GraphicsContext, size: CGFloat, ch: Char, working: Bool, t: Double, seed: Int, blinkOnly: Bool = false, tint: Mat? = nil) {
+        let tint = tintable(ch) ? tint : nil
         let p = pose(working: working, t: t, seed: seed, blinkOnly: blinkOnly)
         // Fit: as large as the shape allows (tall ones leave room to hop), centred in the square.
         let b = ch.box, sz = Double(size)
@@ -350,7 +373,7 @@ enum Blocks {
         }
         if p.split > 0 {
             // Typing: three flat dots in the character's material, bouncing in turn.
-            let m = mats[ch.parts[ch.main].m]!
+            let m = tint ?? mats[ch.parts[ch.main].m]!
             let hi = Color(red: m.hi.x, green: m.hi.y, blue: m.hi.z), lo = Color(red: m.lo.x, green: m.lo.y, blue: m.lo.z)
             // Sized and centred by the frame, not the character: a compact character's scale would push the outer dots (and glow) past the edge.
             let D = min(S, sz * 0.38), mid = sz / 2
@@ -376,7 +399,7 @@ enum Blocks {
         var o = p.o
         o.sx *= p.k; o.sy *= p.k; o.scale = S; o.dx = cx; o.dy = gy
         shadow(0, 0.62 * p.k, o.lift)
-        collect(&list, ch.parts, ch.decals, o, blink: p.blink)
+        collect(&list, ch, o, blink: p.blink, tint: tint)
         let glowW = max(1, size * 0.022)
         for it in list {
             var path = Path()
@@ -405,6 +428,8 @@ struct BlockAvatar: View {
     var animated = true
     /// Only blink, even while working: no working spin.
     var blinkOnly = false
+    /// The bot's colour, if it picked one (Blocks.tints).
+    var tint: Blocks.Mat? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// When the current working spell began: the work loop is timed from it, not from the wall clock.
     @State private var since = Date()
@@ -429,6 +454,6 @@ struct BlockAvatar: View {
 
     private func canvas(_ ch: Blocks.Char, t: Double, seed: Int? = nil) -> some View {
         let seed = seed ?? self.seed
-        return Canvas { ctx, s in Blocks.draw(ctx, size: s.width, ch: ch, working: working, t: t, seed: seed, blinkOnly: blinkOnly) }
+        return Canvas { ctx, s in Blocks.draw(ctx, size: s.width, ch: ch, working: working, t: t, seed: seed, blinkOnly: blinkOnly, tint: tint) }
     }
 }

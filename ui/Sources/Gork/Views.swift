@@ -380,7 +380,7 @@ struct ChatView: View {
             AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(bot.name).font(.ui(size: 16, weight: .bold))
+                    Text(bot.name).font(.ui(size: 16, weight: .bold)).lineLimit(1)
                     if root.bot(bot.id)?.auto_mode == true {
                         HStack(spacing: 3) {
                             Image(systemName: "bolt.fill").font(.ui(size: 8.5, weight: .bold))
@@ -397,6 +397,7 @@ struct ChatView: View {
                 .frame(height: 20)
                 Text(subtitle).font(.ui(size: 12.5, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
             }
+            .layoutPriority(1) // the name shortens before it disappears
             Spacer(minLength: 16)
             // This chat's title is the label of the past-chats menu, so it reads as "which chat am I in".
             Menu {
@@ -418,11 +419,12 @@ struct ChatView: View {
             .fixedSize()
             .disabled(model.conversations.isEmpty)
             .help("Past chats")
+            .accessibilityLabel(model.current != nil ? "Past chats, now in \(model.title)" : "Past chats")
             .pointerCursor()
             Button(action: model.newChat) { Image(systemName: "square.and.pencil") }
-                .buttonStyle(IconButton()).help("New chat").keyboardShortcut("n")
+                .buttonStyle(IconButton()).help("New chat").accessibilityLabel("New chat").keyboardShortcut("n")
             Button { root.editor = .init(bot: bot) } label: { Image(systemName: "slider.horizontal.3") }
-                .buttonStyle(IconButton()).help("Edit \(bot.name)")
+                .buttonStyle(IconButton()).help("Edit \(bot.name)").accessibilityLabel("Edit \(bot.name)")
         }
         .padding(.leading, 28).padding(.trailing, 20)
         .frame(height: 64)

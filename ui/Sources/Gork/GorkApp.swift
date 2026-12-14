@@ -262,9 +262,12 @@ struct Shell: View {
             switch root.route {
             case .home:
                 if let gork = root.master {
-                    HStack(spacing: 0) {
-                        ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id)
-                        TodayPanel()
+                    // Today needs 290pt; below that the chat would be squeezed past its header and clip the whole window.
+                    GeometryReader { g in
+                        HStack(spacing: 0) {
+                            ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id)
+                            if g.size.width >= 920 { TodayPanel() }
+                        }
                     }
                 }
             case .tasks:
@@ -316,16 +319,18 @@ private struct Sidebar: View {
             .buttonStyle(.plain).pointerCursor()
             .keyboardShortcut("\\", modifiers: .command)
             .help(collapsed ? "Show sidebar (⌘\\)" : "Hide sidebar (⌘\\)")
+            .accessibilityLabel(collapsed ? "Show sidebar" : "Hide sidebar")
             if collapsed {
-                VStack(spacing: 10) { GorkLogo(size: 36); toggle }.padding(.bottom, 14)
+                VStack(spacing: 10) { GorkLogo(size: 44); toggle }.padding(.bottom, 14)
             } else {
                 HStack(spacing: 10) {
-                    GorkLogo(size: 36)
+                    // Laid out in the nav icons' 36pt column (drawn a little wider), so the mark centres over the icons and the title starts where the labels do.
+                    GorkLogo(size: 44).frame(width: 36)
                     Text("gork").font(.ui(size: 20, weight: .bold)).tracking(-0.3)
                     Spacer(minLength: 0)
                     toggle
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 6)
                 .padding(.bottom, 18)
             }
 
@@ -339,7 +344,7 @@ private struct Sidebar: View {
             if collapsed {
                 Rectangle().fill(t.line).frame(width: 28, height: 1).padding(.vertical, 14)
             } else {
-                SectionLabel("Your bots").padding(.horizontal, 10).padding(.top, 22).padding(.bottom, 8)
+                SectionLabel("Your bots").padding(.horizontal, 6).padding(.top, 22).padding(.bottom, 8)
             }
 
             ScrollView {
@@ -349,7 +354,7 @@ private struct Sidebar: View {
                     }
                     Button { root.editor = .init(bot: nil) } label: {
                         row(on: false, label: "New bot") {
-                            Image(systemName: "plus").frame(width: 22)
+                            Image(systemName: "plus").frame(width: 36)
                             if !collapsed { Text("New bot") }
                         }
                     }
@@ -405,7 +410,7 @@ private struct Sidebar: View {
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             row(on: on, label: title) {
-                Image(systemName: icon).font(.ui(size: 14)).frame(width: 22)
+                Image(systemName: icon).font(.ui(size: 14)).frame(width: 36)
                 if !collapsed {
                     Text(title)
                     Spacer(minLength: 0)
@@ -421,7 +426,7 @@ private struct Sidebar: View {
             HStack(spacing: 10) { inner }
                 .font(.ui(size: 14, weight: on ? .semibold : .medium))
                 .foregroundStyle(on || hover ? t.ink : t.muted)
-                .padding(.horizontal, collapsed ? 0 : tall ? 6 : 10)
+                .padding(.horizontal, collapsed ? 0 : 6)
                 .frame(height: tall ? 50 : collapsed ? 44 : 36)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
                 .help(collapsed ? label : "")

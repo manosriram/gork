@@ -69,8 +69,24 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(if (on) cs.surfaceContainer else cs.surface)
                     .border(if (on) 1.5.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(16.dp))
                     .clickable(onClickLabel = ch.name) { look = listOf(ch.id, look[1], look[2]) }, contentAlignment = Alignment.Center) {
-                    BlockAvatar(ch.id, 48.dp, animated = false)
+                    BlockAvatar(ch.id, 48.dp, animated = false, tint = Blocks.tint(look[1]))
                 }
+            }
+        }
+        Label("Colour")
+        // Original (the character's own colours) or one of five pastels, saved as the bot's tone.
+        val ch = Blocks.char(look[0])
+        val can = Blocks.tintable(ch)
+        val own = Blocks.ownTone(ch)
+        val picked = if (!can || Blocks.tint(look[1]) == null) own else look[1].uppercase()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((label, hexValue) in listOf("Original" to own) + Blocks.tints.map { it.first to it.second }) {
+                val on = picked == hexValue
+                val enabled = can || label == "Original"
+                Box(Modifier.size(40.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
+                    .clickable(enabled = enabled, onClickLabel = label) { look = listOf(look[0], hexValue, look[2]) }.padding(5.dp)
+                    .clip(CircleShape).background(hex(hexValue).copy(alpha = if (enabled) 1f else 0.3f))
+                    .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
             }
         }
         }
