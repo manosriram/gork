@@ -317,11 +317,11 @@ private struct Sidebar: View {
             .keyboardShortcut("\\", modifiers: .command)
             .help(collapsed ? "Show sidebar (⌘\\)" : "Hide sidebar (⌘\\)")
             if collapsed {
-                VStack(spacing: 10) { GorkLogo(size: 28); toggle }.padding(.bottom, 14)
+                VStack(spacing: 10) { GorkLogo(size: 36); toggle }.padding(.bottom, 14)
             } else {
                 HStack(spacing: 10) {
-                    GorkLogo(size: 28)
-                    Text("gork").font(.ui(size: 17, weight: .bold)).tracking(-0.3)
+                    GorkLogo(size: 36)
+                    Text("gork").font(.ui(size: 20, weight: .bold)).tracking(-0.3)
                     Spacer(minLength: 0)
                     toggle
                 }
