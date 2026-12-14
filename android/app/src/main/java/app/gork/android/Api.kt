@@ -109,14 +109,20 @@ data class FileRef(val name: String, val url: String, val size: Long) {
     companion object { fun of(j: JSONObject) = FileRef(j.getString("name"), j.getString("url"), j.optLong("size")) }
 }
 
-data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null) {
+/** Gork handing a task to another bot: which bot, the task, and the bot's own chat for it. */
+data class Delegation(val id: String, val bot: String, val task: String, val conversation: Int) {
+    companion object { fun of(j: JSONObject) = Delegation(j.getString("id"), j.getString("bot"), j.optString("task"), j.optInt("conversation_id")) }
+}
+
+data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null,
+               val delegations: List<Delegation> = emptyList()) {
     /** When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise. */
     fun time(c: android.content.Context): String? = at?.let {
         if (android.text.format.DateUtils.isToday(it)) android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(it))
         else android.text.format.DateUtils.formatDateTime(c, it, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
     }
     companion object {
-        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")))
+        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of))
         // gorkd stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53".
         private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
     }
