@@ -133,7 +133,7 @@ struct TasksPage: View {
             }
         }
         .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
-        .frame(maxWidth: 1180, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: 1100, maxHeight: .infinity, alignment: .topLeading)
         .task(id: root.taskTick) { await m.load() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
         .onChange(of: m.tab) {

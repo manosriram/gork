@@ -230,10 +230,6 @@ struct ChatView: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: ChatModel
     private static var sentArg = false
-    /// Changes whenever a hand-off box appears or its bot moves on a step, so the chat can follow it.
-    private var handoffProgress: Int {
-        model.live.count + model.live.reduce(0) { n, d in n + (root.helperLive[d.conversation_id].map { $0.steps.count * 2 + ($0.text.isEmpty ? 0 : 1) } ?? 0) }
-    }
 
     private var subtitle: String {
         if bot.isMaster {
@@ -309,6 +305,7 @@ struct ChatView: View {
                     .frame(maxWidth: 820)
                     .frame(maxWidth: .infinity)
                 }
+                .scrollIndicators(.never) // a scroller gutter would shift messages off the composer's edges
                 // Open at the latest message and stay pinned there as replies grow.
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -325,7 +322,6 @@ struct ChatView: View {
                 .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: handoffProgress) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -402,21 +398,22 @@ struct ChatView: View {
                 Text(subtitle).font(.ui(size: 12.5, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
             }
             Spacer(minLength: 16)
-            if model.current != nil {
-                Text(model.title)
-                    .font(.ui(size: 13, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
-                    .frame(maxWidth: 220, alignment: .trailing)
-            }
+            // This chat's title is the label of the past-chats menu, so it reads as "which chat am I in".
             Menu {
                 ForEach(model.conversations) { c in
                     Button(c.title) { Task { await model.open(c.id) } }
                 }
             } label: {
-                Image(systemName: "clock")
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                    if model.current != nil {
+                        Text(model.title).font(.ui(size: 13, weight: .medium)).lineLimit(1).frame(maxWidth: 200, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: "chevron.down").font(.ui(size: 9, weight: .bold))
+                    }
+                }
             }
-            // A real menu drawn exactly like its IconButton neighbours (a borderless menu pads and thins its icon).
             .menuStyle(.button)
-            .buttonStyle(IconButton())
+            .buttonStyle(PillButton())
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(model.conversations.isEmpty)
@@ -501,7 +498,7 @@ private struct MessageRow: View {
                                 .textSelection(.enabled)
                             Text(time ?? "").font(.ui(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.72)
                         }
-                        .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, time == nil ? 11 : 8)
+                        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, time == nil ? 12 : 8)
                             .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
                             .foregroundStyle(t.onAccent)
                     }
@@ -511,7 +508,7 @@ private struct MessageRow: View {
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
                 AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working)
-                TextAndTime {
+                TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
                         // Text and call cards in the order they happened: the text after a call shows below its card.
@@ -608,6 +605,7 @@ private struct StepTicker: View {
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
             }
         }
+        .frame(height: 38, alignment: .bottom) // always two rows tall, so the chat doesn't jump as steps come in
         .clipped()
         .animation(.spring(duration: 0.5), value: shown)
     }
@@ -757,7 +755,8 @@ private struct FileChip: View {
 /// A message (bubble text, or a bot's whole reply) with its time under it on the right: as wide as the wider of the two (never wider than offered),
 /// so a short message stays a small bubble and a long one still wraps. An empty time takes no room.
 private struct TextAndTime: Layout {
-    private let gap: CGFloat = 3
+    private let gap: CGFloat = 4
+    var leading = false // a reply's time sits under where it starts; a bubble's in its corner
     private func sizes(_ width: CGFloat?, _ s: Subviews) -> (CGSize, CGSize) {
         let time = s[1].sizeThatFits(.unspecified)
         return (s[0].sizeThatFits(.init(width: width, height: nil)), time.width > 0 ? time : .zero)
@@ -769,7 +768,7 @@ private struct TextAndTime: Layout {
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (text, time) = sizes(r.width, subviews)
         subviews[0].place(at: r.origin, proposal: .init(width: r.width, height: text.height))
-        subviews[1].place(at: CGPoint(x: r.maxX - time.width, y: r.minY + text.height + gap), proposal: .init(time))
+        subviews[1].place(at: CGPoint(x: leading ? r.minX : r.maxX - time.width, y: r.minY + text.height + gap), proposal: .init(time))
     }
 }
 
