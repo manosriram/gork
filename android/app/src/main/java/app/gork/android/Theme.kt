@@ -17,26 +17,26 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Soft clay · Tangerine (design canvas, "Android UI kit" B2). primary is the deep end of the orange gradient,
-// secondary its light end; onPrimary is dark ink, which reads better on orange than white.
+// Quiet (design canvas, "Android redesign C · Stage"): white and warm greys, near-black for actions.
+// Colour comes from the bots' avatars, not the chrome. primary is the action ink; primaryContainer the soft grey fill.
 private val Light = lightColorScheme(
-    primary = Color(0xFFFF8A3D), onPrimary = Color(0xFF3A1E08), secondary = Color(0xFFFFB27A), onSecondary = Color(0xFF3A1E08),
-    primaryContainer = Color(0xFFFFE7D3), onPrimaryContainer = Color(0xFFB4520F),
-    background = Color(0xFFFFF9F2), onBackground = Color(0xFF2A1E16),
-    surface = Color.White, onSurface = Color(0xFF2A1E16), surfaceVariant = Color(0xFFFFF4EA), onSurfaceVariant = Color(0xFF85736A),
-    surfaceContainer = Color(0xFFFBF2E8), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFFFBF7),
-    outline = Color(0xFFF0E1D4), outlineVariant = Color(0xFFF3E8DD), inverseSurface = Color(0xFF3A2A20), inverseOnSurface = Color.White,
-    error = Color(0xFFE5484D), errorContainer = Color(0xFFFFE3E3), onErrorContainer = Color(0xFF7A1010),
-    tertiary = Color(0xFF3DBE62), scrim = Color(0xFFA05A28),
+    primary = Color(0xFF1F1B18), onPrimary = Color.White, secondary = Color(0xFF3A332E), onSecondary = Color.White,
+    primaryContainer = Color(0xFFF4F0EC), onPrimaryContainer = Color(0xFF1F1B18),
+    background = Color.White, onBackground = Color(0xFF1F1B18),
+    surface = Color.White, onSurface = Color(0xFF1F1B18), surfaceVariant = Color(0xFFF4F0EC), onSurfaceVariant = Color(0xFF6F665F),
+    surfaceContainer = Color(0xFFF4F0EC), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFAF8F6),
+    outline = Color(0xFFD9D1CA), outlineVariant = Color(0xFFEEE8E2), inverseSurface = Color(0xFF1F1B18), inverseOnSurface = Color.White,
+    error = Color(0xFFC92A2A), errorContainer = Color(0xFFFDECEC), onErrorContainer = Color(0xFF7A1010),
+    tertiary = Color(0xFF2F9E44), scrim = Color.Black,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFFF9A55), onPrimary = Color(0xFF2A1405), secondary = Color(0xFFFFB27A), onSecondary = Color(0xFF2A1405),
-    primaryContainer = Color(0xFF4A2E1C), onPrimaryContainer = Color(0xFFFFB27A),
-    background = Color(0xFF1B1512), onBackground = Color(0xFFF6EDE6),
-    surface = Color(0xFF29211C), onSurface = Color(0xFFF6EDE6), surfaceVariant = Color(0xFF332A24), onSurfaceVariant = Color(0xFFB3A398),
-    surfaceContainer = Color(0xFF221B17), surfaceContainerHigh = Color(0xFF2E2520), surfaceContainerLow = Color(0xFF1F1915),
-    outline = Color(0xFF433730), outlineVariant = Color(0xFF3A302A), inverseSurface = Color(0xFFF6EDE6), inverseOnSurface = Color(0xFF2A1E16),
+    primary = Color(0xFFF3EEE9), onPrimary = Color(0xFF161412), secondary = Color(0xFFD9D1CA), onSecondary = Color(0xFF161412),
+    primaryContainer = Color(0xFF2A2622), onPrimaryContainer = Color(0xFFF3EEE9),
+    background = Color(0xFF161412), onBackground = Color(0xFFF3EEE9),
+    surface = Color(0xFF161412), onSurface = Color(0xFFF3EEE9), surfaceVariant = Color(0xFF2A2622), onSurfaceVariant = Color(0xFFA89F97),
+    surfaceContainer = Color(0xFF221F1C), surfaceContainerHigh = Color(0xFF2A2622), surfaceContainerLow = Color(0xFF1B1916),
+    outline = Color(0xFF4A433E), outlineVariant = Color(0xFF332E2A), inverseSurface = Color(0xFFF3EEE9), inverseOnSurface = Color(0xFF161412),
     error = Color(0xFFFF7A7E), errorContainer = Color(0xFF5C1717), onErrorContainer = Color(0xFFFFE3E3),
     tertiary = Color(0xFF5DD37E), scrim = Color.Black,
 )
@@ -52,7 +52,7 @@ private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track
     fontFamily = Rounded, fontWeight = FontWeight(weight), letterSpacing = track.sp,
     fontSize = size?.sp ?: fontSize, lineHeight = line?.sp ?: lineHeight,
 )
-// Clay type: extra-bold titles, heavy labels, semi-bold body (thin text looks lost next to puffy controls).
+// Bold titles and labels over a plain body.
 private val Type = Typography(
     displaySmall = base.displaySmall.r(800, track = -1.0),
     headlineLarge = base.headlineLarge.r(800, track = -0.8),
@@ -61,9 +61,9 @@ private val Type = Typography(
     titleLarge = base.titleLarge.r(800, 21, 27, -0.3),
     titleMedium = base.titleMedium.r(800, 16, 22),
     titleSmall = base.titleSmall.r(800),
-    bodyLarge = base.bodyLarge.r(600, 16, 23),
-    bodyMedium = base.bodyMedium.r(600, 14, 20),
-    bodySmall = base.bodySmall.r(600, 12, 17),
+    bodyLarge = base.bodyLarge.r(500, 16, 23),
+    bodyMedium = base.bodyMedium.r(500, 14, 20),
+    bodySmall = base.bodySmall.r(500, 12, 17),
     labelLarge = base.labelLarge.r(800, 14, 20),
     labelMedium = base.labelMedium.r(700, 12, 16),
     labelSmall = base.labelSmall.r(800, 11, 16, 0.8),
