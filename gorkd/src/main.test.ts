@@ -338,13 +338,13 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
   }
 });
 
-test("bots move onto aura avatars once, and keep later changes", () => {
+test("bots move onto block characters once, and keep later changes", () => {
   const path = `${tmpdir()}/gork-aura-${Date.now()}.db`;
   const first = openDb(path);
-  expect(first.bot("gork")).toMatchObject({ character: "aura_gork", tone: "#FF9A62" });
-  expect(first.bot("mail")!.character).toBe("aura_pill");
-  first.updateBot("mail", { character: "aura_star" });
-  expect(openDb(path).bot("mail")!.character).toBe("aura_star"); // reopening doesn't redo it
+  expect(first.bot("gork")!.character).toBe("block_obsidian");
+  expect(first.bot("mail")!.character).toBe("block_cube");
+  first.updateBot("mail", { character: "block_moon" });
+  expect(openDb(path).bot("mail")!.character).toBe("block_moon"); // reopening doesn't redo it
 });
 
 test("files attached in chat are saved, linked on the message, and read by the model", async () => {
@@ -381,11 +381,11 @@ test("Gork's glass-core avatar is Gork's alone", async () => {
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   const put = (id: string, body: object) => fetch(`${server.url}api/bots/${id}`, { method: "PUT", body: JSON.stringify(body) });
   try {
-    const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "aura_gork" }) });
+    const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "block_obsidian" }) });
     expect(made.status).toBe(400);
-    expect((await put("mail", { character: "aura_gork" })).status).toBe(400);
-    expect((await put("gork", { character: "aura_star", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
-    expect(db.bot("gork")).toMatchObject({ character: "aura_gork", tone: "#FF9A62" }); // Gork keeps its own
+    expect((await put("mail", { character: "block_obsidian" })).status).toBe(400);
+    expect((await put("gork", { character: "block_moon", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
+    expect(db.bot("gork")!.character).toBe("block_obsidian"); // Gork keeps its own
   } finally {
     server.stop(true);
   }

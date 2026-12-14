@@ -13,9 +13,8 @@ final class BotEditorModel: ObservableObject {
     init(bot: Bot?) {
         original = bot
         var d = bot.map(BotDraft.init) ?? BotDraft()
-        if bot == nil, let first = AvatarArt.presetSets(tone: "", character: "").first?.items.first {
-            d.tone = first.tone; d.shape = first.shape; d.mood = first.mood; d.character = first.character
-        }
+        if bot == nil { d.character = Blocks.chars[0].id }
+        else if !Blocks.isBlock(d.character) { d.character = Blocks.resolve(d.character, tone: d.tone) }
         draft = d
         modelOverride = bot?.model ?? ""
     }
@@ -37,16 +36,7 @@ final class BotEditorModel: ObservableObject {
     }
 
     func surprise() {
-        let current = AvatarArt.presets.filter { !isPicked($0) }
-        pick(current.randomElement()!)
-    }
-
-    func pick(_ p: AvatarPreset) {
-        draft.tone = p.tone; draft.shape = p.shape; draft.mood = p.mood; draft.character = p.character
-    }
-
-    func isPicked(_ p: AvatarPreset) -> Bool {
-        p.tone.caseInsensitiveCompare(draft.tone) == .orderedSame && p.character == draft.character
+        draft.character = Blocks.chars.filter { $0.id != draft.character && $0.id != Blocks.gork }.randomElement()!.id
     }
 
     func toggle(_ skill: String) {
@@ -111,7 +101,7 @@ struct BotEditor: View {
                     Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
                         .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
                     if m.original?.isMaster == true { // Gork keeps its own avatar
-                        AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: m.draft.character, size: 96)
+                        AvatarView(tone: m.draft.tone, character: Blocks.gork, size: 96)
                     } else {
                         looks
                     }
@@ -179,7 +169,7 @@ struct BotEditor: View {
             SectionLabel("Preview")
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: m.draft.character, size: 44)
+                    AvatarView(tone: m.draft.tone, character: m.original?.isMaster == true ? Blocks.gork : m.draft.character, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.ui(size: 16, weight: .bold))
                         Text("\(m.draft.skills.count) skills · \(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "")")
@@ -202,7 +192,7 @@ struct BotEditor: View {
             }
             if let warning = m.switchWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.ui(size: 12)).foregroundStyle(Color(hex: "#D9480F"))
+                    .font(.ui(size: 12)).foregroundStyle(Color(hex: "#B8761F"))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: 12)).foregroundStyle(t.muted)
@@ -217,7 +207,7 @@ struct BotEditor: View {
             }
             .padding(12)
             .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Color(hex: "#E8590C").opacity(0.5) : t.line))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Color(hex: "#D08A2E").opacity(0.5) : t.line))
             if let error = m.error {
                 Text(error).font(.ui(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
@@ -257,31 +247,24 @@ struct BotEditor: View {
     private var looks: some View {
         HStack(alignment: .top, spacing: 22) {
             VStack(spacing: 14) {
-                AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, character: m.draft.character, size: 96)
+                AvatarView(tone: m.draft.tone, character: m.draft.character, size: 112)
                 Button { m.surprise() } label: { Label("Surprise me", systemImage: "dice") }
                     .buttonStyle(SecondaryButton(height: 30))
                     .fixedSize()
             }
-            .padding(.top, 10)
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(AvatarArt.presetSets(tone: m.draft.tone, character: m.draft.character), id: \.title) { set in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(set.title).font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 52, alignment: .leading).padding(.top, 18)
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 8), count: 5), spacing: 8) {
-                        ForEach(set.items) { preset in
-                            let on = m.isPicked(preset)
-                            Button { m.pick(preset) } label: {
-                                AuraAvatar(tone: preset.tone, shape: preset.character, size: 44)
-                                    .frame(width: 58, height: 58)
-                                    .background(on ? t.accent.opacity(0.14) : t.card, in: RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? t.accent : t.line, lineWidth: on ? 2 : 1))
-                            }
-                            .buttonStyle(.plain).pointerCursor()
-                            .help("\(preset.name) · \(preset.kind)")
-                            .accessibilityLabel("\(preset.name), \(preset.kind)")
-                        }
-                        }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: 8), count: 7), spacing: 8) {
+                ForEach(Blocks.chars.filter { $0.id != Blocks.gork }, id: \.id) { ch in
+                    let on = m.draft.character == ch.id
+                    Button { m.draft.character = ch.id } label: {
+                        BlockAvatar(id: ch.id, size: 46, animated: false)
+                            .frame(width: 52, height: 52)
+                            .background(on ? t.selected : t.card, in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(on ? t.ink : t.line, lineWidth: on ? 1.5 : 1))
                     }
+                    .buttonStyle(.plain).pointerCursor()
+                    .help("\(ch.name) · \(ch.note)")
+                    .accessibilityLabel(ch.name)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }

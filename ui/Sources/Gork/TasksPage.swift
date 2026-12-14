@@ -22,8 +22,8 @@ private func duration(_ run: TaskRun) -> String? {
 private func statusColor(_ status: String) -> Color {
     switch status {
     case "ok": Color(hex: "#2F9E44")
-    case "error": Color(hex: "#E8590C")
-    default: Color(hex: "#4F46E5")
+    case "error": Color(hex: "#D08A2E")
+    default: Color(hex: "#8A8A93")
     }
 }
 
@@ -115,7 +115,7 @@ struct TasksPage: View {
             .textSelection(.enabled)
             tabs
             if let error = m.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Color(hex: "#E8590C")).textSelection(.enabled)
+                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Color(hex: "#D08A2E")).textSelection(.enabled)
             }
             if m.loaded && m.items(m.tab).isEmpty {
                 empty
@@ -193,7 +193,7 @@ struct TasksPage: View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
         return HStack(spacing: 14) {
-            if let bot { AvatarView(bot: bot, size: 38, working: task.running) }
+            if let bot { AvatarView(bot: bot, size: 38, working: task.running, idle: false) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
                 Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
@@ -235,7 +235,7 @@ struct TasksPage: View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                if let bot { AvatarView(bot: bot, size: 46, working: task.running) }
+                if let bot { AvatarView(bot: bot, size: 46, working: task.running, idle: false) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(task.title).font(.ui(size: 17, weight: .bold)).textSelection(.enabled)
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 13)).foregroundStyle(t.muted)

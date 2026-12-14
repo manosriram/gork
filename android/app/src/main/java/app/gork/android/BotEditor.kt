@@ -35,7 +35,7 @@ private val AUTONOMY = listOf(
 fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> Unit) {
     var name by remember { mutableStateOf(bot?.name ?: "") }
     var persona by remember { mutableStateOf(bot?.persona ?: "") }
-    var look by remember { mutableStateOf(bot?.let { listOf(it.character, it.tone, it.mood) } ?: listOf(auraShapes[0].first, auraPalettes[0][1], "happy")) }
+    var look by remember { mutableStateOf(bot?.let { listOf(if (it.isMaster) Blocks.GORK else Blocks.resolve(it.character, it.tone), it.tone, it.mood) } ?: listOf(Blocks.chars[0].id, "#8A8A93", "happy")) }
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }
     var autonomy by remember { mutableStateOf(bot?.autonomy ?: "balanced") }
     var saving by remember { mutableStateOf(false) }
@@ -63,14 +63,13 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
         if (bot?.isMaster != true) { // Gork keeps its own avatar
         Label("Avatar")
-        // The ten auras as designed, each shape with its own colour.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((shape, pal) in auraShapes.zip(auraPalettes)) {
-                val (id, label) = shape; val tone = pal[1]
-                val on = look[0] == id && look[1].equals(tone, true)
-                Box(Modifier.size(60.dp).then(if (on) Modifier.background(cs.surface, CircleShape).border(2.dp, cs.primary, CircleShape) else Modifier)
-                    .clip(CircleShape).clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, "happy") }.padding(6.dp)) {
-                    AuraAvatar(tone, id, 48.dp)
+            for (ch in Blocks.chars.filter { it.id != Blocks.GORK }) {
+                val on = look[0] == ch.id
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(if (on) cs.surfaceContainer else cs.surface)
+                    .border(if (on) 1.5.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = ch.name) { look = listOf(ch.id, look[1], look[2]) }, contentAlignment = Alignment.Center) {
+                    BlockAvatar(ch.id, 48.dp, animated = false)
                 }
             }
         }

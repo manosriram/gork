@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { runTurn } from "./agent";
 import { startTrace } from "./trace";
-import { openDb, validateBot, type BotInput, type Db } from "./db";
+import { GORK_BLOCK, openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
@@ -98,10 +98,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           const v = validateBot(await req.json().catch(() => null), false);
           if (typeof v === "string") return bad(v);
-          if (v.character === "aura_gork") return bad("That avatar is Gork's own");
+          if (v.character === GORK_BLOCK || v.character === "aura_gork") return bad("That avatar is Gork's own");
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
-          const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "none", skills: [], autonomy: "auto", auto_mode: false, model: null };
+          const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "block_cube", skills: [], autonomy: "auto", auto_mode: false, model: null };
           return json(db.createBot({ ...defaults, ...v } as BotInput), 201);
         },
       },
@@ -117,7 +117,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const v = validateBot(await req.json().catch(() => null), true);
           if (typeof v === "string") return bad(v);
           if (current.is_master) { delete v.character; delete v.tone; } // Gork keeps its own avatar
-          else if (v.character === "aura_gork") return bad("That avatar is Gork's own");
+          else if (v.character === GORK_BLOCK || v.character === "aura_gork") return bad("That avatar is Gork's own");
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
           const bot = db.updateBot(req.params.id, v);

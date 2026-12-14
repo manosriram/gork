@@ -1,5 +1,6 @@
-<!-- Themed (monochrome) icon: Gork's glass orb as a silhouette, face cut out. -->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed (monochrome) icon: Gork's cube as a silhouette, its two eyes cut out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-        android:pathData="M54,32 a22,22 0 1,0 0.01,0 Z M45,51 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M57,51 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M50,58 Q54,62 58,58 Q54,60 50,58 Z" />
+        android:pathData="M54,32 L73,43 L73,65 L54,76 L35,65 L35,43 Z M41.5,50 L44.5,51.7 L44.5,59.7 L41.5,58 Z M47.5,53.5 L50.5,55.2 L50.5,63.2 L47.5,61.5 Z" />
 </vector>

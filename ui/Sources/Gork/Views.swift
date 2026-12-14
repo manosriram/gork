@@ -296,7 +296,7 @@ struct ChatView: View {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .font(.ui(size: 13))
                                 .textSelection(.enabled)
-                                .foregroundStyle(Color(hex: "#E8590C"))
+                                .foregroundStyle(Color(hex: "#D08A2E"))
                                 .padding(.leading, Reply.indent)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -388,8 +388,8 @@ struct ChatView: View {
                         }
                         .frame(height: 18)
                         .padding(.horizontal, 7)
-                        .background(Color(hex: "#E8590C").opacity(0.12), in: Capsule())
-                        .foregroundStyle(Color(hex: "#D9480F"))
+                        .background(Color(hex: "#D08A2E").opacity(0.12), in: Capsule())
+                        .foregroundStyle(Color(hex: "#B8761F"))
                         .fixedSize()
                         .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
                     }
@@ -507,7 +507,7 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working)
+                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, idle: false)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
@@ -550,7 +550,7 @@ private struct HandoffCard: View {
         let bot = root.bot(botId)
         HStack(spacing: Reply.gap) {
             Group {
-                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working") } else { Color.clear }
+                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working", idle: false) } else { Color.clear }
             }
             .frame(width: Reply.icon, height: Reply.icon)
             // The live step sits under the title, in the same column.
@@ -593,7 +593,7 @@ private struct StepTicker: View {
                     Group {
                         switch s.status {
                         case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#E8590C"))
+                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#D08A2E"))
                         default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
                         }
                     }
@@ -812,14 +812,14 @@ struct ShellCardView: View {
     private var email: Bool { card.kind != nil } // an email/calendar/browser action rather than a command
     private var status: (String, Color) {
         switch card.status {
-        case "pending": return ("Waiting for your OK", Color(hex: "#E8590C"))
+        case "pending": return ("Waiting for your OK", Color(hex: "#D08A2E"))
         case "running": return (email ? "Working…" : "Running…", t.muted)
         case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
         case "stopped": return ("Stopped by you", t.muted)
         default:
             if email { return (card.output ?? "Done", Color(hex: "#2F9E44")) }
-            guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#E8590C")) }
-            return code == 0 ? ("Done", Color(hex: "#2F9E44")) : ("Finished with exit code \(code)", Color(hex: "#E8590C"))
+            guard let code = card.exit_code else { return ("Stopped: took too long", Color(hex: "#D08A2E")) }
+            return code == 0 ? ("Done", Color(hex: "#2F9E44")) : ("Finished with exit code \(code)", Color(hex: "#D08A2E"))
         }
     }
 
@@ -861,7 +861,7 @@ struct ShellCardView: View {
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Color(hex: "#E8590C").opacity(0.5) : t.line))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Color(hex: "#D08A2E").opacity(0.5) : t.line))
     }
 }
 
@@ -938,7 +938,7 @@ private struct StepsView: View {
                         Group {
                             switch s.status {
                             case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-                            case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#E8590C"))
+                            case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#D08A2E"))
                             default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
                             }
                         }

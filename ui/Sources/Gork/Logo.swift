@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: Gork's own avatar (the glass core) on a warm cream tile.
+/// The Gork mark: Gork's own block character on a graphite tile.
 /// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin and shadow (for the Dock / app switcher).
 struct GorkLogo: View {
     var size: CGFloat
@@ -20,14 +20,14 @@ struct GorkLogo: View {
             if appIcon {
                 var shadow = ctx
                 shadow.addFilter(.shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 1.5))
-                shadow.fill(tile, with: .color(Color(hex: "#FFE3D1")))
+                shadow.fill(tile, with: .color(Color(hex: "#0B0B0C")))
             }
-            ctx.fill(tile, with: .linearGradient(Gradient(colors: [Color(hex: "#FFF4EA"), Color(hex: "#FFE3D1")]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 100)))
-            // Gork's own avatar, the glass core, resting on the tile.
+            ctx.fill(tile, with: .linearGradient(Gradient(colors: [Color(hex: "#232327"), Color(hex: "#0B0B0C")]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 100)))
+            ctx.stroke(tile, with: .color(.white.opacity(0.08)), lineWidth: 1)
+            // Gork's own character, standing on the tile.
             var g = ctx
-            g.translateBy(x: 12, y: 9)
-            g.scaleBy(x: 0.76, y: 0.76)
-            Aura.draw(g, size: 100, shape: Aura.gork, tone: Aura.gorkTone, state: .idle, t: nil)
+            g.translateBy(x: 16, y: 14)
+            Blocks.draw(g, size: 68, ch: Blocks.char(Blocks.gork), working: false, t: 0.3, seed: 0)
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")
