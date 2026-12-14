@@ -183,6 +183,31 @@ export const shellTool: Tool = {
 };
 
 /** Runs a shell tool call, asking for approval when needed. `card` streams the card's state to the chat. */
+// One read-only look at this server's health, so "is everything ok?" doesn't take six commands and six approvals.
+export const healthTool: Tool = {
+  type: "function",
+  function: {
+    name: "server_health",
+    description: "A quick health check of the machine gorkd runs on: uptime and load, disk, memory, temperatures, failed services, and Docker containers and k3s pods that aren't running. Read-only.",
+    parameters: { type: "object", properties: {} },
+  },
+};
+const HEALTH: [string, string][] = [
+  ["Uptime and load", "uptime"],
+  ["Disk", "df -h -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null"],
+  ["Memory", "free -h"],
+  ["Temperatures", "sensors 2>/dev/null | grep -E '^(Package id|Tctl|Tdie|Composite|CPU)' | head -6"],
+  ["Failed services", "systemctl --failed --no-legend --plain 2>/dev/null"],
+  // Hides "Up 3 days" and "Up 3 days (healthy)"; keeps exited, restarting, unhealthy and still-starting ones.
+  ["Containers not running or unhealthy", "{ docker ps -a --format '{{.Names}} | {{.Status}}' 2>/dev/null || sudo -n docker ps -a --format '{{.Names}} | {{.Status}}' 2>/dev/null; } | grep -vE ' [|] Up [^(]*$| [|] Up .*[(]healthy[)]$'"],
+  ["k3s pods not running", "{ kubectl get pods -A --no-headers 2>/dev/null || sudo -n k3s kubectl get pods -A --no-headers 2>/dev/null; } | awk '$4 != \"Running\" && $4 != \"Completed\"'"],
+];
+export async function runHealth(): Promise<string> {
+  const parts = await Promise.all(HEALTH.map(async ([title, cmd]) => [title, (await runShell(cmd, 20)).output.trim()] as const));
+  const shown = parts.map(([t, o]) => `${t}:\n${o || (/not running|Failed/.test(t) ? "none" : "(not available)")}`);
+  return cap(shown.join("\n\n"));
+}
+
 export async function runShellTool(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<{ result: string; card?: ShellCard }> {
   let args: { command?: unknown; reason?: unknown; timeout_sec?: unknown };
   try {

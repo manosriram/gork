@@ -1,0 +1,129 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { calc, convert, everydayHttp, worldTime } from "./everyday";
+import { num, parseCsv, runFileTool, summarize } from "./filetools";
+import { fileAt, parseTxn, saveUpload, spendingReport } from "./phone";
+
+let dir = "", prev: string | undefined;
+beforeAll(() => ((prev = process.env.GORK_DATA), (process.env.GORK_DATA = dir = mkdtempSync(join(tmpdir(), "gork-tools-")))));
+afterAll(() => ((process.env.GORK_DATA = prev), rmSync(dir, { recursive: true, force: true })));
+const tool = (name: string, args: object) => runFileTool({ id: "c", name, arguments: JSON.stringify(args) });
+const has = (cmd: string) => !!Bun.which(cmd);
+// A 1×1 red PNG.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
+const upload = (name: string, body: Uint8Array | string, mime = "application/octet-stream") => (saveUpload(name, typeof body === "string" ? new TextEncoder().encode(body) : body, mime) as { url: string }).url;
+
+test("calculate: precedence, powers, functions, group separators, and no eval", () => {
+  expect(calc("2 + 3 * 4")).toBe(14);
+  expect(calc("(1249.50 + 380) * 0.18")).toBeCloseTo(293.31, 10);
+  expect(calc("-2^2")).toBe(-4);
+  expect(calc("2^3^2")).toBe(512);
+  expect(calc("1,24,500 / 12")).toBeCloseTo(10375, 10);
+  expect(calc("3 x 4 + exp(0)")).toBe(13);
+  expect(calc("sqrt(16) + abs(-2) + 10 % 4")).toBe(8);
+  expect(calc("18% of 500")).toBe(90);
+  expect(() => calc("1/0")).toThrow(/finite/);
+  expect(() => calc("process.exit()")).toThrow(/unknown/);
+  expect(() => calc("2 +")).toThrow(/ends too soon/);
+});
+
+test("convert_units: units, temperature, mismatches, and currency through the rates service", async () => {
+  expect(await convert(10, "km", "mi")).toBe("10 km = 6.213711922 mi");
+  expect(await convert(100, "F", "C")).toBe("100 F = 37.78 C");
+  expect(await convert(1, "GiB", "MB")).toBe("1 GiB = 1073.741824 MB");
+  await expect(convert(1, "kg", "km")).rejects.toThrow(/weight .* length/);
+  const real = everydayHttp.fetch;
+  everydayHttp.fetch = async (url) => (expect(url).toContain("from=USD&to=INR"), Response.json({ date: "2026-12-14", rates: { INR: 84.5 } }));
+  try {
+    expect(await convert(12, "usd", "inr")).toContain("12 USD = 1014.00 INR");
+  } finally {
+    everydayHttp.fetch = real;
+  }
+});
+
+test("world_time converts a wall time between zones, across a date line", () => {
+  const now = Date.UTC(2026, 11, 15, 6, 0); // 15 Dec, 11:30 in Kolkata
+  const out = worldTime(["America/New_York", "Asia/Tokyo"], "09:00", "Asia/Kolkata", now);
+  expect(out).toContain("America/New_York: Mon 14 Dec at 22:30 (UTC-05:00)");
+  expect(out).toContain("Asia/Tokyo: Tue 15 Dec at 12:30 (UTC+09:00)");
+  expect(() => worldTime(["Mars/Base"], undefined, "Asia/Kolkata")).toThrow(/unknown zone/);
+});
+
+test("spreadsheet: CSV quirks, amounts, and grouped totals", () => {
+  const rows = parseCsv('Date,Payee,Amount\r\n1 Dec,"Swiggy, Inc",₹1,250.50\n2 Dec,Uber,(300)\n3 Dec,Swiggy, Inc,49.5\n');
+  expect(rows[1]).toEqual(["1 Dec", "Swiggy, Inc", "₹1", "250.50"]); // an unquoted comma in an amount splits it: the summary says so by not adding it
+  const ok = parseCsv('Date,Payee,Amount\n1 Dec,"Swiggy, Inc","₹1,250.50"\n2 Dec,Uber,(300)\n3 Dec,"Swiggy, Inc",49.5\n');
+  expect(num("₹1,250.50")).toBe(1250.5);
+  expect(num("(300)")).toBe(-300);
+  expect(num("Dec")).toBeNaN();
+  const s = summarize(ok, "payee", "amount");
+  expect(s).toContain("3 rows");
+  expect(s).toContain("Amount: total 1000");
+  expect(s).toContain("- Swiggy, Inc: 1300 (2 rows)");
+  expect(() => summarize(ok, "shop", "amount")).toThrow(/no column "shop"/);
+});
+
+test("phone_spending reads bank and UPI texts, skips OTPs and reminders, and counts a payment texted twice once", () => {
+  expect(parseTxn("Rs.450.00 debited from A/c XX1234 on 14-12-26 to VPA swiggy@axis UPI Ref 1234")).toEqual({ amount: 450, kind: "debit", payee: "swiggy@axis" });
+  expect(parseTxn("INR 2,000.00 spent on HDFC Bank Card XX99 at AMAZON PAY on 2026-12-13. Avl Lmt INR 50,000")).toEqual({ amount: 2000, kind: "debit", payee: "AMAZON PAY" });
+  expect(parseTxn("Your a/c XX12 is credited with Rs 15,000.00 by NEFT from ACME CORP on 01-12")).toMatchObject({ amount: 15000, kind: "credit", payee: "ACME CORP" });
+  expect(parseTxn("123456 is your OTP for a txn of Rs 999 at FLIPKART")).toBeNull();
+  expect(parseTxn("Your bill of Rs 1200 is due on 20-12")).toBeNull();
+  const t = Date.UTC(2026, 11, 14, 10);
+  const report = spendingReport([
+    { from: "AX-HDFCBK", body: "Rs.450.00 debited from A/c XX1234 to VPA swiggy@axis UPI Ref 1", at: t, sent: false },
+    { from: "GPAY", body: "You paid Rs 450 to swiggy@axis", at: t + 60_000, sent: false },
+    { from: "AX-HDFCBK", body: "INR 2,000.00 spent on Card XX99 at AMAZON PAY on 2026-12-13", at: t - 86_400_000, sent: false },
+    { from: "AX-HDFCBK", body: "Rs 15,000 credited to a/c XX12 by NEFT from ACME CORP", at: t, sent: false },
+  ], 30);
+  expect(report).toContain("Spent: ₹2,450 in 2 payments. Received: ₹15,000 in 1.");
+  expect(report).toContain("- AMAZON PAY: ₹2,000 (1)");
+});
+
+test("file tools refuse links that aren't chat files and formats they can't make", async () => {
+  expect((await tool("image_convert", { file: "/api/files/nope.png", to: "jpg" })).result).toMatch(/^Error: no file/);
+  expect((await tool("image_convert", { file: upload("dot.png", PNG), to: "bmp" })).result).toMatch(/^Error: can't convert to "bmp"/);
+  expect((await tool("pdf_tool", { action: "pages", files: [upload("a.pdf", "x")], pages: "1;rm -rf" })).result).toMatch(/isn't a page list/);
+  expect((await tool("media_tool", { action: "trim", file: upload("a.mp4", "x"), start: "1:00; reboot" })).result).toMatch(/isn't a time/);
+  expect((await tool("download", { url: "file:///etc/passwd" })).result).toMatch(/only http and https/);
+});
+
+test.skipIf(!has("python3"))("zip and unzip round-trip, with names kept and duplicate names told apart", async () => {
+  const a = upload("notes.txt", "hello"), b = upload("notes.txt", "world");
+  const z = await tool("archive_tool", { action: "zip", files: [a, b], name: "both" });
+  expect(z.files[0].name).toBe("both.zip");
+  const u = await tool("archive_tool", { action: "unzip", files: [z.files[0].url] });
+  expect(u.files.map((f) => f.name).sort()).toEqual(["notes-2.txt", "notes.txt"]);
+  expect(u.files.map((f) => readFileSync(fileAt(f.url)!.path, "utf8")).sort()).toEqual(["hello", "world"]);
+  expect((await tool("archive_tool", { action: "unzip", files: [a] })).result).toMatch(/^Error/);
+});
+
+test.skipIf(!has("python3"))("CSV to xlsx makes a real workbook", async () => {
+  const { files } = await tool("spreadsheet", { action: "to_xlsx", file: upload("spend.csv", 'Payee,Amount\nSwiggy,"1,250.50"\n<Uber & co>,300\n') });
+  expect(files[0].name).toBe("spend.xlsx");
+  const zip = await tool("archive_tool", { action: "unzip", files: [files[0].url] });
+  const sheet = zip.files.find((f) => f.name === "sheet1.xml")!;
+  const xml = readFileSync(fileAt(sheet.url)!.path, "utf8");
+  expect(xml).toContain("<v>1250.5</v>");
+  expect(xml).toContain("&lt;Uber &amp; co&gt;");
+});
+
+test.skipIf(!has("ffmpeg"))("media: a test clip becomes a GIF and an MP3", async () => {
+  const clip = join(dir, "files", `${Date.now()}-clip.mp4`);
+  Bun.spawnSync(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=160x120:rate=10", "-f", "lavfi", "-i", "sine=duration=2", "-shortest", "-c:v", "libx264", "-c:a", "aac", clip]);
+  const url = `/api/files/${encodeURIComponent(clip.split("/").at(-1)!)}`;
+  const gif = await tool("media_tool", { action: "gif", file: url, end: "1" });
+  expect(gif.files[0].name).toBe("clip.gif");
+  const mp3 = await tool("media_tool", { action: "audio", file: url });
+  expect(mp3.files[0].name).toBe("clip.mp3");
+  expect(mp3.files[0].size).toBeGreaterThan(1000);
+});
+
+test.skipIf(!has("vips"))("image_convert turns a PNG into a JPEG", async () => {
+  const { files } = await tool("image_convert", { file: upload("dot.png", PNG), to: "jpeg", max_size: 64 });
+  expect(files[0].name).toBe("dot.jpg");
+  const bytes = readFileSync(fileAt(files[0].url)!.path);
+  expect([bytes[0], bytes[1]]).toEqual([0xff, 0xd8]);
+});

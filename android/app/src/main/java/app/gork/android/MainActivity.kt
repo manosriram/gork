@@ -574,7 +574,8 @@ private fun Bubble(bot: Bot, m: Msg) {
         }
     }
     val photos = if (mine) emptyList() else m.files.filter { it.url.startsWith("/api/photos/") }
-    if (m.content.isEmpty() && photos.isEmpty()) return
+    val made = if (mine) emptyList() else m.files.filter { !it.url.startsWith("/api/photos/") } // files a tool made
+    if (m.content.isEmpty() && photos.isEmpty() && made.isEmpty()) return
     val time = m.time(androidx.compose.ui.platform.LocalContext.current)
     val timeStyle = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
     if (mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -588,6 +589,12 @@ private fun Bubble(bot: Bot, m: Msg) {
         if (m.steps.isNotEmpty()) StepsSummary(m.steps)
         if (m.content.isNotEmpty()) SelectionContainer { Markdown(m.content, cs.onSurface) }
         if (photos.isNotEmpty()) PhotoGrid(photos)
+        if (made.isNotEmpty()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (f in made) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } })
+            }
+        }
         if (m.stopped) Text("Stopped", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
     }

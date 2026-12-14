@@ -520,6 +520,10 @@ private struct MessageRow: View {
                         }
                         let photos = files.filter { $0.url.hasPrefix("/api/photos/") }
                         if !photos.isEmpty { PhotoGrid(photos: photos) }
+                        // Files a tool made (a converted picture, a PDF, a zip…): open like an attachment.
+                        ForEach(files.filter { !$0.url.hasPrefix("/api/photos/") }, id: \.url) { f in
+                            FileChip(file: f).onTapGesture { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+                        }
                         ForEach(delegations) { d in
                             HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
                         }
@@ -748,7 +752,11 @@ private struct FileChip: View {
     private var icon: String {
         switch (file.name as NSString).pathExtension.lowercased() {
         case "pdf": "doc.richtext"
-        case "png", "jpg", "jpeg", "gif", "heic", "webp": "photo"
+        case "png", "jpg", "jpeg", "gif", "heic", "webp", "avif", "tiff": "photo"
+        case "mp4", "mov", "mkv", "webm": "film"
+        case "mp3", "m4a", "wav", "ogg", "opus", "aac": "waveform"
+        case "zip": "doc.zipper"
+        case "xlsx", "xls": "tablecells"
         case "txt", "md", "csv", "json", "log": "doc.text"
         default: "doc"
         }

@@ -82,6 +82,8 @@ deploy:
 	  id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork; \
 	  echo "gork ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gork.new && chmod 440 /etc/sudoers.d/gork.new && visudo -cqf /etc/sudoers.d/gork.new && mv /etc/sudoers.d/gork.new /etc/sudoers.d/gork; \
 	  command -v chromium >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null); \
+	  for c in vips gs img2pdf ffmpeg qrencode zbarimg yt-dlp python3; do command -v $$c >/dev/null || missing=1; done; \
+	  [ -z "$$missing" ] || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvips-tools ghostscript img2pdf ffmpeg qrencode zbar-tools yt-dlp python3 >/dev/null); \
 	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
 	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'

@@ -7,8 +7,10 @@ import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, payTool, r
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
-import { approvals, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
-import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool } from "./phone";
+import { approvals, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
+import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
+import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
+import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 import type { Trace } from "./trace";
 
@@ -24,7 +26,7 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first.
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
@@ -34,6 +36,10 @@ The bot's answer goes to the user as your reply.`;
 const ROLE_GUIDE = `Stay strictly within your role as the description above sets it. Your tools serve that role; they don't widen it.
 When asked what you do, describe your role in a sentence or two, without listing tools or other areas.
 If a request is clearly outside your role, don't do it: say in one line that it isn't your area and that Gork can hand it to the right bot.`;
+
+// Package tracking is "find only": what the user's mail and texts say, with links; no tracking sites opened.
+const TRACKING_GUIDE = `Package tracking: to find orders and deliveries, search mail (shipped, dispatched, out for delivery, tracking, AWB) and texts (phone_messages) from the last few weeks.
+List each shipment, newest first: the store and item, the courier, the tracking number, and the latest status the messages give, with the tracking link from the message itself; when there isn't one, link https://t.17track.net/en#nums=<number>. Don't open tracking sites yourself.`;
 
 export type Send = (event: object) => void;
 type TurnOpts = {
@@ -48,7 +54,9 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos") };
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), tools: (b) => !!b.is_master || b.skills.includes("tools") };
+// The Tools skill: everyday utilities. Gork has them until a bot takes the skill, like Photos.
+const UTILITY_TOOLS = [...fileTools, ...everydayTools, spendingTool, healthTool];
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
 
 function delegateTool(bots: Bot[]): Tool {
@@ -164,7 +172,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -204,7 +212,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const asked = recent.findLast((m) => m.role === "user");
     if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x), own));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own));
     mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
@@ -275,6 +283,20 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           for (const f of r.files) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
+        } else if (FILE_TOOL_NAMES.has(call.name) && own("tools")) {
+          const r = await runFileTool(call);
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          for (const f of r.files) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
+        } else if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) {
+          result = await runEverydayTool(call);
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+        } else if (call.name === "phone_spending" && own("tools")) {
+          result = (await runPhoneTool(now, call, o.conversationId, card)).result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+        } else if (call.name === "server_health" && own("tools")) {
+          result = await runHealth();
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
         } else if (WEB_TOOL_NAMES.has(call.name)) {
           result = await (early.get(call.id) ?? runWebTool(call));
           // Page text is big: the saved reply keeps a short version.
@@ -515,6 +537,12 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r("Checking your tasks");
     case "cancel_task":
       return r("Cancelling a task");
+    case "server_health":
+      return r(result ? "Checked the server's health" : "Checking the server's health");
+    case "phone_spending":
+      return r(`${result ? "Added up" : "Adding up"} spending from your texts`);
   }
+  const label = FILE_TOOL_LABELS[call.name] ?? EVERYDAY_TOOL_LABELS[call.name];
+  if (label) return r(label(a, !!result));
   return r(call.name);
 }
