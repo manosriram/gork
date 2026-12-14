@@ -90,15 +90,15 @@ private fun rememberSnapshot(c: Context, first: WidgetSnapshot): WidgetSnapshot 
 
 private fun cp(day: Long, night: Long) = ColorProvider(day = Color(day), night = Color(night))
 private object W {
-    // Soft clay · Tangerine, same as Theme.kt.
-    val surface = cp(0xFFFFFBF7, 0xFF29211C)
-    val ink = cp(0xFF2A1E16, 0xFFF6EDE6)
-    val muted = cp(0xFF85736A, 0xFFB3A398)
-    val soft = cp(0xFFFFF0E3, 0xFF372D26)
-    val accent = cp(0xFFE0701F, 0xFFFF9A55)
-    val onAccent = cp(0xFF3A1E08, 0xFF2A1405)
-    val warn = cp(0xFFFFE7D3, 0xFF4A2E1C)
-    val warnInk = cp(0xFFB4520F, 0xFFFFB27A)
+    // Graphite, same as Theme.kt.
+    val surface = cp(0xFFFFFFFF, 0xFF18181B)
+    val ink = cp(0xFF141416, 0xFFF4F4F5)
+    val muted = cp(0xFF6C6C74, 0xFF9C9CA4)
+    val soft = cp(0xFFF0F0F2, 0xFF26262B)
+    val accent = cp(0xFF141416, 0xFFF4F4F5)
+    val onAccent = cp(0xFFFFFFFF, 0xFF111113)
+    val warn = cp(0xFFFFF4E0, 0xFF2B2618)
+    val warnInk = cp(0xFF9A6A12, 0xFFE8C07A)
     val okBg = cp(0xFFEAF6EC, 0xFF1F3324)
     val ok = cp(0xFF2B8A3E, 0xFF69DB7C)
 }
@@ -108,7 +108,7 @@ private fun text(color: Provider, size: Int, bold: Boolean = false) = TextStyle(
 private fun open(c: Context, link: String): Action =
     actionStartActivity(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
-private val orange = GlanceModifier.background(ImageProvider(R.drawable.wi_orange))
+private val primaryBg = GlanceModifier.background(ImageProvider(R.drawable.wi_primary))
 
 private fun card(radius: Dp = 28.dp) = GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(radius)
 
@@ -125,7 +125,7 @@ private fun Icon(res: Int, tint: Provider, size: Dp = 18.dp) {
 
 @Composable
 private fun RoundButton(res: Int, bg: Provider?, tint: Provider, size: Dp, action: Action) {
-    Box(GlanceModifier.size(size).then(if (bg == null) orange else GlanceModifier.background(bg)).cornerRadius(size / 2).clickable(action), contentAlignment = Alignment.Center) { Icon(res, tint, 20.dp) }
+    Box(GlanceModifier.size(size).then(if (bg == null) primaryBg else GlanceModifier.background(bg)).cornerRadius(size / 2).clickable(action), contentAlignment = Alignment.Center) { Icon(res, tint, 20.dp) }
 }
 
 @Composable
@@ -213,7 +213,7 @@ class NeedsWidget : GlanceAppWidget() {
                             Text("Don't", style = text(W.ink, 14, true))
                         }
                         Spacer(GlanceModifier.width(8.dp))
-                        Row(GlanceModifier.defaultWeight().height(44.dp).then(orange).cornerRadius(22.dp).clickable(open(context, "gork://approve/${a.id}")),
+                        Row(GlanceModifier.defaultWeight().height(44.dp).then(primaryBg).cornerRadius(22.dp).clickable(open(context, "gork://approve/${a.id}")),
                             verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(R.drawable.wi_fingerprint, W.onAccent, 17.dp)
                             Spacer(GlanceModifier.width(6.dp))

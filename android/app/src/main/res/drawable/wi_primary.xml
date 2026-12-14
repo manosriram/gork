@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Graphite fill for widget buttons, with a faint top light (Glance can't draw gradients itself). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#2E2E33" android:endColor="#111113" />
+    <corners android:radius="999dp" />
+</shape>

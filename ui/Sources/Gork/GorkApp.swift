@@ -199,16 +199,15 @@ final class RootModel: ObservableObject {
 struct Shell: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("accent") private var accent = "indigo"
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
 
     var body: some View {
-        let t = Theme(dark: scheme == .dark, accent: accent)
+        let t = Theme(dark: scheme == .dark)
         HStack(spacing: 0) {
             Sidebar()
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(t.bg)
+                .background(t.backdrop)
         }
         .foregroundStyle(t.ink)
         .tint(t.accent)
@@ -368,7 +367,7 @@ private struct Sidebar: View {
 
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id), label: bot.name) {
+            row(on: root.route == .chat(bot.id), label: bot.name, tall: true) {
                 let dot = Group {
                     if root.approvals.contains(where: { $0.bot_id == bot.id }) {
                         Circle().fill(Color(hex: "#F5B700")).frame(width: 7, height: 7).help("Waiting for you")
@@ -376,12 +375,12 @@ private struct Sidebar: View {
                         BlinkDot()
                     }
                 }
-                // The orb fills about two thirds of its box: at 32 it lines up with the 22pt icon column above.
-                AvatarView(bot: bot, size: collapsed ? 36 : 32, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
-                    .frame(width: collapsed ? 36 : 22, height: 22)
+                // Bot rows are taller than the nav rows, so the character can be big; it fills ~3/4 of its box.
+                AvatarView(bot: bot, size: 50, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
+                    .frame(width: 36, height: 40)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {
-                    Text(bot.name).lineLimit(1)
+                    Text(bot.name).font(.ui(size: 15, weight: root.route == .chat(bot.id) ? .semibold : .medium)).lineLimit(1)
                     Spacer(minLength: 0)
                     dot
                 }
@@ -407,14 +406,14 @@ private struct Sidebar: View {
         .buttonStyle(.plain).pointerCursor()
     }
 
-    private func row<C: View>(on: Bool, label: String, @ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(on: Bool, label: String, tall: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
         let inner = content()
         return Hovering { hover in
             HStack(spacing: 10) { inner }
                 .font(.ui(size: 14, weight: on ? .semibold : .medium))
                 .foregroundStyle(on || hover ? t.ink : t.muted)
-                .padding(.horizontal, collapsed ? 0 : 10)
-                .frame(height: collapsed ? 44 : 36)
+                .padding(.horizontal, collapsed ? 0 : tall ? 6 : 10)
+                .frame(height: tall ? 50 : collapsed ? 44 : 36)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
                 .help(collapsed ? label : "")
                 .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 10))
@@ -439,7 +438,7 @@ private struct Sidebar: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(t.isDark ? Color(hex: "#1F1F23") : t.bg, in: RoundedRectangle(cornerRadius: 12))
+        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
         .padding(.top, 12)
     }

@@ -266,7 +266,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     BackHandler(page != Page.Chat) { page = Page.Chat }
     val bot = bots.firstOrNull { it.id == sel }
     Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(pad)) {
+        Box(Modifier.fillMaxSize().background(backdrop()).padding(pad)) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 when (page) {
                     Page.Tasks -> TasksPage(bots, snack, open = ::openChat) { page = Page.Chat }
@@ -379,7 +379,7 @@ private fun BotSheet(bots: List<Bot>, sel: String?, working: Set<String>, waitin
         items(bots, key = { it.id }) { b ->
             SheetRow(b.name, { pick(b.id) }, selected = b.id == sel, sub = if (b.name in waiting) "Waiting for you" else if (b.id in working) "Working…" else null, onLongClick = { edit(b) },
                 trailing = { if (b.id == sel) Box(Modifier.size(9.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }) {
-                Avatar(b, 42.dp, working = b.id in working, waiting = b.name in waiting)
+                Avatar(b, 42.dp, working = b.id in working, waiting = b.name in waiting, idle = false)
             }
         }
         item(key = "+new") {
@@ -436,7 +436,7 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
     ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 40.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
+                if (bot != null) Avatar(bot, 40.dp, idle = false) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
                 Column(Modifier.padding(start = 12.dp)) {
                     Text("${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
                     if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -579,7 +579,7 @@ private fun Bubble(bot: Bot, m: Msg) {
     if (mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
         // Bottom right of the bubble: the column is as wide as its widest line, so End is the bubble's edge.
-        Column(Modifier.widthIn(max = 300.dp).clip(shape).background(lerp(cs.background, hex(bot.tone), 0.2f)).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)) {
+        Column(Modifier.widthIn(max = 300.dp).clip(shape).background(cs.surfaceContainer).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)) {
             SelectionContainer { Text(m.content, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface) }
             if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
         }

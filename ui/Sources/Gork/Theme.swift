@@ -1,37 +1,34 @@
 import SwiftUI
 
-/// Colors from the design canvas. One light and one dark palette; the accent is user-picked.
+/// Graphite: near-black (or cool off-white) grounds, hairline borders, monochrome buttons.
+/// Colour comes from the bots' block characters, not the chrome.
 struct Theme {
     let bg, sidebar, line, card, soft, panel, ink, muted, accent, warn, selected: Color
     let isDark: Bool
 
-    static let accents: [(id: String, label: String, light: String, dark: String)] = [
-        ("indigo", "Indigo", "#4F46E5", "#7C7CFF"), ("teal", "Teal", "#0C8599", "#3BC9DB"),
-        ("orange", "Orange", "#E8590C", "#FF922B"), ("pink", "Pink", "#C2255C", "#F06595"),
-        ("graphite", "Graphite", "#1C1B19", "#E4E4E7"),
-    ]
-
-    init(dark: Bool, accent: String) {
+    init(dark: Bool) {
         isDark = dark
-        let a = Self.accents.first { $0.id == accent } ?? Self.accents[0]
-        self.accent = Color(hex: dark ? a.dark : a.light)
         if dark {
-            bg = Color(hex: "#121214"); sidebar = Color(hex: "#18181B"); line = Color(hex: "#2A2A2E"); card = Color(hex: "#1C1C20")
-            soft = Color(hex: "#23232A"); panel = Color(hex: "#161619"); ink = Color(hex: "#F4F4F5"); muted = Color(hex: "#A1A1AA")
-            warn = Color(hex: "#3A2A1C"); selected = Color(hex: "#26262B")
+            bg = Color(hex: "#111113"); sidebar = Color(hex: "#0C0C0E"); line = Color(hex: "#26262B"); card = Color(hex: "#18181B")
+            soft = Color(hex: "#202024"); panel = Color(hex: "#141417"); ink = Color(hex: "#F4F4F5"); muted = Color(hex: "#9C9CA4")
+            warn = Color(hex: "#2B2618"); selected = Color(hex: "#26262B"); accent = Color(hex: "#F4F4F5")
         } else {
-            bg = Color(hex: "#FBFAF8"); sidebar = Color(hex: "#F3F1EC"); line = Color(hex: "#E7E3DB"); card = .white
-            soft = Color(hex: "#F1EFEA"); panel = Color(hex: "#F6F4EF"); ink = Color(hex: "#1C1B19"); muted = Color(hex: "#6B6760")
-            warn = Color(hex: "#FFF1E6"); selected = Color(hex: "#E9E6DF")
+            bg = Color(hex: "#F7F7F8"); sidebar = Color(hex: "#EEEEF0"); line = Color(hex: "#E1E1E5"); card = .white
+            soft = Color(hex: "#F0F0F2"); panel = Color(hex: "#F3F3F5"); ink = Color(hex: "#141416"); muted = Color(hex: "#6C6C74")
+            warn = Color(hex: "#FFF6E5"); selected = Color(hex: "#E6E6EA"); accent = Color(hex: "#141416")
         }
     }
 
     /// Text on top of the accent color.
-    var onAccent: Color { isDark && accent == Color(hex: "#E4E4E7") ? Color(hex: "#121214") : .white }
+    var onAccent: Color { isDark ? Color(hex: "#111113") : .white }
+    /// The page ground: a soft vertical fall-off rather than a flat fill.
+    var backdrop: LinearGradient {
+        LinearGradient(colors: isDark ? [Color(hex: "#18181B"), Color(hex: "#0D0D0F")] : [Color(hex: "#FBFBFC"), Color(hex: "#F0F0F2")], startPoint: .top, endPoint: .bottom)
+    }
 }
 
 private struct ThemeKey: EnvironmentKey {
-    static let defaultValue = Theme(dark: false, accent: "indigo")
+    static let defaultValue = Theme(dark: false)
 }
 
 extension EnvironmentValues {
@@ -65,6 +62,8 @@ struct PrimaryButton: ButtonStyle {
                 .padding(.horizontal, 16)
                 .frame(height: height)
                 .background(t.accent.opacity(configuration.isPressed ? 0.8 : hover && enabled ? 0.9 : 1), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LinearGradient(colors: [.white.opacity(t.isDark ? 0.5 : 0.16), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .shadow(color: .black.opacity(t.isDark ? 0.4 : 0.14), radius: 6, y: 2)
                 .foregroundStyle(t.onAccent)
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)
                 .opacity(enabled ? 1 : 0.45)
@@ -184,7 +183,7 @@ struct Tag: View {
             .font(.ui(size: 12, weight: .medium))
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(t.soft, in: RoundedRectangle(cornerRadius: 7))
-            .foregroundStyle(t.isDark ? t.muted : Color(hex: "#4A4640"))
+            .foregroundStyle(t.muted)
     }
 }
 
@@ -196,8 +195,9 @@ struct StatusPill: View {
         Text(text)
             .font(.ui(size: 12, weight: .semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(busy ? (t.isDark ? Color(hex: "#3A2A1C") : Color(hex: "#FFF1E6")) : (t.isDark ? Color(hex: "#1B2E22") : Color(hex: "#EBF7EE")), in: Capsule())
-            .foregroundStyle(busy ? (t.isDark ? Color(hex: "#FFA94D") : Color(hex: "#B4470A")) : (t.isDark ? Color(hex: "#69DB7C") : Color(hex: "#2B8A3E")))
+            .background(busy ? t.ink : t.soft, in: Capsule())
+            .overlay(Capsule().strokeBorder(busy ? .clear : t.line))
+            .foregroundStyle(busy ? t.bg : t.muted)
     }
 }
 

@@ -4,21 +4,20 @@ import type { FileRef } from "./phone";
 
 export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
-/** Aura avatars (the current style): squishy shapes, and colour blends keyed by their main colour (the bot's tone). */
+/** Aura avatars (an earlier style), still accepted from older apps. */
 export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
-export const AURA_TONES = ["#FF9DB8", "#5CC8FF", "#9B7BFF", "#B6EE6A", "#FF6F61", "#FFC46B", "#7CF2C8", "#FFB3E6", "#FF8A8A", "#A6B8FF"];
+/** Block characters (the current style): small 3D models drawn by the apps (Blocks.swift / Blocks.kt). Gork wears block_obsidian, which no other bot can. */
+export const BLOCKS = ["block_cube", "block_pillar", "block_slab", "block_can", "block_stack", "block_obsidian", "block_beacon", "block_capsule", "block_totem", "block_tent", "block_lens",
+  "block_cat", "block_walker", "block_jar", "block_tall", "block_moon", "block_cone", "block_bell", "block_pilot", "block_screen", "block_ramp", "block_loaf"] as const;
+export const GORK_BLOCK = "block_obsidian";
 export const CHARACTERS = [
   "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
   "sprout", "tuft", "bow", "halo",
   ...["orange", "onigiri", "avocado", "strawberry", "boba", "toast", "donut", "egg", "bao", "cupcake"],
   ...AURA_SHAPES, "aura_gork",
+  ...BLOCKS,
 ] as const;
-/** The snack doodles (the current avatar style) and their main colors, which become the bot's tone. */
-export const SNACKS: Record<string, string> = {
-  orange: "#FFB27A", onigiri: "#E9E4DA", avocado: "#7CC45A", strawberry: "#FF98AB", boba: "#C9B8FF",
-  toast: "#F2BE7E", donut: "#FFC7DE", egg: "#FFD166", bao: "#FFF0DC", cupcake: "#FFC7DE",
-};
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
@@ -90,13 +89,8 @@ const STARTER_BOTS: [string, string, string, string, string, string, string[]][]
   ["homelab", "Homelab", HOMELAB_PERSONA, "#F2BE7E", "squircle", "cool", ["machines", "reminders"]],
   ["android", "Android", ANDROID_PERSONA, "#7CC45A", "circle", "happy", ["phone", "calendar", "reminders", "email"]],
 ];
-/** Starter bots' auras: [shape, tone], from the ten designed pairs (shape i wears colour i). Gork has its own, the glass core ("aura_gork"), which no other bot can wear. */
-const STARTER_AURAS: Record<string, [string, string]> = {
-  gork: ["aura_gork", "#FF9A62"], mail: ["aura_pill", "#FF6F61"], concierge: ["aura_heart", "#FFB3E6"], homelab: ["aura_squircle", "#5CC8FF"],
-  android: ["aura_bean", "#9B7BFF"], planner: ["aura_egg", "#FF8A8A"],
-};
-/** Starter bots' snacks: their avatars. */
-const STARTER_SNACKS: Record<string, string> = { gork: "orange", mail: "onigiri", planner: "avocado", concierge: "strawberry", homelab: "toast", android: "avocado" };
+/** Starter bots' characters. */
+const STARTER_BLOCKS: Record<string, string> = { gork: GORK_BLOCK, mail: "block_cube", concierge: "block_bell", homelab: "block_beacon", android: "block_walker", planner: "block_tall" };
 
 /** Validates user input for a bot. `partial` allows missing fields (updates). Returns an error string or the clean fields. */
 export function validateBot(body: any, partial: boolean): string | Partial<BotInput> {
@@ -188,34 +182,19 @@ export function openDb(path: string) {
     [MASTER_PERSONA],
   );
   const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_SNACKS[id] ?? "none", JSON.stringify(skills));
+  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_BLOCKS[id] ?? "block_cube", JSON.stringify(skills));
 
-  // Avatars became snack doodles: move every bot onto a snack, once. The starter bots get their own; the rest take turns.
-  if (!db.query("SELECT 1 FROM settings WHERE key = 'avatar_style'").get()) {
-    const own = STARTER_SNACKS;
-    const rest = ["boba", "toast", "donut", "egg", "bao", "cupcake"];
-    const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
-    let i = 0;
-    for (const { id } of bots) {
-      const snack = own[id] ?? rest[i++ % rest.length];
-      db.run("UPDATE bots SET character = ?, tone = ? WHERE id = ?", [snack, SNACKS[snack], id]);
-    }
-    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'snacks')");
-  }
-
-  // Avatars became auras: move every bot onto an aura shape and colour, once. Starter bots get their own; the rest take turns.
+  // Avatars became block characters: move every bot onto one, once. Starter bots get their own; the rest take turns.
   const style = db.query("SELECT value FROM settings WHERE key = 'avatar_style'").get() as { value: string } | null;
-  if (style?.value !== "aura") {
+  if (style?.value !== "block") {
+    const rest = BLOCKS.filter((b) => b !== GORK_BLOCK && !Object.values(STARTER_BLOCKS).includes(b));
     const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
     let i = 0;
-    for (const { id } of bots) {
-      const [shape, tone] = STARTER_AURAS[id] ?? [AURA_SHAPES[i % AURA_SHAPES.length], AURA_TONES[i++ % AURA_TONES.length]];
-      db.run("UPDATE bots SET character = ?, tone = ?, mood = 'happy' WHERE id = ?", [shape, tone, id]);
-    }
-    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'aura') ON CONFLICT(key) DO UPDATE SET value = 'aura'");
+    for (const { id } of bots) db.run("UPDATE bots SET character = ? WHERE id = ?", [STARTER_BLOCKS[id] ?? rest[i++ % rest.length], id]);
+    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'block') ON CONFLICT(key) DO UPDATE SET value = 'block'");
   }
-  // Gork always wears its own glass core (also catches installs that took auras before it existed).
-  db.run("UPDATE bots SET character = 'aura_gork', tone = '#FF9A62' WHERE is_master = 1 AND character != 'aura_gork'");
+  // Gork always wears its own character.
+  db.run("UPDATE bots SET character = ? WHERE is_master = 1 AND character != ?", [GORK_BLOCK, GORK_BLOCK]);
 
   const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });
   const toMessage = (r: any): Message => {

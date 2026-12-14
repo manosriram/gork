@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The clay orange gradient for widget buttons (Glance can't draw gradients itself). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#FFB27A" android:endColor="#FF8A3D" />
-    <corners android:radius="999dp" />
-</shape>

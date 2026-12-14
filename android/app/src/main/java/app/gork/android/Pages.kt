@@ -87,7 +87,7 @@ private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: 
     ClayCard(Modifier.fillMaxWidth(), onClick = { open = !open }) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 44.dp, working = t.running)
+                if (bot != null) Avatar(bot, 44.dp, working = t.running, idle = false)
                 Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
                     Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {

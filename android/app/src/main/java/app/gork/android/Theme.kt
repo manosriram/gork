@@ -17,29 +17,34 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Quiet (design canvas, "Android redesign C · Stage"): white and warm greys, near-black for actions.
-// Colour comes from the bots' avatars, not the chrome. primary is the action ink; primaryContainer the soft grey fill.
+// Graphite: near-black (or cool off-white) grounds, hairline outlines, monochrome actions.
+// Colour comes from the bots' block characters, not the chrome. primary is the action ink; primaryContainer the soft fill.
 private val Light = lightColorScheme(
-    primary = Color(0xFF1F1B18), onPrimary = Color.White, secondary = Color(0xFF3A332E), onSecondary = Color.White,
-    primaryContainer = Color(0xFFF4F0EC), onPrimaryContainer = Color(0xFF1F1B18),
-    background = Color.White, onBackground = Color(0xFF1F1B18),
-    surface = Color.White, onSurface = Color(0xFF1F1B18), surfaceVariant = Color(0xFFF4F0EC), onSurfaceVariant = Color(0xFF6F665F),
-    surfaceContainer = Color(0xFFF4F0EC), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFAF8F6),
-    outline = Color(0xFFD9D1CA), outlineVariant = Color(0xFFEEE8E2), inverseSurface = Color(0xFF1F1B18), inverseOnSurface = Color.White,
+    primary = Color(0xFF141416), onPrimary = Color.White, secondary = Color(0xFF2A2A2F), onSecondary = Color.White,
+    primaryContainer = Color(0xFFF0F0F2), onPrimaryContainer = Color(0xFF141416),
+    background = Color(0xFFF7F7F8), onBackground = Color(0xFF141416),
+    surface = Color.White, onSurface = Color(0xFF141416), surfaceVariant = Color(0xFFF0F0F2), onSurfaceVariant = Color(0xFF6C6C74),
+    surfaceContainer = Color(0xFFF0F0F2), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFAFAFB),
+    outline = Color(0xFFD4D4DA), outlineVariant = Color(0xFFE6E6EA), inverseSurface = Color(0xFF141416), inverseOnSurface = Color.White,
     error = Color(0xFFC92A2A), errorContainer = Color(0xFFFDECEC), onErrorContainer = Color(0xFF7A1010),
     tertiary = Color(0xFF2F9E44), scrim = Color.Black,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFF3EEE9), onPrimary = Color(0xFF161412), secondary = Color(0xFFD9D1CA), onSecondary = Color(0xFF161412),
-    primaryContainer = Color(0xFF2A2622), onPrimaryContainer = Color(0xFFF3EEE9),
-    background = Color(0xFF161412), onBackground = Color(0xFFF3EEE9),
-    surface = Color(0xFF161412), onSurface = Color(0xFFF3EEE9), surfaceVariant = Color(0xFF2A2622), onSurfaceVariant = Color(0xFFA89F97),
-    surfaceContainer = Color(0xFF221F1C), surfaceContainerHigh = Color(0xFF2A2622), surfaceContainerLow = Color(0xFF1B1916),
-    outline = Color(0xFF4A433E), outlineVariant = Color(0xFF332E2A), inverseSurface = Color(0xFFF3EEE9), inverseOnSurface = Color(0xFF161412),
+    primary = Color(0xFFF4F4F5), onPrimary = Color(0xFF111113), secondary = Color(0xFFD4D4D8), onSecondary = Color(0xFF111113),
+    primaryContainer = Color(0xFF202024), onPrimaryContainer = Color(0xFFF4F4F5),
+    background = Color(0xFF111113), onBackground = Color(0xFFF4F4F5),
+    surface = Color(0xFF111113), onSurface = Color(0xFFF4F4F5), surfaceVariant = Color(0xFF202024), onSurfaceVariant = Color(0xFF9C9CA4),
+    surfaceContainer = Color(0xFF1A1A1D), surfaceContainerHigh = Color(0xFF202024), surfaceContainerLow = Color(0xFF151517),
+    outline = Color(0xFF3A3A40), outlineVariant = Color(0xFF26262B), inverseSurface = Color(0xFFF4F4F5), inverseOnSurface = Color(0xFF111113),
     error = Color(0xFFFF7A7E), errorContainer = Color(0xFF5C1717), onErrorContainer = Color(0xFFFFE3E3),
     tertiary = Color(0xFF5DD37E), scrim = Color.Black,
 )
+
+/** The page ground: a soft vertical fall-off rather than a flat fill. */
+@Composable
+fun backdrop(): androidx.compose.ui.graphics.Brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    if (isSystemInDarkTheme()) listOf(Color(0xFF18181B), Color(0xFF0D0D0F)) else listOf(Color(0xFFFBFBFC), Color(0xFFF0F0F2)))
 
 // Nunito: a rounded sans, Android's stand-in for the Mac app's SF Rounded (SIL OFL, res/font/nunito.ttf, one variable file).
 @OptIn(ExperimentalTextApi::class)

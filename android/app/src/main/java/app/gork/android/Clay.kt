@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
-// ---- Soft clay: puffy, outline-free controls with warm coloured shadows (design canvas, "Android UI kit" B2) ----
+// ---- Clay controls: soft, outline-light buttons, fields and chips, in the graphite theme ----
 
 /** A flat card in the soft grey fill. */
 @Composable

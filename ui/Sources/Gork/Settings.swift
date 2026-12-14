@@ -39,7 +39,6 @@ struct SettingsPage: View {
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("appearance") private var appearance = "system"
-    @AppStorage("accent") private var accent = "indigo"
     @StateObject private var m = SettingsModel()
 
     var body: some View {
@@ -123,7 +122,7 @@ struct SettingsPage: View {
                 ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
                     Button { appearance = id } label: {
                         VStack(alignment: .leading, spacing: 8) {
-                            ThemeSwatch(mode: id, accent: t.accent)
+                            ThemeSwatch(mode: id, accent: Color(hex: id == "dark" ? "#F4F4F5" : "#141416"))
                             Text(label).font(.ui(size: 13, weight: .medium)).foregroundStyle(t.ink)
                         }
                         .padding(8)
@@ -132,18 +131,6 @@ struct SettingsPage: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).pointerCursor()
-                }
-            }
-            HStack(spacing: 10) {
-                Text("Accent").font(.ui(size: 13)).foregroundStyle(t.muted).frame(width: 56, alignment: .leading)
-                ForEach(Theme.accents, id: \.id) { a in
-                    Button { accent = a.id } label: {
-                        Circle().fill(Color(hex: t.isDark ? a.dark : a.light)).frame(width: 26, height: 26)
-                            .overlay(Circle().strokeBorder(t.card, lineWidth: 2))
-                            .overlay(Circle().strokeBorder(accent == a.id ? Color(hex: t.isDark ? a.dark : a.light) : t.line, lineWidth: accent == a.id ? 2 : 1).padding(-2))
-                    }
-                    .buttonStyle(.plain).pointerCursor()
-                    .accessibilityLabel(a.label)
                 }
             }
         }
@@ -176,7 +163,7 @@ private struct ThemeSwatch: View {
     let accent: Color
 
     var body: some View {
-        let light = Color(hex: "#FBFAF8"), dark = Color(hex: "#18181B")
+        let light = Color(hex: "#F7F7F8"), dark = Color(hex: "#111113")
         ZStack(alignment: .topLeading) {
             if mode == "system" {
                 HStack(spacing: 0) { light; dark }
@@ -185,13 +172,13 @@ private struct ThemeSwatch: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Capsule().fill(accent).frame(width: 52, height: 6)
-                Capsule().fill(mode == "dark" ? Color(hex: "#2A2A2E") : Color(hex: "#E7E3DB")).frame(width: 70, height: 6)
+                Capsule().fill(mode == "dark" ? Color(hex: "#26262B") : Color(hex: "#E1E1E5")).frame(width: 70, height: 6)
             }
             .padding(9)
         }
         .frame(width: 110, height: 58)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#E7E3DB")))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#E1E1E5")))
     }
 }
 
