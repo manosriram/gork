@@ -30,6 +30,11 @@ Do it yourself only when no listed bot has the skill, or the request needs no sk
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
 The bot's answer goes to the user as your reply.`;
 
+// Every bot but Gork: the description is the job; skills are the means, not a wider remit.
+const ROLE_GUIDE = `Stay strictly within your role as the description above sets it. Your tools serve that role; they don't widen it.
+When asked what you do, describe your role in a sentence or two, without listing tools or other areas.
+If a request is clearly outside your role, don't do it: say in one line that it isn't your area and that Gork can hand it to the right bot.`;
+
 export type Send = (event: object) => void;
 type TurnOpts = {
   db: Db;
@@ -199,7 +204,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const asked = recent.findLast((m) => m.role === "user");
     if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x), own));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, earlier].filter((x): x is string => !!x), own));
     mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");

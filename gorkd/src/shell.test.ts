@@ -256,3 +256,19 @@ test("approval API: answer once, then 404", async () => {
     srv.stop(true);
   }
 });
+
+test("helper bots are told to stay in their role; Gork isn't", async () => {
+  const db = openDb(":memory:");
+  const system: Record<string, string> = {};
+  for (const id of ["gork", "homelab"]) {
+    const chat: ChatFn = async function* (_c, messages) {
+      system[id] = String(messages[0].content);
+      yield { text: "ok" };
+    };
+    const convo = db.createConversation(id);
+    db.addMessage(convo.id, "user", "Hi, what do you do");
+    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+  }
+  expect(system.homelab).toContain("Stay strictly within your role");
+  expect(system.gork).not.toContain("Stay strictly within your role");
+});
