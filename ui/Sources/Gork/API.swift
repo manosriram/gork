@@ -81,6 +81,20 @@ struct Message: Codable, Identifiable, Hashable {
     var steps: [Step]? = nil
     var stopped: Bool? = nil
     var files: [FileRef]? = nil
+    var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
+
+    /// When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise.
+    var time: String? {
+        guard let s = created_at, let d = Self.utc.date(from: s) else { return nil }
+        return Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : friendlyTime(d)
+    }
+    private static let utc: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
 }
 
 /// A file attached to a chat message, stored on gorkd at `url` (/api/files/…).
