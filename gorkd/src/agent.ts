@@ -25,7 +25,7 @@ When a request needs a skill (browser for websites, tickets and bookings; email;
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
-Afterwards, give the user the result in a short summary; the app shows a link to the bot's conversation under your reply, so don't repeat everything it said.`;
+The bot's answer goes to the user as your reply.`;
 
 export type Send = (event: object) => void;
 type TurnOpts = {
@@ -252,6 +252,13 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         const done = stepLabel(call, allBots, result);
         send({ step: { id: call.id, ...done, status: /^Error/.test(result) ? "error" : "done" } });
         history.push({ role: "tool", tool_call_id: call.id, content: result });
+      }
+      // One hand-off that worked is the answer: the bot got the user's message as written, so its reply needs no
+      // rewording, and skipping that saves a whole model call.
+      const handoff = calls.length === 1 && calls[0].name === "delegate" ? delegations.find((d) => d.id === calls[0].id) : undefined;
+      if (handoff && !/^Error/.test(handoff.result)) {
+        text += (text.trim() ? "\n\n" : "") + handoff.result;
+        break;
       }
       if (wrapUp) break;
     }

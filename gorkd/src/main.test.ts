@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { openDb } from "./db";
-import { parseSse, responsesBody, type ChatFn } from "./llm";
+import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer } from "./main";
 
 const sse = (parts: string[]) =>
@@ -131,10 +131,11 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
   const all = `${base},delegate,schedule_task,list_tasks,cancel_task`;
-  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task`, all]);
+  // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task`]);
 
   const [, reply] = db.messages(convo.id);
-  expect(reply.content).toBe("On it.\n\nConcierge says: You are Concierge done");
+  expect(reply.content).toBe("On it.\n\nYou are Concierge done");
   expect(reply.delegations).toEqual([
     { id: "c1", bot: "concierge", task: "tickets pls", conversation_id: expect.any(Number), result: "You are Concierge done" },
   ]);
@@ -214,7 +215,7 @@ test("a bot that never stops calling tools is asked to wrap up — no step-limit
     const sys = (msgs[0] as { content: string }).content;
     if (!sys.startsWith("You are Gork")) return void (yield { text: "did it" });
     rounds++;
-    if (tools) yield { toolCalls: [{ id: `c${rounds}`, name: "delegate", arguments: '{"bot":"mail","task":"again"}' }] };
+    if (tools) yield { toolCalls: [{ id: `c${rounds}`, name: "list_tasks", arguments: "{}" }] }; // not delegate: one hand-off ends the turn
     else yield { text: "All done: here's where things stand." };
   });
   expect(error).toBeUndefined();
@@ -388,4 +389,10 @@ test("Gork's glass-core avatar is Gork's alone", async () => {
   } finally {
     server.stop(true);
   }
+});
+
+test("DeepSeek is asked not to think; other models get no extra fields", () => {
+  const m = [{ role: "user" as const, content: "hi" }];
+  expect(chatBody("deepseek-v4.1-flash", m)).toEqual({ model: "deepseek-v4.1-flash", messages: m, stream: true, thinking: { type: "disabled" } });
+  expect(chatBody("glm-5.3", m)).toEqual({ model: "glm-5.3", messages: m, stream: true });
 });
