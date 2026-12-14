@@ -310,6 +310,7 @@ private struct Sidebar: View {
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("sidebarCollapsed") private var collapsed = false
+    @AppStorage("botsSectionHidden") private var botsHidden = false
 
     var body: some View {
         VStack(alignment: collapsed ? .center : .leading, spacing: 0) {
@@ -344,9 +345,13 @@ private struct Sidebar: View {
             if collapsed {
                 Rectangle().fill(t.line).frame(width: 28, height: 1).padding(.vertical, 14)
             } else {
-                SectionLabel("Your bots").padding(.horizontal, 6).padding(.top, 22).padding(.bottom, 8)
+                botsHeader.padding(.top, 22).padding(.bottom, 8)
             }
 
+            // The icon-only sidebar has no header to reopen the list, so it always shows the bots.
+            if botsHidden && !collapsed {
+                Spacer(minLength: 0)
+            } else {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(root.bots.filter { !$0.isMaster }) { bot in
@@ -362,6 +367,8 @@ private struct Sidebar: View {
                 }
             }
             .scrollIndicators(.never)
+            .transition(.opacity)
+            }
 
             if collapsed {
                 Circle().fill(root.error == nil ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
@@ -379,9 +386,37 @@ private struct Sidebar: View {
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
     }
 
+    /// "Your bots", folding the list away; when folded it says how many there are.
+    private var botsHeader: some View {
+        Hovering { hover in
+            Button { withAnimation(.easeOut(duration: 0.2)) { botsHidden.toggle() } } label: {
+                HStack(spacing: 6) {
+                    SectionLabel("Your bots")
+                    if botsHidden { Text("\(root.bots.filter { !$0.isMaster }.count)").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted) }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.ui(size: 10, weight: .semibold))
+                        .foregroundStyle(t.muted)
+                        .rotationEffect(.degrees(botsHidden ? -90 : 0))
+                        .opacity(hover || botsHidden ? 1 : 0)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerCursor()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your bots")
+        .accessibilityValue(botsHidden ? "Collapsed" : "Expanded")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { withAnimation(.easeOut(duration: 0.2)) { botsHidden.toggle() } }
+        .help(botsHidden ? "Show your bots" : "Hide your bots")
+    }
+
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id), label: bot.name, tall: true) {
+            row(on: root.route == .chat(bot.id), label: bot.name) {
                 let dot = Group {
                     if root.approvals.contains(where: { $0.bot_id == bot.id }) {
                         Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
@@ -389,12 +424,12 @@ private struct Sidebar: View {
                         BlinkDot()
                     }
                 }
-                // Bot rows are taller than the nav rows, so the character can be big; it fills ~3/4 of its box.
-                AvatarView(bot: bot, size: 46, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
-                    .frame(width: 36, height: 40)
+                // Same row height and 36pt column as the nav rows, so the sidebar is one even list.
+                AvatarView(bot: bot, size: 32, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
+                    .frame(width: 36, height: 32)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {
-                    Text(bot.name).font(.ui(size: 15, weight: root.route == .chat(bot.id) ? .semibold : .medium)).lineLimit(1)
+                    Text(bot.name).lineLimit(1)
                     Spacer(minLength: 0)
                     dot
                 }
@@ -420,14 +455,14 @@ private struct Sidebar: View {
         .buttonStyle(.plain).pointerCursor()
     }
 
-    private func row<C: View>(on: Bool, label: String, tall: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(on: Bool, label: String, @ViewBuilder _ content: () -> C) -> some View {
         let inner = content()
         return Hovering { hover in
             HStack(spacing: 10) { inner }
                 .font(.ui(size: 14, weight: on ? .semibold : .medium))
                 .foregroundStyle(on || hover ? t.ink : t.muted)
                 .padding(.horizontal, collapsed ? 0 : 6)
-                .frame(height: tall ? 50 : collapsed ? 44 : 36)
+                .frame(height: collapsed ? 44 : 36)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
                 .help(collapsed ? label : "")
                 .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 10))
