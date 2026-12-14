@@ -9,6 +9,7 @@ import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCale
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
 import { approvals, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
+import { backupsTool, runBackups } from "./backups";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
@@ -26,7 +27,7 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
@@ -73,6 +74,7 @@ function delegateTool(bots: Bot[]): Tool {
         properties: {
           bot: { type: "string", enum: bots.map((b) => b.id), description: "Which bot" },
           needs: { type: "array", items: { type: "string", enum: Object.keys(TOOL_SKILLS) }, description: "Skills the task needs; empty if none" },
+          context: { type: "string", description: "Only when the message leans on earlier messages in this chat (it, that, its logs, the second one): one or two sentences saying what it refers to, using only what the chat says. Empty when the message stands on its own." },
         },
         required: ["bot", "needs"],
       },
@@ -172,7 +174,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -294,6 +296,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         } else if (call.name === "phone_spending" && own("tools")) {
           result = (await runPhoneTool(now, call, o.conversationId, card)).result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+        } else if (call.name === "backups" && bot.is_master) {
+          result = await runBackups();
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         } else if (call.name === "server_health" && own("tools")) {
           result = await runHealth();
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
@@ -398,7 +403,9 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
   const earlier = o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []).findLast((x) => x.bot === target.id);
   const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60));
-  o.db.addMessage(convo.id, "user", task, { files: asked?.files });
+  // What a follow-up like "give its logs" refers to, when Gork answered the earlier turns itself and the bot never saw them.
+  const context = typeof (args as any).context === "string" ? (args as any).context.trim().slice(0, 1000) : "";
+  o.db.addMessage(convo.id, "user", context ? `${task}\n\n(Context from the chat with Gork: ${context})` : task, { files: asked?.files });
   const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "" };
   o.send({ delegate: { ...d, status: "working" } });
 
@@ -537,6 +544,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r("Checking your tasks");
     case "cancel_task":
       return r("Cancelling a task");
+    case "backups":
+      return r(result ? "Checked the backups" : "Checking the backups");
     case "server_health":
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":

@@ -130,7 +130,7 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   // Gork routes: every skill it has is covered by a bot, so it gets only delegate and task tools. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
-  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,delegate,schedule_task,list_tasks,cancel_task`; // Gork keeps the Tools skill while no bot has it
+  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,backups,delegate,schedule_task,list_tasks,cancel_task`; // Gork keeps the Tools skill while no bot has it
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
   expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task`]);
 
@@ -341,10 +341,20 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
 test("bots move onto block characters once, and keep later changes", () => {
   const path = `${tmpdir()}/gork-aura-${Date.now()}.db`;
   const first = openDb(path);
-  expect(first.bot("gork")!.character).toBe("block_obsidian");
+  expect(first.bot("gork")!.character).toBe("block_screen");
   expect(first.bot("mail")!.character).toBe("block_cube");
   first.updateBot("mail", { character: "block_moon" });
   expect(openDb(path).bot("mail")!.character).toBe("block_moon"); // reopening doesn't redo it
+});
+
+test("a bot wearing Gork's new character swaps to Gork's old one", () => {
+  const path = `${tmpdir()}/gork-swap-${Date.now()}.db`;
+  const first = openDb(path);
+  first.raw.run("UPDATE bots SET character = 'block_obsidian' WHERE id = 'gork'");
+  first.raw.run("UPDATE bots SET character = 'block_screen' WHERE id = 'homelab'");
+  const db = openDb(path);
+  expect(db.bot("gork")!.character).toBe("block_screen");
+  expect(db.bot("homelab")!.character).toBe("block_obsidian");
 });
 
 test("files attached in chat are saved, linked on the message, and read by the model", async () => {
@@ -381,11 +391,11 @@ test("Gork's glass-core avatar is Gork's alone", async () => {
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   const put = (id: string, body: object) => fetch(`${server.url}api/bots/${id}`, { method: "PUT", body: JSON.stringify(body) });
   try {
-    const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "block_obsidian" }) });
+    const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "block_screen" }) });
     expect(made.status).toBe(400);
-    expect((await put("mail", { character: "block_obsidian" })).status).toBe(400);
+    expect((await put("mail", { character: "block_screen" })).status).toBe(400);
     expect((await put("gork", { character: "block_moon", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
-    expect(db.bot("gork")!.character).toBe("block_obsidian"); // Gork keeps its own
+    expect(db.bot("gork")!.character).toBe("block_screen"); // Gork keeps its own
   } finally {
     server.stop(true);
   }
