@@ -22,7 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val SKILLS = listOf("email" to "Email", "calendar" to "Calendar", "browser" to "Browser", "payments" to "Payments",
-    "reminders" to "Reminders", "machines" to "Machines", "files" to "Files", "phone" to "Phone")
+    "reminders" to "Reminders", "machines" to "Machines", "files" to "Files", "phone" to "Phone", "photos" to "Photos")
 private val AUTONOMY = listOf(
     Triple("ask", "Ask me first", "Checks with you before every action."),
     Triple("balanced", "Balanced", "Acts on its own, asks before anything big."),
