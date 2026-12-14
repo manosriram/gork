@@ -1,4 +1,4 @@
 <resources>
-    <color name="logo_bg">#111113</color>
+    <color name="logo_bg">#00000000</color>
     <color name="window_bg">#F7F7F8</color>
 </resources>
