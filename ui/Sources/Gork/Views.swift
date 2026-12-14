@@ -219,6 +219,10 @@ struct ChatView: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: ChatModel
     private static var sentArg = false
+    /// Changes whenever a hand-off box appears or its bot moves on a step, so the chat can follow it.
+    private var handoffProgress: Int {
+        model.live.count + model.live.reduce(0) { n, d in n + (root.helperLive[d.conversation_id].map { $0.steps.count * 2 + ($0.text.isEmpty ? 0 : 1) } ?? 0) }
+    }
 
     private var subtitle: String {
         if bot.isMaster {
@@ -310,6 +314,7 @@ struct ChatView: View {
                 .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: handoffProgress) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -540,11 +545,50 @@ private struct HandoffCard: View {
                         .foregroundStyle(t.accent)
                         .help("Open \(bot?.name ?? botId)'s side of this")
                 }
+                if status == "working", let h = root.helperLive[conversation] {
+                    StepTicker(steps: h.steps, writing: !h.text.isEmpty).padding(.leading, 46)
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: 540, alignment: .leading)
             .background(t.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+    }
+}
+
+/// The helper's progress, one step at a time: a finished step slides up and blurs as the next one comes in.
+private struct StepTicker: View {
+    @Environment(\.theme) private var t
+    let steps: [Step]
+    let writing: Bool
+
+    var body: some View {
+        // Between tool calls the bot is thinking (or writing its answer): show that as the current step.
+        let busy = steps.last?.status == "running" ? steps : steps + [Step(id: "thinking-\(steps.count)", label: writing ? "Writing the answer…" : "Thinking…", status: "running")]
+        let shown = Array(busy.suffix(2))
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in
+                let past = i < shown.count - 1
+                HStack(spacing: 8) {
+                    Group {
+                        switch s.status {
+                        case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color(hex: "#E8590C"))
+                        default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: "#2F9E44"))
+                        }
+                    }
+                    .font(.ui(size: 12)).frame(width: 14)
+                    Text(s.label).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.ink.opacity(0.85)).lineLimit(1)
+                }
+                .blur(radius: past ? 1.4 : 0)
+                .opacity(past ? 0.4 : 1)
+                .scaleEffect(past ? 0.96 : 1, anchor: .leading)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+            }
+        }
+        .frame(height: 40, alignment: .bottom)
+        .clipped()
+        .animation(.spring(duration: 0.5), value: shown)
     }
 }
 
