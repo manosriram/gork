@@ -40,7 +40,7 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
           "user-agent": "gork/0.1",
           ...(cfg.session ? { "x-opencode-session": cfg.session } : {}),
         },
-        body: JSON.stringify(cfg.api === "responses" ? responsesBody(cfg.model, messages, tools) : { model: cfg.model, messages, stream: true, ...(tools?.length ? { tools } : {}) }),
+        body: JSON.stringify(cfg.api === "responses" ? responsesBody(cfg.model, messages, tools) : chatBody(cfg.model, messages, tools)),
         signal,
       });
     } catch (e) {
@@ -60,6 +60,12 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
     await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 60_000) : RETRY_DELAYS[attempt]);
   }
 };
+
+/** A chat completions request. DeepSeek's thinking is turned off: it adds up to ~6s a call (100-400 reasoning tokens
+ *  on simple tool steps) and the first token comes no sooner; other models are sent nothing extra. */
+export function chatBody(model: string, messages: ChatMessage[], tools?: Tool[]) {
+  return { model, messages, stream: true, ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}) };
+}
 
 /** The same conversation as an OpenAI Responses request: system → instructions, tool calls and results → their own items. */
 export function responsesBody(model: string, messages: ChatMessage[], tools?: Tool[]) {
