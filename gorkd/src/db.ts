@@ -19,7 +19,7 @@ export const CHARACTERS = [
   ...BLOCKS,
 ] as const;
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
-export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone"] as const;
+export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone", "photos"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
 
 /** A saved card as everyone but the payment step sees it: no number, no CVC. */

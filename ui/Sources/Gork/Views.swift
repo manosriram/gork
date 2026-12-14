@@ -518,6 +518,8 @@ private struct MessageRow: View {
                             case .card(let c): ShellCardView(card: c)
                             }
                         }
+                        let photos = files.filter { $0.url.hasPrefix("/api/photos/") }
+                        if !photos.isEmpty { PhotoGrid(photos: photos) }
                         ForEach(delegations) { d in
                             HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
                         }
@@ -534,6 +536,29 @@ private struct MessageRow: View {
                 Spacer(minLength: 80)
             }
         }
+    }
+}
+
+/// Photos a bot found in Immich (gorkd serves them at /api/photos/:id): square thumbnails; click for a bigger one.
+private struct PhotoGrid: View {
+    @Environment(\.theme) private var t
+    let photos: [FileRef]
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+            ForEach(photos, id: \.url) { p in
+                Color.clear.aspectRatio(1, contentMode: .fit)
+                    .overlay { AsyncImage(url: API.fileURL(p)) { $0.resizable().scaledToFill() } placeholder: { t.soft } }
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                    .onTapGesture { if let u = API.fileURL(FileRef(name: p.name, url: p.url + "?size=preview", size: p.size)) { NSWorkspace.shared.open(u) } }
+                    .pointerCursor()
+                    .help(p.name)
+                    .accessibilityLabel(p.name).accessibilityAddTraits(.isButton)
+            }
+        }
+        .frame(maxWidth: Reply.cardWidth)
+        .padding(.top, 4)
     }
 }
 
