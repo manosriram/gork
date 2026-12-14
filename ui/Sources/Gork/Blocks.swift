@@ -287,7 +287,7 @@ enum Blocks {
             for b in [1.4, 6.2, 6.45] { let x = abs(u - b); if x < 0.09 { p.blink = min(p.blink, 0.1 + x / 0.09 * 0.9) } }
             return p
         }
-        let u = (t + Double(seed % 97) * 0.21).truncatingRemainder(dividingBy: workLoop)
+        let u = max(0, t).truncatingRemainder(dividingBy: workLoop) // t: time since work began, so it always opens with the spin-up
         if u < 0.35 { let c = sin(.pi * seg(u, 0, 0.35)); p.o.sy = 1 - 0.13 * c; p.o.sx = 1 + 0.07 * c }
         if u >= 0.35 && u < 1.15 {
             let up = seg(u, 0.35, 1.15)
@@ -352,13 +352,15 @@ enum Blocks {
             // Typing: three flat dots in the character's material, bouncing in turn.
             let m = mats[ch.parts[ch.main].m]!
             let hi = Color(red: m.hi.x, green: m.hi.y, blue: m.hi.z), lo = Color(red: m.lo.x, green: m.lo.y, blue: m.lo.z)
-            let spread = 0.95 * S * p.split, r = S * (0.24 - 0.06 * p.split)
+            // Sized and centred by the frame, not the character: a compact character's scale would push the outer dots (and glow) past the edge.
+            let D = min(S, sz * 0.38), mid = sz / 2
+            let spread = 0.95 * D * p.split, r = D * (0.24 - 0.06 * p.split)
             for j in 0..<3 {
                 let ph = p.typing * 2 * .pi * 1.5 - Double(j) * 0.9
                 let hop = p.split >= 1 ? max(0, sin(ph)) : 0, sq = p.split >= 1 ? 0.14 * max(0, -sin(ph)) : 0
-                let x = cx + Double(j - 1) * spread, rx = r * (1 + sq * 0.6), ry = r * (1 - sq)
-                let y = gy - ry - (p.o.lift + hop * 0.3) * S
-                shadow(Double(j - 1) * spread, r / S * 1.1, p.o.lift + hop * 0.3)
+                let x = mid + Double(j - 1) * spread, rx = r * (1 + sq * 0.6), ry = r * (1 - sq)
+                let y = gy - ry - (p.o.lift + hop * 0.3) * D
+                shadow(mid - cx + Double(j - 1) * spread, r / S * 1.1, p.o.lift + hop * 0.3)
                 let dot = Path(ellipseIn: CGRect(x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry))
                 if m.glow {
                     ctx.fill(Path(ellipseIn: CGRect(x: x - rx * 1.5, y: y - ry * 1.5, width: 3 * rx, height: 3 * ry)),
@@ -404,16 +406,23 @@ struct BlockAvatar: View {
     /// Only blink, even while working: no working spin.
     var blinkOnly = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// When the current working spell began: the work loop is timed from it, not from the wall clock.
+    @State private var since = Date()
 
     var body: some View {
         let ch = Blocks.char(id)
         Group {
             if animated && !reduceMotion && (working || size >= 30 || blinkOnly) {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { tl in canvas(ch, t: tl.date.timeIntervalSinceReferenceDate) }
+                TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+                    canvas(ch, t: working && !blinkOnly ? tl.date.timeIntervalSince(since) : tl.date.timeIntervalSinceReferenceDate)
+                        .id(working) // a new canvas per state, so starting or stopping crossfades instead of snapping mid-pose
+                }
             } else {
                 canvas(ch, t: 0.3, seed: 0) // still: the rest pose, facing the same way as everywhere else
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: working)
+        .onChange(of: working) { _, on in if on { since = Date() } }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }

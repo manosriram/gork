@@ -207,9 +207,9 @@ struct BotEditor: View {
             }
             .padding(12)
             .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Color(hex: "#D08A2E").opacity(0.5) : t.line))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Theme.attention.opacity(0.5) : t.line))
             if let error = m.error {
-                Text(error).font(.ui(size: 12)).foregroundStyle(Color(hex: "#E03131")).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(error).font(.ui(size: 12)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
 
             Spacer()

@@ -12,7 +12,8 @@ struct AvatarView: View {
     var blinkOnly = false
 
     init(bot: Bot, size: CGFloat, working: Bool = false, waiting: Bool = false, idle: Bool = true, blinkOnly: Bool = false) {
-        self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.isMaster ? Blocks.gork : bot.character, size: size, working: working)
+        // Waiting on your OK is not working: the bot rests (the sidebar's amber dot says why).
+        self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.isMaster ? Blocks.gork : bot.character, size: size, working: working && !waiting)
         self.idle = idle; self.blinkOnly = blinkOnly
     }
 
