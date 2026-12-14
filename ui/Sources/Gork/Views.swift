@@ -2,6 +2,17 @@ import SwiftUI
 
 // MARK: - Chat
 
+/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 46pt avatar and its 12pt gap,
+/// and every card (commands, hand-offs, tasks, approvals) has the same width, padding and 36pt icon slot.
+enum Reply {
+    static let indent: CGFloat = 46 + 12
+    static let cardWidth: CGFloat = 540
+    static let icon: CGFloat = 36
+    static let gap: CGFloat = 12
+    static let padH: CGFloat = 14
+    static let padV: CGFloat = 12
+}
+
 @MainActor
 final class ChatModel: ObservableObject {
     let bot: Bot
@@ -249,21 +260,21 @@ struct ChatView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if model.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
                         ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false)
+                            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false, time: m.time)
                                 .id(m.id)
                         }
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id)
-                                    .padding(.leading, 40)
+                                    .padding(.leading, Reply.indent)
                             }
                         }
                         // Scheduled tasks running now, handed off like a delegation: Watch opens the run's chat.
                         if bot.isMaster {
                             ForEach(root.liveRuns) { r in
                                 HandoffCard(botId: r.bot, task: "Scheduled: \(r.title)", status: "working", conversation: r.id)
-                                    .padding(.leading, 40)
+                                    .padding(.leading, Reply.indent)
                             }
                         }
                         // Another bot handed this chat a task: show it working here too.
@@ -278,11 +289,11 @@ struct ChatView: View {
                                     CommandText(command: a.command, email: a.kind != nil)
                                     ApprovalButtons(id: a.id, kind: a.kind)
                                 }
-                                .padding(.horizontal, 16).padding(.vertical, 14)
-                                .frame(maxWidth: 540, alignment: .leading)
+                                .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+                                .frame(maxWidth: Reply.cardWidth, alignment: .leading)
                                 .background(t.card, in: RoundedRectangle(cornerRadius: 14))
                                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
-                                .padding(.leading, 40)
+                                .padding(.leading, Reply.indent)
                             }
                         }
                         if let error = model.error {
@@ -290,7 +301,7 @@ struct ChatView: View {
                                 .font(.ui(size: 13))
                                 .textSelection(.enabled)
                                 .foregroundStyle(Color(hex: "#E8590C"))
-                                .padding(.leading, 40)
+                                .padding(.leading, Reply.indent)
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
@@ -403,10 +414,11 @@ struct ChatView: View {
             } label: {
                 Image(systemName: "clock")
             }
-            .menuStyle(.borderlessButton)
+            // A real menu drawn exactly like its IconButton neighbours (a borderless menu pads and thins its icon).
+            .menuStyle(.button)
+            .buttonStyle(IconButton())
             .menuIndicator(.hidden)
-            .tint(t.muted)
-            .frame(width: 32, height: 32)
+            .fixedSize()
             .disabled(model.conversations.isEmpty)
             .help("Past chats")
             .pointerCursor()
@@ -450,6 +462,7 @@ private struct MessageRow: View {
     var stopped = false
     var working = false
     var startedAt: Date? = nil // set while the reply is live
+    var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
 
     private enum Piece { case text(String), card(ShellCard) }
 
@@ -481,11 +494,14 @@ private struct MessageRow: View {
                 if !text.isEmpty {
                     HStack {
                         Spacer(minLength: 160)
-                        Text(text)
-                            .font(.ui(size: 14))
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 15).padding(.vertical, 11)
+                        TextAndTime {
+                            Text(text)
+                                .font(.ui(size: 14))
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                            Text(time ?? "").font(.ui(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.72)
+                        }
+                        .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, time == nil ? 11 : 8)
                             .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
                             .foregroundStyle(t.onAccent)
                     }
@@ -493,27 +509,30 @@ private struct MessageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            HStack(alignment: .top, spacing: 12) {
-                AvatarView(bot: bot, size: 46, working: working)
-                VStack(alignment: .leading, spacing: 10) {
-                    if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
-                    // Text and call cards in the order they happened: the text after a call shows below its card.
-                    ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
-                        switch p {
-                        case .text(let s): MarkdownText(text: s).padding(.top, 4)
-                        case .card(let c): ShellCardView(card: c)
+            HStack(alignment: .top, spacing: Reply.gap) {
+                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working)
+                TextAndTime {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
+                        // Text and call cards in the order they happened: the text after a call shows below its card.
+                        ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
+                            switch p {
+                            case .text(let s): MarkdownText(text: s).padding(.top, 4)
+                            case .card(let c): ShellCardView(card: c)
+                            }
+                        }
+                        ForEach(delegations) { d in
+                            HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
+                        }
+                        ForEach(tasks) { TaskChip(card: $0) }
+                        if let startedAt {
+                            ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
+                        }
+                        if stopped {
+                            Label("Stopped", systemImage: "stop.circle").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
                         }
                     }
-                    ForEach(delegations) { d in
-                        HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
-                    }
-                    ForEach(tasks) { TaskChip(card: $0) }
-                    if let startedAt {
-                        ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
-                    }
-                    if stopped {
-                        Label("Stopped", systemImage: "stop.circle").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
-                    }
+                    Text(time ?? "").font(.ui(size: 10.5, weight: .medium)).monospacedDigit().foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 80)
             }
@@ -532,27 +551,31 @@ private struct HandoffCard: View {
 
     var body: some View {
         let bot = root.bot(botId)
-        VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    if let bot { AvatarView(bot: bot, size: 36, working: status == "working") }
-                    Text("\(bot?.name ?? botId) · \(task)")
-                        .font(.ui(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
-                        .buttonStyle(.plain).pointerCursor()
-                        .font(.ui(size: 12, weight: .medium))
-                        .foregroundStyle(t.accent)
-                        .help("Open \(bot?.name ?? botId)'s side of this")
-                }
+        HStack(spacing: Reply.gap) {
+            Group {
+                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working") } else { Color.clear }
+            }
+            .frame(width: Reply.icon, height: Reply.icon)
+            // The live step sits under the title, in the same column.
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(bot?.name ?? botId) · \(task)")
+                    .font(.ui(size: 13, weight: .semibold))
+                    .lineLimit(1)
                 if status == "working", let h = root.helperLive[conversation] {
-                    StepTicker(steps: h.steps, writing: !h.text.isEmpty).padding(.leading, 46)
+                    StepTicker(steps: h.steps, writing: !h.text.isEmpty)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
-            .frame(maxWidth: 540, alignment: .leading)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+            Spacer(minLength: 8)
+            Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
+                .buttonStyle(.plain).pointerCursor()
+                .font(.ui(size: 12, weight: .medium))
+                .foregroundStyle(t.accent)
+                .help("Open \(bot?.name ?? botId)'s side of this")
+        }
+        .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+        .frame(maxWidth: Reply.cardWidth, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
     }
 }
 
@@ -586,7 +609,6 @@ private struct StepTicker: View {
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
             }
         }
-        .frame(height: 40, alignment: .bottom)
         .clipped()
         .animation(.spring(duration: 0.5), value: shown)
     }
@@ -733,6 +755,25 @@ private struct FileChip: View {
     }
 }
 
+/// A message (bubble text, or a bot's whole reply) with its time under it on the right: as wide as the wider of the two (never wider than offered),
+/// so a short message stays a small bubble and a long one still wraps. An empty time takes no room.
+private struct TextAndTime: Layout {
+    private let gap: CGFloat = 3
+    private func sizes(_ width: CGFloat?, _ s: Subviews) -> (CGSize, CGSize) {
+        let time = s[1].sizeThatFits(.unspecified)
+        return (s[0].sizeThatFits(.init(width: width, height: nil)), time.width > 0 ? time : .zero)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (text, time) = sizes(proposal.width, subviews)
+        return CGSize(width: min(max(text.width, time.width), proposal.width ?? .infinity), height: text.height + (time.height > 0 ? gap + time.height : 0))
+    }
+    func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (text, time) = sizes(r.width, subviews)
+        subviews[0].place(at: r.origin, proposal: .init(width: r.width, height: text.height))
+        subviews[1].place(at: CGPoint(x: r.maxX - time.width, y: r.minY + text.height + gap), proposal: .init(time))
+    }
+}
+
 /// "Pay rent · Repeats monthly…" card shown when a bot schedules something. Opens the Tasks page.
 private struct TaskChip: View {
     @EnvironmentObject private var root: RootModel
@@ -741,10 +782,10 @@ private struct TaskChip: View {
 
     var body: some View {
         Button { root.route = .tasks } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Reply.gap) {
                 Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
                     .font(.ui(size: 14, weight: .semibold))
-                    .frame(width: 34, height: 34)
+                    .frame(width: Reply.icon, height: Reply.icon)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
@@ -754,8 +795,8 @@ private struct TaskChip: View {
                 Spacer(minLength: 12)
                 Text("View").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(maxWidth: 380, alignment: .leading)
+            .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+            .frame(maxWidth: Reply.cardWidth, alignment: .leading)
             .background(t.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
             .contentShape(RoundedRectangle(cornerRadius: 14))
@@ -786,11 +827,11 @@ struct ShellCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: Reply.gap) {
                 Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone"][card.kind ?? ""] ?? "terminal")
                     .font(.ui(size: 13, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .frame(width: Reply.icon, height: Reply.icon)
+                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.ui(size: 13, weight: .semibold))
@@ -819,8 +860,8 @@ struct ShellCardView: View {
             }
             if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind) }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(maxWidth: 540, alignment: .leading)
+        .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+        .frame(maxWidth: Reply.cardWidth, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Color(hex: "#E8590C").opacity(0.5) : t.line))
     }
