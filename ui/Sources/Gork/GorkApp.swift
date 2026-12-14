@@ -376,7 +376,9 @@ private struct Sidebar: View {
                         BlinkDot()
                     }
                 }
-                AvatarView(bot: bot, size: 36, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
+                // The orb fills about two thirds of its box: at 32 it lines up with the 22pt icon column above.
+                AvatarView(bot: bot, size: collapsed ? 36 : 32, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
+                    .frame(width: collapsed ? 36 : 22, height: 22)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {
                     Text(bot.name).lineLimit(1)
@@ -406,16 +408,19 @@ private struct Sidebar: View {
     }
 
     private func row<C: View>(on: Bool, label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 10) { content() }
-            .font(.ui(size: 14, weight: on ? .semibold : .medium))
-            .foregroundStyle(on ? t.ink : t.muted)
-            .padding(.horizontal, collapsed ? 0 : 10)
-            .frame(height: collapsed ? 44 : 36)
-            .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
-            .help(collapsed ? label : "")
-            .background(on ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 9))
-            .contentShape(Rectangle())
-            .pointerCursor()
+        let inner = content()
+        return Hovering { hover in
+            HStack(spacing: 10) { inner }
+                .font(.ui(size: 14, weight: on ? .semibold : .medium))
+                .foregroundStyle(on || hover ? t.ink : t.muted)
+                .padding(.horizontal, collapsed ? 0 : 10)
+                .frame(height: collapsed ? 44 : 36)
+                .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
+                .help(collapsed ? label : "")
+                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+                .pointerCursor()
+        }
     }
 
     private var statusCard: some View {

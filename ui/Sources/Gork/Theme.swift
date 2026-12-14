@@ -43,57 +43,100 @@ extension EnvironmentValues {
 
 // MARK: - Buttons
 
+/// Gives a control its hover state, eased in and out quickly.
+struct Hovering<Content: View>: View {
+    @State private var on = false
+    @ViewBuilder let content: (Bool) -> Content
+    var body: some View {
+        content(on).onHover { h in withAnimation(.easeOut(duration: 0.15)) { on = h } }
+    }
+}
+
 struct PrimaryButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
     var height: CGFloat = 38
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .font(.ui(size: 13, weight: .semibold))
-            .padding(.horizontal, 16)
-            .frame(height: height)
-            .background(t.accent.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 10))
-            .foregroundStyle(t.onAccent)
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(Rectangle())
-            .pointerCursor()
+        Hovering { hover in
+            configuration.label
+                .lineLimit(1)
+                .font(.ui(size: 13, weight: .semibold))
+                .padding(.horizontal, 16)
+                .frame(height: height)
+                .background(t.accent.opacity(configuration.isPressed ? 0.8 : hover && enabled ? 0.9 : 1), in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(t.onAccent)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(Rectangle())
+                .pointerCursor()
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
     }
 }
 
 struct SecondaryButton: ButtonStyle {
     @Environment(\.theme) private var t
+    @Environment(\.isEnabled) private var enabled
     var height: CGFloat = 38
     var danger = false
 
     func makeBody(configuration: Configuration) -> some View {
         let red = Color(hex: "#E03131")
-        configuration.label
-            .lineLimit(1)
-            .font(.ui(size: 13, weight: .medium))
-            .padding(.horizontal, 14)
-            .frame(height: height)
-            .background(configuration.isPressed ? (danger ? red.opacity(0.1) : t.soft) : t.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(danger ? red.opacity(0.45) : t.line))
-            .foregroundStyle(danger ? red : t.ink)
-            .contentShape(Rectangle())
-            .pointerCursor()
+        Hovering { hover in
+            configuration.label
+                .lineLimit(1)
+                .font(.ui(size: 13, weight: .medium))
+                .padding(.horizontal, 16)
+                .frame(height: height)
+                .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : t.card, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(danger ? red.opacity(0.45) : t.line))
+                .foregroundStyle(danger ? red : t.ink)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(Rectangle())
+                .pointerCursor()
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
     }
 }
 
 /// Icon button for headers (history, new chat, edit).
 struct IconButton: ButtonStyle {
     @Environment(\.theme) private var t
+    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.ui(size: 14, weight: .medium))
-            .frame(width: 32, height: 32)
-            .background(configuration.isPressed ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .foregroundStyle(t.muted)
-            .contentShape(Rectangle())
-            .pointerCursor()
+        Hovering { hover in
+            configuration.label
+                .font(.ui(size: 14, weight: .medium))
+                .frame(width: 32, height: 32)
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(hover && enabled ? t.ink : t.muted)
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(Rectangle())
+                .pointerCursor()
+        }
+    }
+}
+
+/// Header button with an icon and a short label (the past-chats menu).
+struct PillButton: ButtonStyle {
+    @Environment(\.theme) private var t
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Hovering { hover in
+            configuration.label
+                .font(.ui(size: 14, weight: .medium))
+                .padding(.horizontal, 9)
+                .frame(minWidth: 32, minHeight: 32)
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(hover && enabled ? t.ink : t.muted)
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(Rectangle())
+                .pointerCursor()
+        }
     }
 }
 
@@ -103,17 +146,19 @@ struct ChipButton: ButtonStyle {
     var on = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .font(.ui(size: 13, weight: .medium))
-            .padding(.horizontal, 13)
-            .frame(height: 32)
-            .background(on ? t.ink : (configuration.isPressed ? t.soft : t.card), in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? .clear : t.line))
-            .foregroundStyle(on ? t.bg : t.ink)
-            .contentShape(Capsule())
-            .pointerCursor()
+        Hovering { hover in
+            configuration.label
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .font(.ui(size: 13, weight: .medium))
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(on ? t.ink : configuration.isPressed ? t.selected : hover ? t.soft : t.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? .clear : t.line))
+                .foregroundStyle(on ? t.bg : t.ink)
+                .contentShape(Capsule())
+                .pointerCursor()
+        }
     }
 }
 
