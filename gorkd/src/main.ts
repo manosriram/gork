@@ -17,6 +17,7 @@ import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type G
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
+import { photoImage } from "./photos";
 
 const SECRET = "model-api-key";
 
@@ -469,6 +470,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const saved = saveUpload((file as File).name || "file", new Uint8Array(await file.arrayBuffer()), file.type, typeof text === "string" ? text : undefined);
           return typeof saved === "string" ? bad(saved, 413) : json(saved);
         },
+      },
+      "/api/photos/:id": {
+        GET: (req) => photoImage(req.params.id, new URL(req.url).searchParams.get("size")),
       },
       "/api/files/:name": {
         GET: (req) => {
