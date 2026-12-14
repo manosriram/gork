@@ -87,6 +87,7 @@ struct BotEditor: View {
         ("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("browser", "Browser", "globe"),
         ("payments", "Payments", "creditcard"), ("reminders", "Reminders", "bell"), ("machines", skillName("machines"), "terminal"),
         ("files", "Files", "folder"), ("phone", "Phone", "iphone"), ("photos", "Photos", "photo.on.rectangle"),
+        ("tools", "Tools", "wrench.and.screwdriver"),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),

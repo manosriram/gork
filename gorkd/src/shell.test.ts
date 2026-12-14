@@ -272,3 +272,23 @@ test("helper bots are told to stay in their role; Gork isn't", async () => {
   expect(system.homelab).toContain("Stay strictly within your role");
   expect(system.gork).not.toContain("Stay strictly within your role");
 });
+
+test("the Tools skill: Gork has the utilities until a bot takes the skill, then hands them over", async () => {
+  const db = openDb(":memory:");
+  let seen: string[] = [];
+  const chat: ChatFn = async function* (_c, _m, t) {
+    seen = (t ?? []).map((x) => x.function.name);
+    yield { text: "ok" };
+  };
+  const turn = async (id: string) => {
+    const convo = db.createConversation(id);
+    db.addMessage(convo.id, "user", "hi");
+    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+    return seen;
+  };
+  expect(await turn("gork")).toContain("image_convert");
+  expect(await turn("homelab")).not.toContain("server_health");
+  const tools = db.createBot({ name: "Kit", persona: "You do odd jobs.", tone: "#A6F0D6", shape: "egg", mood: "starry", character: "none", skills: ["tools"], autonomy: "balanced", auto_mode: false, model: null } as any);
+  expect(await turn(tools.id)).toEqual(expect.arrayContaining(["image_convert", "calculate", "phone_spending", "server_health"]));
+  expect(await turn("gork")).not.toContain("image_convert");
+});

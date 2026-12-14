@@ -109,7 +109,8 @@ export function saveUpload(filename: string, bytes: Uint8Array, mime: string, te
   if (!bytes.length) return "That file is empty";
   if (bytes.length > MAX_FILE) return "Files can be up to 20 MB";
   const clean = basename(filename).replace(/[^\w.\- ]/g, "_") || "file";
-  const name = `${Date.now()}-${clean}`;
+  let name = `${Date.now()}-${clean}`;
+  for (let n = 2; existsSync(join(filesDir(), name)); n++) name = `${Date.now()}${n}-${clean}`; // two files with one name in the same millisecond
   mkdirSync(filesDir(), { recursive: true });
   writeFileSync(join(filesDir(), name), bytes);
   const body = text?.trim() ? text : /^text\/|json|csv|xml|yaml|markdown/.test(mime) || /\.(txt|md|csv|json|log|ya?ml|xml|ini|conf)$/i.test(clean) ? Buffer.from(bytes).toString("utf8") : "";
@@ -136,7 +137,69 @@ export function fileForModel(f: FileRef): string {
 
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get"]);
+// Part of the Tools skill, not Phone: it only reads texts to add them up.
+export const spendingTool = fn("phone_spending", "Money spent and received, added up exactly from the bank, card and UPI texts on the phone: totals, by payee, and the biggest payments.", {
+  days: { type: "number", description: "How far back, in days (default 30, max 365)" },
+});
+
+export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get", "phone_spending"]);
+
+// ---- Spending, from bank / card / UPI texts ----
+
+export type Txn = { amount: number; kind: "debit" | "credit"; payee: string };
+const NOT_A_PAYMENT = /\b(otp|one[- ]time|will be (debited|charged)|is due|due (on|by|date)|requested|request(ed)? money|collect request|mandate|pre-?approved|offer|reward points|minimum amount|bill generated|statement)\b/i;
+const DEBIT = /\b(debited|spent|paid|sent|withdrawn|purchase|charged|txn of|transaction of|payment of)\b/i;
+const CREDIT = /\b(credited|received|refund(ed)?|deposited|reversed)\b/i;
+
+/** One bank text read as a payment, or null. Heuristic: the first amount, and debit or credit by whichever word comes first. */
+export function parseTxn(body: string): Txn | null {
+  if (NOT_A_PAYMENT.test(body)) return null;
+  const amt = /(?:rs\.?|inr|₹)\s?([\d,]+(?:\.\d{1,2})?)/i.exec(body);
+  if (!amt) return null;
+  const d = body.search(DEBIT), c = body.search(CREDIT);
+  if (d < 0 && c < 0) return null;
+  const kind = c < 0 || (d >= 0 && d < c) ? "debit" : "credit";
+  const amount = Number(amt[1].replace(/,/g, ""));
+  if (!(amount > 0)) return null;
+  let payee = "";
+  const word = kind === "debit" ? /\b(?:at|to|towards|for|info:?)\s+(?:vpa\s+)?([A-Za-z0-9@._&'*\- ]{2,40}?)(?=\s+(?:on|ref|via|using|from|avl|avail|upi|is|was|has)\b|[.,;(]|\s*$)/gi : /\b(?:from|by)\s+(?:vpa\s+)?([A-Za-z0-9@._&'*\- ]{2,40}?)(?=\s+(?:on|ref|via|using|to|avl|avail|upi|is|was|has)\b|[.,;(]|\s*$)/gi;
+  for (const m of body.matchAll(word)) {
+    const p = m[1].trim().replace(/^(neft|imps|rtgs|upi|transfer)\s+(from\s+)?/i, "");
+    if (p && !/^((your|a\/?c|ac|account|card|the|rs|inr)\b|xx|\*)/i.test(p) && !/^\d+$/.test(p)) {
+      payee = p;
+      break;
+    }
+  }
+  return { amount, kind, payee: payee || "(unknown)" };
+}
+
+export function spendingReport(msgs: { from: string; body: string; at: number; sent: boolean }[], days: number): string {
+  // The bank and the UPI app often both text about one payment: same amount and kind within 3 minutes counts once.
+  const txns: (Txn & { at: number })[] = [];
+  for (const m of msgs.filter((x) => !x.sent).sort((a, b) => a.at - b.at)) {
+    const t = parseTxn(m.body);
+    if (t && !txns.some((x) => x.kind === t.kind && x.amount === t.amount && Math.abs(x.at - m.at) < 3 * 60_000)) txns.push({ ...t, at: m.at });
+  }
+  if (!txns.length) return `No bank, card or UPI payments found in texts from the last ${days} days.`;
+  const r2 = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const out = txns.filter((t) => t.kind === "debit"), inn = txns.filter((t) => t.kind === "credit");
+  const sum = (l: Txn[]) => l.reduce((s, t) => s + t.amount, 0);
+  const by = new Map<string, { n: number; total: number }>();
+  for (const t of out) {
+    const k = t.payee.toLowerCase();
+    const e = by.get(k) ?? { n: 0, total: 0 };
+    (e.n++, (e.total += t.amount)), by.set(k, e);
+  }
+  const names = new Map(out.map((t) => [t.payee.toLowerCase(), t.payee]));
+  return [
+    `Last ${days} days, from ${txns.length} payment texts (read heuristically: a payment the bank never texted about is missing).`,
+    `Spent: ₹${r2(sum(out))} in ${out.length} payments. Received: ₹${r2(sum(inn))} in ${inn.length}.`,
+    "By payee:",
+    ...[...by].sort((a, b) => b[1].total - a[1].total).slice(0, 20).map(([k, e]) => `- ${names.get(k)}: ₹${r2(e.total)} (${e.n})`),
+    "Biggest payments:",
+    ...[...out].sort((a, b) => b.amount - a.amount).slice(0, 10).map((t) => `- ${time(t.at)}: ₹${r2(t.amount)} to ${t.payee}`),
+  ].join("\n");
+}
 
 const time = (ms: number) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const DAY = 86_400_000;
@@ -181,6 +244,11 @@ export async function runPhoneTool(bot: Bot, call: ToolCall, conversationId: num
         const sentTo: string = await askPhone("send_sms", { to, text });
         card({ ...c, status: "done" });
         return { result: `Sent to ${sentTo}.`, card: { ...c, status: "done" } };
+      }
+      case "phone_spending": {
+        const days = Math.min(365, Math.max(1, Math.round(Number(a.days) || 30)));
+        const list: { from: string; body: string; at: number; sent: boolean }[] = await askPhone("messages", { query: "", from: "", since: Date.now() - days * DAY, limit: 5000 }, 60_000);
+        return { result: spendingReport(list, days) };
       }
       case "phone_files": {
         const days = Number(a.days) > 0 ? Number(a.days) : 0;
