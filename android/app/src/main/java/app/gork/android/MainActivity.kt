@@ -12,6 +12,8 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,12 +42,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -133,8 +138,16 @@ const val PAGE = 40
 suspend fun messagePage(conversation: Int, before: Int? = null) =
     Api.arr("api/conversations/$conversation/messages?limit=$PAGE" + (before?.let { "&before=$it" } ?: "")).list(Msg::of)
 
+/** A hand-off in progress in this reply: the helper's steps, live. */
+class LiveHandoff(val d: Delegation) {
+    var working by mutableStateOf(true)
+    var writing by mutableStateOf(false)
+    val steps = mutableStateListOf<Step>()
+}
+
 class ChatState {
     var conversation by mutableStateOf<Int?>(null)
+    val handoffs = mutableStateListOf<LiveHandoff>()
     var title by mutableStateOf("New chat")
     var loaded by mutableStateOf(false) // an unloaded chat isn't an empty one
     val messages = mutableStateListOf<Msg>()
@@ -306,7 +319,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                                 s.busy || run != null || liveRuns.values.any { it.botId == bot.id } -> Status.Working
                                 else -> Status.Ready
                             }
-                            Chat(bot, s, run, status, Modifier.weight(1f))
+                            Chat(bot, s, run, status, Modifier.weight(1f), bots, ::openChat)
                         }
                     }
                 }
@@ -467,7 +480,7 @@ fun ErrorCard(text: String, retry: (() -> Unit)? = null) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier: Modifier) {
+private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier: Modifier, bots: List<Bot>, open: (String, Int, String) -> Unit) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var input by s::input
@@ -524,8 +537,21 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                     e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
                     if (e.has("rewind")) s.streaming = e.getString("rewind")
-                    e.optJSONObject("step")?.takeIf { '/' !in it.optString("id") }?.let { st -> Step.of(st).let { n -> s.steps.indexOfFirst { it.id == n.id }.let { i -> if (i >= 0) s.steps[i] = n else s.steps.add(n) } } }
-                    e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear() }
+                    e.optJSONObject("delegate")?.let { j ->
+                        val d = Delegation.of(j)
+                        (s.handoffs.firstOrNull { it.d.id == d.id } ?: LiveHandoff(d).also { s.handoffs.add(it) }).working = j.optString("status") == "working"
+                    }
+                    e.optJSONObject("delegateDelta")?.let { j -> s.handoffs.firstOrNull { it.d.id == j.optString("id") }?.writing = true }
+                    e.optJSONObject("step")?.let { st ->
+                        val n = Step.of(st)
+                        // A helper's step ("<handoff id>/<step id>") goes on its hand-off card, without the "<Bot>: " prefix.
+                        val h = s.handoffs.firstOrNull { n.id.startsWith(it.d.id + "/") }
+                        val list = h?.steps ?: if ('/' in n.id) return@let else s.steps // a helper's step with no card: not Gork's own
+                        val name = bots.firstOrNull { it.id == h?.d?.bot }?.name
+                        val own = if (name != null && n.label.startsWith("$name: ")) n.copy(label = n.label.removePrefix("$name: ")) else n
+                        list.indexOfFirst { it.id == own.id }.let { i -> if (i >= 0) list[i] = own else list.add(own) }
+                    }
+                    e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.handoffs.clear() }
                     if (e.has("error")) s.error = e.getString("error")
                 }
             } catch (e: Exception) {
@@ -533,7 +559,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                 s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
                 if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
-                s.busy = false; s.streaming = ""; s.steps.clear()
+                s.busy = false; s.streaming = ""; s.steps.clear(); s.handoffs.clear()
             }
         }
     }
@@ -551,7 +577,15 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                 val empty = s.loaded && s.messages.isEmpty() && !s.busy && run == null
                 Box(if (empty) Modifier.fillParentMaxHeight(0.9f) else Modifier, contentAlignment = Alignment.Center) { Stage(bot, status, empty) }
             }
-            itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m -> Bubble(bot, m) }
+            itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (d in m.delegations) HandoffCard(bots.firstOrNull { it.id == d.bot }, d, null) { open(d.bot, d.conversation, d.task.take(40)) }
+                    Bubble(bot, m)
+                }
+            }
+            items(s.handoffs.toList(), key = { "handoff-" + it.d.id }) { h ->
+                HandoffCard(bots.firstOrNull { it.id == h.d.bot }, h.d, h.takeIf { it.working }) { open(h.d.bot, h.d.conversation, h.d.task.take(40)) }
+            }
             if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt) }
             else if (run != null) item { Live(bot, run.steps, run.text, run.startedAt) } // a scheduled run in this chat
             s.error?.let { item { ErrorCard(it) } }
@@ -626,6 +660,48 @@ private fun StepRow(st: Step) {
         Column(Modifier.padding(start = 6.dp)) {
             Text(st.label, style = MaterialTheme.typography.bodyMedium)
             st.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/** Gork handing a task to another bot. While it works ([live] set), its latest steps tick by under the title. */
+@Composable
+private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, open: () -> Unit) {
+    ClayCard(Modifier.fillMaxWidth(), onClick = open) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Still while done; blinks (never the working spin) while the helper works.
+            if (helper != null) Avatar(helper, 32.dp, idle = live != null) else Spacer(Modifier.size(32.dp))
+            Column(Modifier.padding(horizontal = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${helper?.name ?: d.bot} · ${d.task}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (live != null) StepTicker(live.steps, live.writing)
+            }
+            ClayButton(if (live != null) "Watch" else "Open", open, kind = ClayKind.Tint, height = 32.dp)
+        }
+    }
+}
+
+/** The helper's progress, two steps tall: a finished step slides up and fades back as the next one comes in. */
+@Composable
+private fun StepTicker(steps: List<Step>, writing: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    // Between tool calls the helper is thinking (or writing its answer): show that as the current step.
+    val busy = if (steps.lastOrNull()?.status == "running") steps else steps + Step("thinking-${steps.size}", if (writing) "Writing the answer…" else "Thinking…", "running", null)
+    val shown = busy.takeLast(2)
+    Column(Modifier.height(40.dp).clipToBounds(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) {
+        for ((i, st) in shown.withIndex()) key(st.id) {
+            val past = i < shown.size - 1
+            val fade by animateFloatAsState(if (past) 0.55f else 1f, tween(300), label = "fade")
+            val shrink by animateFloatAsState(if (past) 0.96f else 1f, tween(300), label = "shrink")
+            Row(Modifier.graphicsLayer { alpha = fade; scaleX = shrink; scaleY = shrink; transformOrigin = TransformOrigin(0f, 0.5f) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    when (st.status) {
+                        "running" -> CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp)
+                        "error" -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(14.dp), tint = cs.error)
+                        else -> Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = cs.tertiary)
+                    }
+                }
+                Text(st.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+            }
         }
     }
 }
@@ -706,7 +782,7 @@ private fun Stage(bot: Bot, status: Status, empty: Boolean) {
     val cs = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
     Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, 112.dp, working = status == Status.Working, waiting = status == Status.Waiting)
+        Avatar(bot, 112.dp) // only blinks: the label under it says whether it's working
         Text(bot.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 10.dp))
         Text(role(bot), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp))
         val (label, color) = when (status) {
