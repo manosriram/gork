@@ -84,7 +84,7 @@ const fakeChat: ChatFn = async function* (_cfg, messages, tools) {
       yield { text: "Concierge says: " + (messages.at(-1) as { content: string }).content };
     } else {
       yield { text: "On it." };
-      yield { toolCalls: [{ id: "c1", name: "delegate", arguments: JSON.stringify({ bot: "concierge", task: "Book 2 tickets" }) }] };
+      yield { toolCalls: [{ id: "c1", name: "delegate", arguments: JSON.stringify({ bot: "concierge", needs: ["browser"] }) }] };
     }
   } else {
     yield { text: `${system.split(".")[0]} done` };
@@ -136,11 +136,11 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nConcierge says: You are Concierge done");
   expect(reply.delegations).toEqual([
-    { id: "c1", bot: "concierge", task: "Book 2 tickets", conversation_id: expect.any(Number), result: "You are Concierge done" },
+    { id: "c1", bot: "concierge", task: "tickets pls", conversation_id: expect.any(Number), result: "You are Concierge done" },
   ]);
   // The sub-run lives in Concierge's own history.
   const sub = db.messages(reply.delegations![0].conversation_id);
-  expect(sub.map((m) => m.content)).toEqual(["Book 2 tickets", "You are Concierge done"]);
+  expect(sub.map((m) => m.content)).toEqual(["tickets pls", "You are Concierge done"]); // the user's own words, not Gork's rewrite
 });
 
 test("bot create / update / delete with validation", async () => {
