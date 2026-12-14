@@ -31,3 +31,89 @@ Next steps:
 - Plan and write it to gork.md
 - Create design screens for each and every flow in the application. Keep the design aesthetic and high quality. UX should be user friendly and should be usable by anyone who doesnt know what agents are.
 - Lets park android app for now, not a priority.
+
+---
+
+# Latency work (gorkd)
+
+Measured with `GORK_TRACE=1` (one JSON line per turn) and `gorkd/bench/run.ts` (32 real messages against GPT-6 Luna on
+OpenCode Go, on a copy of the real db; results and replies in `gorkd/bench/results/`). TTFT = POST → first visible
+event (text, a step or a hand-off card) on the SSE stream.
+
+## Baseline (before any change)
+
+| set | n | TTFT p50 | TTFT p90 | total p50 | total p90 | model calls p50 |
+|---|---|---|---|---|---|---|
+| all (fresh chats) | 30 | 791 ms | 1314 ms | 2628 ms | 14134 ms | 2 |
+| plain chat | 5 | 691 | 1107 | 1254 | 1447 | 1 |
+| mail hand-off | 3 | 738 | 791 | 11457 | 14134 | 4 |
+| homelab hand-off | 4 | 998 | 1314 | 3589 | 3825 | 3 |
+| long chat (52 msgs, summary due) | 1 | 3193 | | 3197 | | 2 |
+| real Gork chat, plain question | 1 | 1252 | | 1290 | | 1 |
+| real Gork chat, mail hand-off | 1 | 1823 | | 8460 | | 3 |
+
+Routing: 29/30 (the weather question went to Browser Bot instead of Gork's own web search).
+
+## Where the time goes
+
+- **Provider floor**: ~550-650 ms from request to response headers on a small prompt, ~850-1100 ms on the real
+  chat's 19K-token prompt. First text follows headers within ~20-60 ms; reasoning tokens are 0-60, so effort isn't
+  the cost.
+- **Cold start of a turn**: the first message after gorkd starts waits ~420 ms in `cfgFor` (keychain read for the API
+  key, plus the model-list fetch). The keychain is read twice per message (POST check and cfg); the model list is
+  re-fetched in the request path once its hour expires (10 s timeout).
+- **Summary before the reply**: once a chat reaches KEEP+FOLD messages, a whole summarisation call (~2.1 s) runs
+  before the reply starts (long: 3193 ms TTFT, of which 2103 ms is the summary).
+- **Prompt cache**: on the real chat only 1830 of 19007 input tokens were cached. The first system message holds the
+  current time (minute resolution), memories, guides and the summary, so the prefix changes every minute.
+- **Hand-off = 2+ model calls in a row**: Gork's routing call (~0.6-1.8 s, tool call only at the end of the stream)
+  then the bot's own calls. The step event makes it visible early, but every hand-off pays the routing call.
+- **Tools**: `email_search` (IMAP) takes 3.9-4.7 s and dominates mail totals; mail asks re-run searches.
+
+## Changes
+
+1. **Nothing slow before the first model call.** The API key, Brave key and model list are cached in memory (reset
+   when settings change); the model list answers from the saved copy and refreshes in the background. At startup
+   gorkd reads the keys, refreshes the list (which also opens the TLS connection to the provider) and logs in to each
+   mail account. `cfg` went from up to 420 ms to 0-1 ms.
+2. **Summary after the reply.** The reply uses the stored summary; when a chat is due for one it's made in the
+   background after `done`. Long chat TTFT 3193 → 903 ms.
+3. **Prompt cache that hits.** The provider reuses its cache only when a request starts with an earlier one, whole.
+   The first system message now holds only what stays put; the time a message was sent is saved with it
+   (`context` in its meta) and resent as is, in a short system message before it. Responses requests carry
+   `prompt_cache_key` (the session id). Cached tokens on turn 2+ of the real chat: 1.3K → 19.0K of 19.1K.
+   Latency gain is small at this size (~100-300 ms); cost drops ~10x on the cached part.
+4. **IMAP connection kept open** per account (closed after 5 min idle, redone if the server drops it). Login is
+   ~2.6 s + first mailbox open ~0.8 s; a search on an open connection is ~0.3-0.8 s. `email_search` 3.9-4.7 s →
+   0.8-1.7 s.
+5. **A round's web reads run together** (`web_fetch`/`web_search`; nothing else is safe to overlap: mail shares one
+   connection, the rest change state or need approval).
+
+Tried and dropped: reasoning effort per role. GPT-6 Luna spends 0-60 reasoning tokens on these asks; effort
+"none"/"low" vs default moved first-event p50 by <80 ms, within noise. A pre-router (keywords/embeddings) was not
+built: Gork's routing call is ~0.7-1.0 s and already shows the hand-off card as soon as it ends; a router that guesses
+wrong costs more than it saves, and routing is 33/35 with the model.
+
+## After
+
+| set | n | TTFT p50 | TTFT p90 | total p50 | total p90 |
+|---|---|---|---|---|---|
+| all (fresh chats) | 35 | 874 ms | 1503 ms | 2661 ms | 8006 ms |
+| plain chat | 5 | 699 | 1503 | 915 | 1673 |
+| mail hand-off | 3 | 743 | 942 | 4691 | 8006 |
+| homelab hand-off | 4 | 956 | 1195 | 4472 | 4683 |
+| long chat (summary due) | 1 | 903 | | 1118 | |
+| real Gork chat, plain question (turn 2-3) | 2 | 927-1288 | | 1025-1296 | |
+| real Gork chat, mail hand-off | 1 | 1617 | | 4903 | |
+
+- "any unread mail?" total: 7135 → 5986 ms (-16%); the real mail hand-off 8460 → 4903 ms (-42%); "last sent" and
+  "github" mail asks 11.5-14.1 s → 4.7-8.0 s.
+- Plain-chat TTFT is at the provider's floor: ~600 ms to headers + ~50-500 ms to first text. The p90 is one slow
+  provider response, not gorkd (gorkd's own time before the call is 0-1 ms).
+- Hand-off TTFT p50 is under 1.0 s; the first real-chat hand-off was 1.6 s, which is the provider on a 19K-token
+  prompt with a cold cache.
+- Routing 33/35. The two misses are the same as before: "weather" and "news" go to Browser Bot when `web_fetch` fails
+  on the site (news missed 1 of 3 re-runs; it also missed in the run before any prompt change).
+
+Not done: an early "working" SSE event (the apps would need a new event shape for a gain of ~0.6 s perceived only),
+streaming the helper's text into Gork's chat during a hand-off (the hand-off card already shows its steps).

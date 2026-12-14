@@ -4,11 +4,12 @@ import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { runTurn } from "./agent";
+import { startTrace } from "./trace";
 import { openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
-import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount } from "./mail";
+import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserShot, closeBrowser } from "./browser";
 import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
@@ -19,13 +20,11 @@ import { fileAt, filesDir, phone, saveUpload } from "./phone";
 
 const SECRET = "model-api-key";
 
-async function getApiKey(): Promise<string | null> {
-  if (process.env.GORK_API_KEY) return process.env.GORK_API_KEY;
-  try {
-    return await secrets.get(SECRET);
-  } catch {
-    return null; // no OS keychain available (e.g. headless Linux): use GORK_API_KEY
-  }
+// Read from the keychain once, then kept in memory: a keychain read costs ~0.1-0.5 s, too much for every message.
+let apiKey: Promise<string | null> | undefined;
+function getApiKey(): Promise<string | null> {
+  if (process.env.GORK_API_KEY) return Promise.resolve(process.env.GORK_API_KEY);
+  return (apiKey ??= secrets.get(SECRET).catch(() => null)); // no OS keychain (e.g. headless Linux): use GORK_API_KEY
 }
 
 async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig> {
@@ -149,6 +148,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return json(limit ? db.messagePage(id, limit, Number(q.get("before")) || undefined) : db.messages(id));
         },
         POST: async (req) => {
+          const t0 = performance.now();
           const id = Number(req.params.id);
           const convo = db.conversation(id);
           if (!convo) return bad("Unknown conversation", 404);
@@ -177,7 +177,13 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
               open = false; // client went away
             }
           };
-          const send = (obj: object) => write(`data: ${JSON.stringify(obj)}\n\n`);
+          const trace = startTrace({ conversation: id, bot: convo.bot_id }, t0);
+          trace.mark("accepted"); // key checked, user message saved
+          let shown = false; // first thing the user sees: text, a step or a hand-off card
+          const send = (obj: any) => {
+            if (!shown && (obj.delta || obj.step || obj.delegate)) (shown = true), trace.mark("first_visible", { kind: obj.delta ? "delta" : obj.step ? "step" : "delegate" });
+            write(`data: ${JSON.stringify(obj)}\n\n`);
+          };
           const heartbeat = setInterval(() => write(": ping\n\n"), 15_000); // keeps quiet stretches (long tools) alive
           const stream = new ReadableStream<Uint8Array>({
             start(c) {
@@ -191,9 +197,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           running.get(id)?.abort(); // a new message replaces a reply still running
           const stop = new AbortController();
           running.set(id, stop);
-          runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send, signal: stop.signal })
+          runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send, signal: stop.signal, trace })
             .catch((e) => send({ error: (e as Error).message }))
             .finally(() => {
+              trace.end();
               if (running.get(id) === stop) running.delete(id);
               clearInterval(heartbeat);
               if (open) {
@@ -515,6 +522,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {
               await secrets.set(SECRET, body.apiKey.trim());
+              apiKey = undefined;
             } catch {
               return bad("Couldn't save the key. Set GORK_API_KEY in gorkd's environment instead.", 500);
             }
@@ -532,6 +540,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   });
 }
 
+/** At startup: read the API key and refresh the model list, which also opens the TLS connection to the provider
+ *  (same host as inference), so the first message pays for neither. */
+export function warmUp(db: Db) {
+  void getApiKey();
+  void webSecrets.get();
+  void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
+  warmMail(db);
+}
+
 if (import.meta.main) {
   const dataDir = process.env.GORK_DATA ?? join(homedir(), ".gork");
   mkdirSync(dataDir, { recursive: true });
@@ -539,6 +556,7 @@ if (import.meta.main) {
   const port = Number(process.env.GORK_PORT ?? 7777);
   const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
   console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
+  warmUp(db);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
   const self: Tailnet | null = process.env.GORK_REMOTE === "0" ? null : await tailnet();
   if (self) {

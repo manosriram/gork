@@ -49,7 +49,8 @@ export type ToolRecord = { id: string; name: string; arguments: string; result: 
 export type TaskCard = { id: number; title: string; action: string; when: string };
 /** One thing a bot did during a reply, shown live and then folded under the reply. */
 export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
-export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean; files?: FileRef[] };
+/** `context`, on a user message: what the bot was told along with it (the time), kept so later turns resend it as is. */
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean; files?: FileRef[]; context?: string };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string; summary: string | null; summary_upto: number };
 export type Message = {
   id: number;
@@ -63,6 +64,7 @@ export type Message = {
   steps?: Step[];
   stopped?: boolean;
   files?: FileRef[];
+  context?: string;
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
@@ -257,6 +259,8 @@ export function openDb(path: string) {
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat") =>
       db.query("INSERT INTO conversations (bot_id, title) VALUES (?, ?) RETURNING *").get(botId, title) as Conversation,
+    setContext: (messageId: number, context: string) =>
+      db.run("UPDATE messages SET meta = json_set(coalesce(meta, '{}'), '$.context', ?) WHERE id = ?", [context, messageId]),
     setSummary: (id: number, summary: string, upto: number) =>
       db.run("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?", [summary, upto, id]),
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
@@ -266,8 +270,8 @@ export function openDb(path: string) {
     messagePage: (conversationId: number, limit: number, before?: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?").all(conversationId, before ?? Number.MAX_SAFE_INTEGER, limit) as any[]).reverse().map(toMessage),
     addMessage: (conversationId: number, role: Message["role"], content: string, meta?: MessageMeta) => {
-      // Only non-empty lists (and true flags) are stored.
-      const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v === true || (Array.isArray(v) && v.length)));
+      // Only non-empty lists and strings (and true flags) are stored.
+      const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v === true || (Array.isArray(v) && v.length) || (typeof v === "string" && v)));
       return toMessage(
         db
           .query("INSERT INTO messages (conversation_id, role, content, meta) VALUES (?, ?, ?, ?) RETURNING *")

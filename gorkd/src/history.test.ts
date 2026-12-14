@@ -19,24 +19,26 @@ test("long chats send a running summary plus the last messages", async () => {
     yield { text: tools ? "reply" : "SUMMARY: asked 1..15" };
   };
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  await Bun.sleep(10); // the summary is made after the reply, in the background
 
-  // 1st call summarizes the oldest messages, 2nd is the real turn.
+  // The reply goes first, with the whole chat; then the oldest messages are folded into a summary.
   expect(calls).toHaveLength(2);
-  expect(String(calls[0][1].content)).toContain("question 1\n");
-  expect(String(calls[0][1].content)).not.toContain("latest question");
-  const turn = calls[1];
-  expect(String(turn[0].content)).toContain("SUMMARY: asked 1..15");
-  const shown = turn.filter((m) => m.role === "user" || m.role === "assistant");
-  expect(shown).toHaveLength(KEEP - 1);
-  expect(shown[0]).toEqual({ role: "user", content: "question 9" });
-  expect(shown.at(-1)).toEqual({ role: "user", content: "latest question" });
+  expect(calls[0].filter((m) => m.role === "user").length).toBe(28);
+  expect(String(calls[1][1].content)).toContain("question 1\n");
+  expect(String(calls[1][1].content)).not.toContain("latest question");
 
-  // Next turn reuses the stored summary without summarizing again.
+  // The next turn uses the stored summary and only the messages after it, without summarizing again.
   db.addMessage(convo.id, "user", "one more");
   calls.length = 0;
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  await Bun.sleep(10);
   expect(calls).toHaveLength(1);
-  expect(String(calls[0][0].content)).toContain("SUMMARY: asked 1..15");
+  const turn = calls[0];
+  expect(turn.some((m) => String(m.content).includes("SUMMARY: asked 1..15"))).toBe(true);
+  const shown = turn.filter((m) => (m.role === "user" || m.role === "assistant") && !String(m.content).includes("SUMMARY"));
+  expect(shown[0]).toEqual({ role: "user", content: "question 9" });
+  expect(shown.at(-1)).toEqual({ role: "user", content: "one more" });
+  expect(shown.length).toBeLessThanOrEqual(KEEP + 2);
 });
 
 test("a failed summary keeps the whole chat for that turn", async () => {
@@ -56,4 +58,43 @@ test("a failed summary keeps the whole chat for that turn", async () => {
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
   expect(turn.filter((m) => m.role === "user").length).toBe(27);
   expect(db.conversation(convo.id)!.summary).toBeNull();
+});
+
+test("each turn's prompt starts with the previous turn's, byte for byte", async () => {
+  const db = openDb(":memory:");
+  const convo = db.createConversation("gork");
+  const seen: ChatMessage[][] = [];
+  const chat: ChatFn = async function* (_c, messages) {
+    seen.push(messages);
+    yield { text: "ok" };
+  };
+  for (const q of ["first", "second", "third"]) {
+    db.addMessage(convo.id, "user", q);
+    await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  }
+  // The provider's cache only hits when a request starts with an earlier request, whole: each turn only appends.
+  const json = (m: ChatMessage[]) => JSON.stringify(m).slice(0, -1);
+  expect(json(seen[1]).startsWith(json(seen[0]))).toBe(true);
+  expect(json(seen[2]).startsWith(json(seen[1]))).toBe(true);
+  expect(String(seen[2][0].content)).not.toContain("Current time:");
+});
+
+test("model calls per turn: plain chat 1, a hand-off 2 (router + bot, no rewording after)", async () => {
+  const db = openDb(":memory:");
+  let n = 0;
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    n++;
+    const router = JSON.stringify(tools ?? []).includes('"delegate"');
+    if (router && /mail/.test(String(messages.at(-1)!.content))) return void (yield { toolCalls: [{ id: "d1", name: "delegate", arguments: JSON.stringify({ bot: "mail", needs: ["email"] }) }] });
+    yield { text: "done" };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "hi there");
+  await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(n).toBe(1);
+  n = 0;
+  db.addMessage(convo.id, "user", "any unread mail?");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(n).toBe(2);
+  expect(message!.delegations?.[0]?.bot).toBe("mail");
 });

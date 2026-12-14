@@ -58,7 +58,7 @@ test("a bot schedules a reminder from chat: task saved, card on the reply, call 
   expect(t).toMatchObject({ bot_id: "gork", title: "Pay rent", action: "remind", cron: "0 9 1 * *", enabled: 1 });
   expect(message!.tasks).toEqual([{ id: t.id, title: "Pay rent", action: "remind", when: "Monthly · 1st · 9:00 AM" }]);
   expect(events).toContainEqual({ task: message!.tasks![0] });
-  expect(seen[0][0].content).toContain("Current time:");
+  expect(seen[0].some((m) => m.role === "system" && String(m.content).includes("Current time:"))).toBe(true);
 
   // Next turn: the model sees its earlier schedule_task call and result.
   db.addMessage(convo.id, "user", "thanks");

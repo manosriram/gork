@@ -71,6 +71,7 @@ export async function removeMailAccount(db: Db, id: string) {
   const list = mailAccounts(db);
   if (!list.some((a) => a.id === id)) return false;
   saveAccounts(db, list.filter((a) => a.id !== id));
+  drop(id);
   await mailSecrets.delete(id).catch(() => {});
   return true;
 }
@@ -83,13 +84,63 @@ export type Search = { mailbox: string; query?: string; from?: string; unread?: 
 export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number }; files?: { filename: string; path: string }[] };
 export type Action = "read" | "unread" | "archive" | "trash";
 
-async function withImap<T>(a: MailAccount, pass: string, fn: (c: ImapFlow) => Promise<T>): Promise<T> {
-  const c = new ImapFlow({ host: a.imap.host, port: a.imap.port, secure: a.imap.port === 993, auth: { user: a.username, pass }, logger: false });
-  await c.connect();
+// A logged-in connection costs ~3 s (TLS, login, the first mailbox open); a search on an open one ~0.3 s. So each
+// account keeps one, closed after IDLE_MS without use, dropped and redone if the server closes it.
+const IDLE_MS = 5 * 60_000;
+const pool = new Map<string, { conn: Promise<ImapFlow>; pass: string; idle?: ReturnType<typeof setTimeout> }>();
+
+function connection(a: MailAccount, pass: string): Promise<ImapFlow> {
+  const hit = pool.get(a.id);
+  if (hit && hit.pass === pass) return hit.conn;
+  if (hit) drop(a.id); // the password changed
+  const conn = (async () => {
+    const c = new ImapFlow({ host: a.imap.host, port: a.imap.port, secure: a.imap.port === 993, auth: { user: a.username, pass }, logger: false });
+    c.on("close", () => pool.get(a.id)?.conn === conn && pool.delete(a.id));
+    c.on("error", () => {}); // a dropped socket shows up as close
+    await c.connect();
+    return c;
+  })();
+  conn.catch(() => pool.get(a.id)?.conn === conn && pool.delete(a.id));
+  pool.set(a.id, { conn, pass });
+  return conn;
+}
+
+function drop(id: string) {
+  const hit = pool.get(id);
+  if (!hit) return;
+  pool.delete(id);
+  clearTimeout(hit.idle);
+  hit.conn.then((c) => c.logout()).catch(() => {});
+}
+
+/** Opens the connections of every account in the background, so the first mail tool call finds one ready. */
+export function warmMail(db: Db) {
+  for (const a of mailAccounts(db)) void mailSecrets.get(a.id).then((p) => p && connection(a, p)).catch(() => {});
+}
+
+async function withImap<T>(a: MailAccount, pass: string, fn: (c: ImapFlow) => Promise<T>, fresh = false): Promise<T> {
+  if (fresh) {
+    // Checking new credentials: a connection of its own, never pooled.
+    const c = new ImapFlow({ host: a.imap.host, port: a.imap.port, secure: a.imap.port === 993, auth: { user: a.username, pass }, logger: false });
+    await c.connect();
+    try {
+      return await fn(c);
+    } finally {
+      await c.logout().catch(() => {});
+    }
+  }
+  let c = await connection(a, pass);
+  if (!c.usable) {
+    drop(a.id);
+    c = await connection(a, pass);
+  }
+  const hit = pool.get(a.id);
+  if (hit) clearTimeout(hit.idle);
   try {
     return await fn(c);
   } finally {
-    await c.logout().catch(() => {});
+    const h = pool.get(a.id);
+    if (h) h.idle = setTimeout(() => drop(a.id), IDLE_MS);
   }
 }
 
@@ -114,7 +165,7 @@ async function compose(a: MailAccount, pass: string, m: Outgoing): Promise<{ raw
 
 export const mailOps = {
   async verify(a: MailAccount, pass: string) {
-    await withImap(a, pass, async () => {});
+    await withImap(a, pass, async () => {}, true);
     const t = nodemailer.createTransport({ host: a.smtp.host, port: a.smtp.port, secure: a.smtp.port === 465, auth: { user: a.username, pass } });
     await t.verify();
     t.close();
