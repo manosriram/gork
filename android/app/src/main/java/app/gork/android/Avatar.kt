@@ -4,15 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -37,14 +31,8 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     return img.asAndroidBitmap()
 }
 
-/** The Gork mark: Gork's own character on a graphite tile, as on the Mac. */
+/** The Gork mark: Gork's own character, no tile, as on the Mac. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
-    Canvas(Modifier.size(size)) {
-        val r = CornerRadius(this.size.width * 0.23f)
-        drawRoundRect(Brush.verticalGradient(listOf(hex("#232327"), hex("#0B0B0C"))), Offset.Zero, this.size, r)
-        drawRoundRect(Color.White.copy(alpha = 0.08f), Offset.Zero, this.size, r, style = Stroke(1f))
-        val w = this.size.width
-        translate(w * 0.16f, w * 0.14f) { scale(0.68f, Offset.Zero) { with(Blocks) { drawBlock(Blocks.char(Blocks.GORK), false, 0.3, 0) } } }
-    }
+    Canvas(Modifier.size(size)) { with(Blocks) { drawBlock(Blocks.char(Blocks.GORK), false, 0.3, 0) } }
 }
