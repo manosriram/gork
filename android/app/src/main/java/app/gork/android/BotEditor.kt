@@ -68,7 +68,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
             for ((shape, pal) in auraShapes.zip(auraPalettes)) {
                 val (id, label) = shape; val tone = pal[1]
                 val on = look[0] == id && look[1].equals(tone, true)
-                Box(Modifier.size(60.dp).then(if (on) Modifier.clay(CircleShape, 8.dp, cs.primary).background(cs.surface, CircleShape).border(3.dp, cs.primary, CircleShape) else Modifier)
+                Box(Modifier.size(60.dp).then(if (on) Modifier.background(cs.surface, CircleShape).border(2.dp, cs.primary, CircleShape) else Modifier)
                     .clip(CircleShape).clickable(interactionSource = null, indication = null, onClickLabel = label) { look = listOf(id, tone, "happy") }.padding(6.dp)) {
                     AuraAvatar(tone, id, 48.dp)
                 }
