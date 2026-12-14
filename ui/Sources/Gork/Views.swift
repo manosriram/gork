@@ -603,8 +603,7 @@ private struct StepTicker: View {
                     .font(.ui(size: 12)).frame(width: 14)
                     Text(s.label).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.ink.opacity(0.85)).lineLimit(1)
                 }
-                .blur(radius: past ? 1.4 : 0)
-                .opacity(past ? 0.4 : 1)
+                .opacity(past ? 0.55 : 1)
                 .scaleEffect(past ? 0.96 : 1, anchor: .leading)
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
             }
