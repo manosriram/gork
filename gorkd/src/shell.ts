@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { events } from "./tasks";
@@ -160,6 +161,7 @@ export async function askApproval(bot: Bot, c: ShellCard, conversationId: number
 // ---- The tool ----
 
 export const SHELL_GUIDE = `You can run shell commands on the user's machine (where gorkd runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
+This machine is "${hostname()}" (${process.platform}); no need to check where you are.
 Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something may wait for the user to approve it, so give a clear reason.
 Prefer one command that answers the question. When a command needs root, use "sudo -n" (passwordless on hosts set up for it; it fails instead of hanging where it isn't). On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
 

@@ -116,7 +116,7 @@ test("Gork is told to use the bots that have the skill, and only the bots that e
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "hi");
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
-  expect(system).toContain("delegate the whole request to that bot right away");
+  expect(system).toContain("delegate to that bot right away");
   expect(system).toContain("never invent, create or suggest new bots");
 });
 

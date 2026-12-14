@@ -21,9 +21,8 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone) and a listed bot has it, delegate the whole request to that bot right away. Don't look anything up or start the work first, and don't pass along things you found: the bot does all of it itself.
-Write the task as the user's request, in their words, plus only what the bot can't know from it (details from earlier in this chat, like names, dates or preferences). Don't add your own plan or steps.
-When several bots have the skill, pick the one whose description fits best. A request with parts for different bots: delegate each part to its bot.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first.
+When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
 Afterwards, give the user the result in a short summary; the app shows a link to the bot's conversation under your reply, so don't repeat everything it said.`;
@@ -51,15 +50,14 @@ function delegateTool(bots: Bot[]): Tool {
     type: "function",
     function: {
       name: "delegate",
-      description: `Hand a task to a specialist bot and get its answer back.\nBots:\n${list}`,
+      description: `Hand the user's message, as they wrote it, to a specialist bot and get its answer back.\nBots:\n${list}`,
       parameters: {
         type: "object",
         properties: {
           bot: { type: "string", enum: bots.map((b) => b.id), description: "Which bot" },
-          task: { type: "string", description: "What the bot should do, with all the details it needs" },
           needs: { type: "array", items: { type: "string", enum: Object.keys(TOOL_SKILLS) }, description: "Skills the task needs; empty if none" },
         },
-        required: ["bot", "task", "needs"],
+        required: ["bot", "needs"],
       },
     },
   };
@@ -78,7 +76,7 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
   const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE, now()].filter(Boolean).join("\n\n") }];
   for (const m of msgs) {
     const calls: ToolRecord[] = [
-      ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot, task: d.task }), result: d.result })),
+      ...(m.delegations ?? []).map((d) => ({ id: d.id, name: "delegate", arguments: JSON.stringify({ bot: d.bot }), result: d.result })),
       ...(m.calls ?? []),
     ];
     if (m.role === "assistant" && calls.length) {
@@ -87,13 +85,16 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
         content: null,
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
-      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result });
+      // Past turns' tool output is trimmed: the reply after it carries what mattered, and replaying it all makes every turn slow.
+      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result.length > OLD_RESULT ? `${c.result.slice(0, OLD_RESULT)}… (trimmed)` : c.result });
     }
     if (m.role === "user") out.push({ role: "user", content: [m.content, ...(m.files ?? []).map(fileForModel)].filter(Boolean).join("\n\n") });
     else if (m.content) out.push({ role: "assistant", content: m.content });
   }
   return out;
 }
+
+const OLD_RESULT = 400;
 
 // The model sees the last KEEP messages in full; once FOLD more pile up, the older ones are folded into a running summary.
 export const KEEP = 40, FOLD = 10;
@@ -297,7 +298,7 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
 }
 
 async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation }> {
-  let args: { bot?: unknown; task?: unknown; needs?: unknown };
+  let args: { bot?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
   } catch {
@@ -306,8 +307,10 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   const want = String(args.bot ?? "").toLowerCase();
   const target = bots.find((b) => b.id === want || b.name.toLowerCase() === want);
   if (!target) return { result: `Error: no bot "${args.bot}". Use one of: ${bots.map((b) => b.id).join(", ")}` };
-  const task = typeof args.task === "string" ? args.task.trim() : "";
-  if (!task) return { result: "Error: task is required" };
+  // The bot gets the user's own message, word for word (and its files): Gork only picks who handles it.
+  const asked = o.db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user");
+  const task = asked?.content.trim() ?? "";
+  if (!task && !asked?.files?.length) return { result: "Error: there's no user message to hand over" };
   // Don't hand work to a bot that lacks the tools for it.
   const needs = Array.isArray((args as any).needs) ? ((args as any).needs as unknown[]).map(String).filter((k) => k in TOOL_SKILLS) : [];
   const missing = needs.filter((k) => !TOOL_SKILLS[k](target));
@@ -315,7 +318,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
 
   const convo = o.db.createConversation(target.id, task.slice(0, 60));
-  o.db.addMessage(convo.id, "user", task);
+  o.db.addMessage(convo.id, "user", task, { files: asked?.files });
   const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "" };
   o.send({ delegate: { ...d, status: "working" } });
 
