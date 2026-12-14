@@ -30,7 +30,7 @@ export const everydayTools: Tool[] = [
 export const EVERYDAY_TOOL_NAMES = new Set(everydayTools.map((t) => t.function.name));
 
 export const EVERYDAY_TOOL_LABELS: Record<string, (a: any, done: boolean) => string> = {
-  calculate: (a) => `Calculating ${String(a.expression ?? "").slice(0, 50)}`,
+  calculate: (a, d) => `${d ? "Calculated" : "Calculating"} ${String(a.expression ?? "").slice(0, 50)}`,
   convert_units: (a, d) => `${d ? "Converted" : "Converting"} ${a.value ?? ""} ${a.from ?? ""} to ${a.to ?? ""}`,
   world_time: (_a, d) => (d ? "Checked the time" : "Checking the time"),
   weather: (a, d) => `${d ? "Checked" : "Checking"} the weather in ${String(a.place ?? "").slice(0, 40)}`,

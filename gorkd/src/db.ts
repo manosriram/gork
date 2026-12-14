@@ -6,10 +6,12 @@ export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean",
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
 /** Aura avatars (an earlier style), still accepted from older apps. */
 export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
-/** Block characters (the current style): small 3D models drawn by the apps (Blocks.swift / Blocks.kt). Gork wears block_obsidian, which no other bot can. */
+/** Block characters (the current style): small 3D models drawn by the apps (Blocks.swift / Blocks.kt). Gork wears block_screen, which no other bot can. */
 export const BLOCKS = ["block_cube", "block_pillar", "block_slab", "block_can", "block_stack", "block_obsidian", "block_beacon", "block_capsule", "block_totem", "block_tent", "block_lens",
   "block_cat", "block_walker", "block_jar", "block_tall", "block_moon", "block_cone", "block_bell", "block_pilot", "block_screen", "block_ramp", "block_loaf"] as const;
-export const GORK_BLOCK = "block_obsidian";
+export const GORK_BLOCK = "block_screen";
+/** Gork's character before block_screen: given to whichever bot wore block_screen, so the two swap. */
+const OLD_GORK_BLOCK = "block_obsidian";
 export const CHARACTERS = [
   "none", "cat", "bear", "bunny", "frog", "antenna", "visor", "boxy", "cyclops", "horns", "alien",
   "berry", "shroom", "puff", "axolotl", "fish", "whale", "wizard", "unicorn", "angel", "sunny", "nimbus", "moon",
@@ -193,7 +195,8 @@ export function openDb(path: string) {
     for (const { id } of bots) db.run("UPDATE bots SET character = ? WHERE id = ?", [STARTER_BLOCKS[id] ?? rest[i++ % rest.length], id]);
     db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'block') ON CONFLICT(key) DO UPDATE SET value = 'block'");
   }
-  // Gork always wears its own character.
+  // Gork always wears its own character; a bot already wearing it takes Gork's old one.
+  db.run("UPDATE bots SET character = ? WHERE is_master = 0 AND character = ?", [OLD_GORK_BLOCK, GORK_BLOCK]);
   db.run("UPDATE bots SET character = ? WHERE is_master = 1 AND character != ?", [GORK_BLOCK, GORK_BLOCK]);
 
   const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });

@@ -117,3 +117,21 @@ test("a follow-up hand-off to the same bot continues its chat, so it knows what 
   expect(said).toContain("message Bubu that I'm late");
   expect(said).toContain("Which one?");
 });
+
+test("a hand-off that refers back to Gork's own answer carries that context to the bot", async () => {
+  const db = openDb(":memory:");
+  const helperSaw: ChatMessage[][] = [];
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    if (JSON.stringify(tools ?? []).includes('"delegate"'))
+      return void (yield { toolCalls: [{ id: "d1", name: "delegate", arguments: JSON.stringify({ bot: "homelab", needs: [], context: "'its' is the daily Hetzner backup that ran Dec 14 at 08:06." }) }] });
+    helperSaw.push(messages);
+    yield { text: "Here are its logs." };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "give its logs");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  const said = JSON.stringify(helperSaw[0]);
+  expect(said).toContain("give its logs");
+  expect(said).toContain("daily Hetzner backup that ran Dec 14");
+  expect(message!.delegations![0].task).toBe("give its logs"); // the card still shows the user's own words
+});
