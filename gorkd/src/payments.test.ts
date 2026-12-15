@@ -45,7 +45,7 @@ test("cards are checked: number, expiry, code", () => {
 });
 
 test("a card is sealed at rest and opens only with the vault key", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const { sealed, iv } = await seal({ number: "4242424242424242", cvc: "123", exp: "08/29", name: "Ann" });
   expect(Buffer.from(sealed).toString("latin1")).not.toContain("4242424242424242");
   const c = db.addCard({ label: "Personal", brand: "visa", last4: "4242", exp: "08/29" }, sealed, iv);
@@ -55,7 +55,7 @@ test("a card is sealed at rest and opens only with the vault key", async () => {
 });
 
 test("browser_pay asks first (even in Auto mode), fills the form, pays, and never shows the card to the model", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const { sealed, iv } = await seal({ number: "4242424242424242", cvc: "987", exp: "08/29", name: "" });
   db.addCard({ label: "Personal", brand: "visa", last4: "4242", exp: "08/29" }, sealed, iv);
   const bot = { id: "concierge", name: "Concierge", is_master: false, skills: ["browser", "payments"], auto_mode: true } as unknown as Bot;
@@ -86,6 +86,6 @@ test("browser_pay asks first (even in Auto mode), fills the form, pays, and neve
 
 test("a bot without the Payments skill can't pay", async () => {
   const bot = { id: "mail", name: "Mail", is_master: false, skills: ["browser"], auto_mode: false } as unknown as Bot;
-  const r = await runBrowserTool(bot, { id: "x", name: "browser_pay", arguments: JSON.stringify({ card: "visa-4242" }) }, 8, () => {}, () => {}, undefined, openDb(":memory:"));
+  const r = await runBrowserTool(bot, { id: "x", name: "browser_pay", arguments: JSON.stringify({ card: "visa-4242" }) }, 8, () => {}, () => {}, undefined, openDb(":memory:", { starters: true }));
   expect(r.result).toContain("needs the Payments skill");
 });

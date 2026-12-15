@@ -42,7 +42,7 @@ test("schedule validation", () => {
 });
 
 test("a bot schedules a reminder from chat: task saved, card on the reply, call replayed in history", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const seen: any[][] = [];
   const chat: ChatFn = async function* (_c, messages) {
     seen.push(messages);
@@ -69,7 +69,7 @@ test("a bot schedules a reminder from chat: task saved, card on the reply, call 
 });
 
 test("skill bots can only schedule for themselves; bad schedules come back as errors the model can fix", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const results: string[] = [];
   const attempts = [
     { title: "x", action: "run", details: "y", cron: "0 9 * * *", bot: "concierge" },
@@ -91,7 +91,7 @@ test("skill bots can only schedule for themselves; bad schedules come back as er
 });
 
 test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot, failures retry, crashes recover", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const store = taskStore(db);
   const ran: string[] = [];
   let fail = false;
@@ -137,7 +137,7 @@ test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot
 });
 
 test("tasks API: list, pause/resume, reschedule, run now, today, events stream", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const chat: ChatFn = async function* () {
     yield { text: "All done." };
   };
@@ -190,7 +190,7 @@ test("tasks API: list, pause/resume, reschedule, run now, today, events stream",
 });
 
 test("a reminder's finished run points back at the chat it was set in", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const store = taskStore(db);
   const chat = db.createConversation("gork");
   const past = Date.now() - 1000;
@@ -200,7 +200,7 @@ test("a reminder's finished run points back at the chat it was set in", async ()
 });
 
 test("an app that connects mid-run gets the run and its progress so far, and the run drops out once done", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   let finish!: () => void;
   const held = new Promise<void>((r) => (finish = r));
   const chat: ChatFn = async function* () {

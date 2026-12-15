@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 async function twoAccounts() {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   expect(await addMailAccount(db, { provider: "gmail", email: "Me@Gmail.com", password: "ri ght" })).toMatchObject({ id: "me@gmail.com", label: "Gmail", imap: { host: "imap.gmail.com" } });
   expect(await addMailAccount(db, { provider: "custom", email: "me@work.dev", password: "right", imap_host: "mail.work.dev", imap_port: 993, smtp_host: "mail.work.dev", smtp_port: 587 })).toMatchObject({ label: "work.dev", smtp: { port: 587 } });
   return db;
@@ -66,7 +66,7 @@ test("several accounts connect, Gmail and custom IMAP/SMTP; bad input and bad lo
 });
 
 test("tools and guide appear only once an account exists, listing every account", async () => {
-  expect(mailTools(openDb(":memory:"))).toEqual([]);
+  expect(mailTools(openDb(":memory:", { starters: true }))).toEqual([]);
   const db = await twoAccounts();
   expect(mailTools(db).map((t) => t.function.name)).toEqual(["email_search", "email_read", "email_draft", "email_send", "email_update"]);
   expect(mailGuide(db)).toContain("me@gmail.com (Gmail)");
@@ -136,7 +136,7 @@ test("drafts never ask; trash asks unless auto mode; bad arguments are errors", 
 
 test("mail API: list providers and accounts, add, remove", async () => {
   const { createServer } = await import("./main");
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   try {
     const u = (p: string) => new URL(p, srv.url);

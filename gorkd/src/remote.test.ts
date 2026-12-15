@@ -32,7 +32,7 @@ test("lets in this machine and the owner's devices, nobody else", async () => {
 
 test("a guarded listener refuses strangers with 403 and serves the owner", async () => {
   let ok = false;
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, guard: async () => ok });
   try {
     expect((await fetch(`${server.url}api/bots`)).status).toBe(403);
@@ -45,7 +45,7 @@ test("a guarded listener refuses strangers with 403 and serves the owner", async
 });
 
 test("Google sign-in only starts from the computer gorkd runs on", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   try {
     const r = await fetch(`${server.url}api/google/connect`, { method: "POST", headers: { host: `100.91.0.1:${server.port}` } });

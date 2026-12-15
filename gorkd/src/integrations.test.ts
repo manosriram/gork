@@ -3,7 +3,7 @@ import { openDb } from "./db";
 import { integrations, integrationsHttp } from "./integrations";
 
 test("integrations report what's connected without leaking secrets", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   db.setSetting("google_accounts", JSON.stringify([{ email: "a@x.com" }, { email: "b@x.com", needs_reconnect: true }]));
   process.env.GORK_IMMICH_URL = "http://photos.lan:2283";
   process.env.GORK_IMMICH_KEY = "secret-immich-key";

@@ -75,7 +75,7 @@ test("Gork hands photo requests to the bot with the Photos skill, and shows what
     else if (last.role === "tool") yield { text: "Here are Amma's photos." };
     else yield { toolCalls: [{ id: "p", name: "photos", arguments: JSON.stringify({ people: ["Amma"] }) }] };
   };
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat });
   try {
     const api = (path: string, body?: unknown) => fetch(srv.url.href + "api" + path, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });

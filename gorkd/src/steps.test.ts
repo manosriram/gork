@@ -8,7 +8,7 @@ const cfgFor = async () => ({ baseUrl: "", apiKey: "", model: "" });
 const call = (name: string, args: object) => ({ id: "x", name, arguments: JSON.stringify(args) });
 
 test("tool calls read as plain words, before and after", () => {
-  const bots = openDb(":memory:").bots();
+  const bots = openDb(":memory:", { starters: true }).bots();
   expect(stepLabel(call("email_search", { unread_only: true }), bots)).toEqual({ label: "Searching all inboxes for unread mail", detail: undefined });
   expect(stepLabel(call("email_search", { account: "me@x.com", query: "invoice" }), bots, "[me@x.com uid 1] a\n[me@x.com uid 2] b")).toEqual({ label: "Searched me@x.com for “invoice”", detail: "2 messages" });
   expect(stepLabel(call("email_read", { account: "me@x.com", uid: 3 }), bots, "From: Ann <a@x.com>\nTo: me\nSubject: Lunch?\n\nhi")).toEqual({ label: "Read “Lunch?”", detail: "Ann <a@x.com>" });
@@ -18,7 +18,7 @@ test("tool calls read as plain words, before and after", () => {
 });
 
 test("steps stream live and are saved with the reply", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const chat: ChatFn = async function* (_c, messages) {
     if (messages.at(-1)!.role === "tool") return void (yield { text: "You have 2 tasks." });
     yield { toolCalls: [{ id: "t1", name: "list_tasks", arguments: "{}" }] };
@@ -33,7 +33,7 @@ test("steps stream live and are saved with the reply", async () => {
 });
 
 test("stop ends the reply mid-stream, keeps what was said and marks it stopped", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const stop = new AbortController();
   const chat: ChatFn = async function* (_c, _m, _t, signal) {
     yield { text: "Working on it" };
@@ -51,7 +51,7 @@ test("stop ends the reply mid-stream, keeps what was said and marks it stopped",
 });
 
 test("stop while waiting for an OK says no to it and ends the reply", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const stop = new AbortController();
   const chat: ChatFn = async function* () {
     yield { toolCalls: [{ id: "s1", name: "shell", arguments: JSON.stringify({ command: "touch /tmp/gork-never", reason: "Make a file" }) }] };
@@ -70,7 +70,7 @@ test("stop while waiting for an OK says no to it and ends the reply", async () =
 
 test("stop endpoint stops a running reply; 404 when nothing runs", async () => {
   const { createServer } = await import("./main");
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   let started!: () => void;
   const begun = new Promise<void>((r) => (started = r));
   const chat: ChatFn = async function* (_c, _m, _t, signal) {
@@ -95,7 +95,7 @@ test("stop endpoint stops a running reply; 404 when nothing runs", async () => {
 });
 
 test("Gork can't hand a browser job to a bot without the browser skill", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   db.updateBot("concierge", { skills: [] }); // like a Concierge whose skills were turned off
   const results: string[] = [];
   const chat: ChatFn = async function* (_c, messages, tools) {
@@ -115,7 +115,7 @@ test("Gork can't hand a browser job to a bot without the browser skill", async (
 });
 
 test("a call card keeps where it happened in the reply, so text after it shows below it", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const chat: ChatFn = async function* (_c, messages) {
     if (messages.at(-1)!.role === "tool") return void (yield { text: "All there." });
     yield { text: "  Let me look." };

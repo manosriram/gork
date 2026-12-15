@@ -50,7 +50,7 @@ async function connect(db: Db, who: string) {
   return finishGoogleSignIn(db, url.searchParams.get("state")!, who);
 }
 async function withAccounts() {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   expect(await setGoogleClient({ client_id: "123-abc.apps.googleusercontent.com", client_secret: "s3cret" })).toBeNull();
   await connect(db, "ann");
   await connect(db, "bob");
@@ -62,7 +62,7 @@ const call = (name: string, args: object) => ({ id: "c" + Math.random(), name, a
 test("client is validated; sign-in uses PKCE and offline access, and several accounts can connect", async () => {
   expect(await setGoogleClient({ client_id: "nope", client_secret: "x" })).toContain("apps.googleusercontent.com");
   expect(await setGoogleClient({ client_id: "1-a.apps.googleusercontent.com" })).toContain("client_secret");
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   await expect(startGoogleSignIn("http://x/cb")).rejects.toThrow("client ID");
   await setGoogleClient({ client_id: "1-a.apps.googleusercontent.com", client_secret: "s" });
   const url = new URL(await startGoogleSignIn("http://127.0.0.1:7777/api/google/callback"));

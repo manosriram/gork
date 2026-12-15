@@ -6,7 +6,7 @@ import type { ChatFn, ChatMessage } from "./llm";
 const cfgFor = async () => ({ baseUrl: "http://x", apiKey: "k", model: "m" });
 
 test("long chats send a running summary plus the last messages", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("gork");
   for (let i = 1; i <= 27; i++) {
     db.addMessage(convo.id, "user", `question ${i}`);
@@ -42,7 +42,7 @@ test("long chats send a running summary plus the last messages", async () => {
 });
 
 test("a failed summary keeps the whole chat for that turn", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("gork");
   for (let i = 1; i <= 26; i++) {
     db.addMessage(convo.id, "user", `q${i}`);
@@ -61,7 +61,7 @@ test("a failed summary keeps the whole chat for that turn", async () => {
 });
 
 test("each turn's prompt starts with the previous turn's, byte for byte", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("gork");
   const seen: ChatMessage[][] = [];
   const chat: ChatFn = async function* (_c, messages) {
@@ -80,7 +80,7 @@ test("each turn's prompt starts with the previous turn's, byte for byte", async 
 });
 
 test("model calls per turn: plain chat 1, a hand-off 2 (router + bot, no rewording after)", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   let n = 0;
   const chat: ChatFn = async function* (_c, messages, tools) {
     n++;
@@ -100,7 +100,7 @@ test("model calls per turn: plain chat 1, a hand-off 2 (router + bot, no rewordi
 });
 
 test("a follow-up hand-off to the same bot continues its chat, so it knows what it asked", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const helperSaw: ChatMessage[][] = [];
   const chat: ChatFn = async function* (_c, messages, tools) {
     if (JSON.stringify(tools ?? []).includes('"delegate"')) return void (yield { toolCalls: [{ id: `d${helperSaw.length}`, name: "delegate", arguments: JSON.stringify({ bot: "mail", needs: [] }) }] });
@@ -119,7 +119,7 @@ test("a follow-up hand-off to the same bot continues its chat, so it knows what 
 });
 
 test("a hand-off that refers back to Gork's own answer carries that context to the bot", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const helperSaw: ChatMessage[][] = [];
   const chat: ChatFn = async function* (_c, messages, tools) {
     if (JSON.stringify(tools ?? []).includes('"delegate"'))
@@ -137,7 +137,7 @@ test("a hand-off that refers back to Gork's own answer carries that context to t
 });
 
 test("a brief that asks several bots for their parts: each gets only its part, and Gork writes the reply", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const helperSaw: string[] = [];
   let gorkRound = 0;
   const chat: ChatFn = async function* (_c, messages, tools) {
@@ -159,7 +159,7 @@ test("a brief that asks several bots for their parts: each gets only its part, a
 });
 
 test("a round's mail and calendar reads run together, and each result stays with its own call, in order", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("android");
   db.addMessage(convo.id, "user", "check my mail and calendar");
   let second: ChatMessage[] = [];
@@ -179,7 +179,7 @@ test("a round's mail and calendar reads run together, and each result stays with
 });
 
 test("messages after an id come from the database, not a filter over the whole chat", () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("gork");
   const ids = [1, 2, 3].map((i) => db.addMessage(convo.id, "user", `m${i}`).id);
   expect(db.messages(convo.id).map((m) => m.content)).toEqual(["m1", "m2", "m3"]);

@@ -33,7 +33,7 @@ const { openDb } = await import("../src/db");
 const { createServer, warmUp } = await import("../src/main");
 const { approvals } = await import("../src/shell");
 const { events } = await import("../src/tasks");
-const db = openDb(dbPath);
+const db = openDb(dbPath, { starters: true });
 const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
 warmUp(db); // what gorkd does at startup
 await Bun.sleep(1500);

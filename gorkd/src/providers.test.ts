@@ -3,7 +3,7 @@ import { openDb } from "./db";
 import { clearModelCache, listModels, provider } from "./providers";
 
 test("a saved model list answers at once; the refresh runs in the background", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   db.setSetting("models:opencode-go", JSON.stringify([{ id: "old", name: "Old", api: "chat" }]));
   let hits = 0;
   const srv = Bun.serve({

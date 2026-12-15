@@ -131,7 +131,9 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
   return out;
 }
 
-export function openDb(path: string) {
+/** `starters`: also add the starter bots (tests and the benchmark). gorkd itself never does: the user's bots are
+ *  what's in the database, even none, and a deleted bot stays deleted. */
+export function openDb(path: string, { starters = false } = {}) {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
@@ -184,8 +186,10 @@ export function openDb(path: string) {
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
     [MASTER_PERSONA],
   );
-  const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_BLOCKS[id] ?? "block_cube", JSON.stringify(skills));
+  if (starters) {
+    const seed = db.prepare("INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, character, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_BLOCKS[id] ?? "block_cube", JSON.stringify(skills));
+  }
 
   // Avatars became block characters: move every bot onto one, once. Starter bots get their own; the rest take turns.
   const style = db.query("SELECT value FROM settings WHERE key = 'avatar_style'").get() as { value: string } | null;
