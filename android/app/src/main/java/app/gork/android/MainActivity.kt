@@ -164,7 +164,7 @@ class ChatState {
     var focus by mutableStateOf(false)
 }
 
-private enum class Page { Chat, Tasks, Settings, Edit }
+private enum class Page { Chat, Tasks, Settings, Edit, Browser }
 
 /** A scheduled task's run in progress, fed by gorkd's task_progress events; keyed by the run's chat. */
 class LiveRun(val botId: String, val title: String, val startedAt: Long = System.currentTimeMillis()) {
@@ -284,6 +284,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                 when (page) {
                     Page.Tasks -> TasksPage(bots, snack, open = ::openChat) { page = Page.Chat }
                     Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
+                    Page.Browser -> BrowserPage(prefer = bot?.let { chats[it.id]?.conversation }) { page = Page.Chat }
                     Page.Edit -> BotEditor(editing, snack) { id, changed ->
                         page = Page.Chat
                         if (changed) scope.launch {
@@ -300,7 +301,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             (chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }).any { it != bot?.id } -> Color(0xFF2F9E44)
                             else -> null
                         }
-                        HomeBar(bot, elsewhere, onSwitch = { switcher = true }, onHistory = { history = true }, onTasks = { page = Page.Tasks },
+                        HomeBar(bot, elsewhere, onSwitch = { switcher = true }, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onTasks = { page = Page.Tasks },
                             onSettings = { page = Page.Settings }, newEnabled = s?.busy == false) {
                             s?.apply { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
                         }
@@ -336,7 +337,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
 
 /** C · Stage: the bot you're talking to (tap to switch), then past chats, new chat, tasks and settings. */
 @Composable
-private fun HomeBar(bot: Bot?, elsewhere: Color?, onSwitch: () -> Unit, onHistory: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean, onNew: () -> Unit) {
+private fun HomeBar(bot: Bot?, elsewhere: Color?, onSwitch: () -> Unit, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean, onNew: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
@@ -352,6 +353,7 @@ private fun HomeBar(bot: Bot?, elsewhere: Color?, onSwitch: () -> Unit, onHistor
                 if (elsewhere != null) Box(Modifier.padding(start = 2.dp).size(8.dp).background(elsewhere, CircleShape))
             }
         }
+        ClayIconButton(Icons.Outlined.Language, "Browser", onBrowser, size = 44.dp)
         ClayIconButton(Icons.Outlined.History, "Past chats", onHistory, size = 44.dp, enabled = bot != null)
         ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 44.dp, enabled = newEnabled)
         ClayIconButton(Icons.Outlined.EventNote, "Tasks", onTasks, size = 44.dp)

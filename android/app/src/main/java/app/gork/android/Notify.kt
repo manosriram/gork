@@ -35,7 +35,7 @@ class EventService : Service() {
             NotificationChannel(CH_TASKS, "Tasks", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CH_LINK, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
         ))
-        startForeground(ID_LINK, build(CH_LINK, "Gork is listening", "For approvals and finished tasks").setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startForeground(ID_LINK, build(CH_LINK, "Gork is on the clock", "Ears up for approvals and finished tasks").setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         val base = server(this) ?: return stopSelf()
         Api.base = base
         scope.launch {
