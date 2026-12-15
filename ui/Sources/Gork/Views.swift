@@ -38,6 +38,7 @@ final class ChatModel: ObservableObject {
     @Published var liveTasks: [TaskCard] = []
     @Published var liveShell: [ShellCard] = []
     @Published var liveSteps: [Step] = []
+    @Published var livePlan: [PlanStep] = []
     @Published var startedAt: Date?
     /// The bot's browser tab, shown beside the chat while it's in use.
     @Published var page: BrowserLive?
@@ -145,6 +146,7 @@ final class ChatModel: ObservableObject {
                 sending = false
                 startedAt = nil
                 liveSteps = []
+                livePlan = []
                 streaming = ""
                 for d in live { root?.setWorking(d.bot, "handoff:\(d.id)", false); root?.helperLive[d.conversation_id] = nil }
                 live = []
@@ -188,6 +190,7 @@ final class ChatModel: ObservableObject {
                         }
                     }
                     if let b = event.browser { showPage(b) }
+                    if let p = event.plan { livePlan = p }
                     if let card = event.shell {
                         if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
                     }
@@ -197,6 +200,7 @@ final class ChatModel: ObservableObject {
                         liveTasks = []
                         liveShell = []
                         liveSteps = []
+                        livePlan = []
                         streaming = ""
                     }
                     if let e = event.error { error = e }
@@ -279,7 +283,7 @@ struct ChatView: View {
                         if model.loadingOlder { Spinner().frame(maxWidth: .infinity) }
                         SavedMessages(bot: bot, messages: model.messages).equatable()
                         if model.sending {
-                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
+                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, plan: model.livePlan, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
                                     .padding(.leading, Reply.indent)
@@ -491,7 +495,7 @@ private struct SavedMessages: View, Equatable {
     let messages: [Message]
     var body: some View {
         ForEach(messages) { m in
-            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false, time: m.time)
+            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, time: m.time)
                 .id(m.id)
         }
     }
@@ -507,6 +511,7 @@ private struct MessageRow: View {
     var tasks: [TaskCard] = []
     var shell: [ShellCard] = []
     var steps: [Step] = []
+    var plan: [PlanStep] = []
     var stopped = false
     var working = false
     /// Stopped on a yes or no from the user: the avatar rests instead of working.
@@ -563,6 +568,7 @@ private struct MessageRow: View {
                 AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, waiting: waiting, idle: false)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
+                        if !plan.isEmpty { PlanView(plan: plan) }
                         if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
                         // Text and call cards in the order they happened: the text after a call shows below its card.
                         ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
@@ -1101,6 +1107,38 @@ private struct StepsView: View {
             }
         }
         .padding(.top, 4)
+    }
+}
+
+/// A bot's checklist for a long job: done ticked, the current one with a spinner, the rest as open circles.
+private struct PlanView: View {
+    @Environment(\.theme) private var t
+    let plan: [PlanStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(plan.enumerated()), id: \.offset) { _, s in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Group {
+                        switch s.status {
+                        case "done": Image(systemName: "checkmark.square.fill").foregroundStyle(Theme.ok)
+                        case "doing": Spinner(size: 11).frame(width: 14, height: 14)
+                        default: Image(systemName: "square").foregroundStyle(t.muted)
+                        }
+                    }
+                    .font(.ui(size: TextSize.meta))
+                    .frame(width: 14)
+                    Text(s.title)
+                        .font(.ui(size: TextSize.label, weight: s.status == "doing" ? .semibold : .medium))
+                        .foregroundStyle(s.status == "done" ? t.muted : t.ink)
+                        .strikethrough(s.status == "done", color: t.muted)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(t.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Plan: \(plan.filter { $0.status == "done" }.count) of \(plan.count) done")
     }
 }
 

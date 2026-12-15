@@ -1,4 +1,4 @@
-import type { Bot, Db, Delegation, Message, Step, TaskCard, ToolRecord } from "./db";
+import type { Bot, Db, Delegation, Message, PlanStep, Step, TaskCard, ToolRecord } from "./db";
 import type { FileRef } from "./phone";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
 import { immich, namedPeople, photosTool, runPhotosTool } from "./photos";
@@ -23,7 +23,8 @@ const ROUND_RETRIES = 2; // re-runs of a round whose stream broke midway (connec
 const FINISH_GUIDE = `Keep going until the task is completely done. Don't stop halfway, don't ask the user to say "continue",
 and only ask a question when you truly can't proceed without the answer.
 Match the effort to the ask: a quick question gets the one or two checks that answer it, then the answer. Prefer one command that gets everything over several small ones.
-Don't widen the scope: no extra hosts, services or follow-up checks the user didn't ask for. Mention anything worth a closer look in a line, and let them ask.`;
+Don't widen the scope: no extra hosts, services or follow-up checks the user didn't ask for. Mention anything worth a closer look in a line, and let them ask.
+If you have update_plan, use it only when a job has 3 or more real steps (a booking, sorting an inbox): set the checklist first, then tick steps off as you go.`;
 const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the user what you did and where things stand.";
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
@@ -121,8 +122,89 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
 }
 
 const OLD_RESULT = 400;
-/** Mail and calendar tools that only read, so a round's calls of these can run at once. */
-const LOCAL_READS = new Set(["email_search", "email_read", "calendar_events", "calendar_busy"]);
+
+/** What one tool call gave: the model's result, and what goes with the saved reply (`saved: false`: not a record). */
+type Out = { result: string; saved?: string | false; card?: ShellCard; files?: FileRef[]; delegation?: Delegation; task?: TaskCard; page?: boolean };
+const short = (result: string): Out => ({ result, saved: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
+
+/** Tools that only read: a round's calls of these run at once. */
+export const READ_ONLY = new Set([
+  "web_search", "web_fetch", "email_search", "email_read", "calendar_events", "calendar_busy",
+  "calculate", "convert_units", "world_time", "weather", "photos", "server_health", "list_tasks",
+  "phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_files", "phone_spending",
+]);
+// Calls in one area touch the same thing (a mail connection, the calendar, the phone, the tab, the tasks).
+const area = (c: ToolCall) => {
+  if (c.name === "delegate") {
+    try { return `delegate:${JSON.parse(c.arguments || "{}").bot}`; } catch { return "delegate"; }
+  }
+  return /^(email|calendar|phone|browser)_/.exec(c.name)?.[1] ?? (TASK_TOOL_NAMES.has(c.name) ? "tasks" : c.name);
+};
+/** Whether `call` has to wait for the earlier call `before` in the same round. Hand-offs to different bots don't wait
+ *  for each other, and writes always go one at a time, in order. */
+export function mustWait(call: ToolCall, before: ToolCall): boolean {
+  const write = (c: ToolCall) => !READ_ONLY.has(c.name);
+  if (area(call) === area(before) && (write(call) || write(before))) return true;
+  return write(call) && write(before) && call.name !== "delegate" && before.name !== "delegate";
+}
+
+// The most of each tool's result the model sees this turn. Browser results are a page snapshot plus a header.
+const CAPS: Record<string, number> = { web_fetch: 16_000, shell: 13_000, server_health: 13_000, email_read: 9_000, delegate: 12_000 };
+const CAP = 12_000;
+export function capResult(name: string, text: string): string {
+  const cap = name.startsWith("browser_") ? 24_000 : CAPS[name] ?? CAP;
+  return text.length <= cap ? text : `${text.slice(0, cap)}\n… (cut off: ${text.length - cap} more characters)`;
+}
+
+/** Spots a bot going round in circles: the same call three times in a turn, or three errors in a row from one tool. */
+export function loopCatcher() {
+  const same = new Map<string, number>();
+  const errors = new Map<string, number>();
+  return {
+    /** A note for the model, or undefined. Each loop is called out once. */
+    note(calls: ToolCall[], results: string[]): string | undefined {
+      const hits: string[] = [];
+      calls.forEach((c, i) => {
+        const key = `${c.name} ${c.arguments}`;
+        const n = (same.get(key) ?? 0) + 1;
+        same.set(key, n);
+        const e = /^Error/.test(results[i]) ? (errors.get(c.name) ?? 0) + 1 : 0;
+        errors.set(c.name, e);
+        if (n === 3 || e === 3) hits.push(c.name);
+      });
+      if (!hits.length) return undefined;
+      return `You're repeating ${[...new Set(hits)].join(", ")}; change approach or tell the user what's blocking.`;
+    },
+  };
+}
+
+// ---- A checklist for long jobs, shown beside the steps ----
+
+const planTool: Tool = {
+  type: "function",
+  function: {
+    name: "update_plan",
+    description: "Show the user a short checklist of the job's steps, and update it as you go. Send the whole list each time.",
+    parameters: {
+      type: "object",
+      properties: { steps: { type: "array", items: { type: "object", properties: { title: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, required: ["title", "status"] } } },
+      required: ["steps"],
+    },
+  },
+};
+function readPlan(call: ToolCall): PlanStep[] | string {
+  let a: any;
+  try {
+    a = JSON.parse(call.arguments || "{}");
+  } catch {
+    return "Error: arguments were not valid JSON";
+  }
+  const steps = (Array.isArray(a.steps) ? a.steps : [])
+    .slice(0, 12)
+    .map((x: any) => ({ title: String(x?.title ?? "").replace(/\s+/g, " ").trim().slice(0, 80), status: ["pending", "doing", "done"].includes(x?.status) ? x.status : "pending" }))
+    .filter((x: PlanStep) => x.title);
+  return steps.length ? steps : "Error: give steps, each with a title and a status (pending, doing or done)";
+}
 
 // The model sees the last KEEP messages in full; once FOLD more pile up, the older ones are folded into a running summary.
 export const KEEP = 40, FOLD = 10;
@@ -180,6 +262,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
   const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
+  if (tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name))) tools.push(planTool);
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -194,6 +278,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const pageResults: number[] = []; // history indices of browser results holding a full page snapshot
   const acted = () => delegations.length + records.length > 0;
   let stopped = false;
+  let plan: PlanStep[] | undefined; // the latest checklist this turn
   // Every step (ours and those forwarded from a helper bot) is kept for the saved reply.
   const out = o.send;
   const send = (e: any) => {
@@ -201,6 +286,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       const i = steps.findIndex((x) => x.id === e.step.id);
       i < 0 ? steps.push(e.step) : (steps[i] = e.step);
     }
+    if (e.plan) plan = e.plan; // ours, or a helper's (forwarded below)
     out(e);
   };
   o = { ...o, send };
@@ -208,6 +294,63 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   o.signal?.addEventListener("abort", onAbort);
   let cfg: ModelConfig | undefined;
   let recent: Message[] = [];
+  const loops = loopCatcher();
+
+  /** Runs one tool call. Never throws: a failure comes back as an "Error: …" result. */
+  const exec = async (call: ToolCall, at: number): Promise<Out> => {
+    if (o.signal?.aborted) return { result: "Stopped.", saved: false };
+    send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
+    mark("tool.start", { tool: call.name });
+    const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
+    // Auto mode as it is now, not when the reply started: turning it on mid-reply applies to the next command.
+    const now = { ...bot, auto_mode: db.bot(bot.id)?.auto_mode ?? bot.auto_mode };
+    let r: Out;
+    try {
+      r = await runCall(call, now, card);
+    } catch (e) {
+      r = { result: `Error: ${(e as Error).message}` };
+    }
+    mark("tool.end", { tool: call.name, chars: r.result.length });
+    send({ step: { id: call.id, ...stepLabel(call, allBots, r.result), status: /^Error/.test(r.result) ? "error" : "done" } });
+    return r;
+  };
+  const runCall = async (call: ToolCall, now: Bot, card: (c: ShellCard) => void): Promise<Out> => {
+    if (call.name === "delegate") {
+      const d = await delegate(o, call, skillBots);
+      // Photos the helper found show under Gork's reply too, not only in the helper's chat.
+      return { result: d.result, saved: false, delegation: d.delegation, files: d.files };
+    }
+    if (call.name === "shell" && own("machines")) return runShellTool(now, call, o.conversationId, card, o.signal);
+    if (MAIL_TOOL_NAMES.has(call.name) && own("email")) return runMailTool(db, now, call, o.conversationId, card);
+    if (CALENDAR_TOOL_NAMES.has(call.name) && own("calendar")) return runCalendarTool(db, now, call, o.conversationId, card);
+    if (BROWSER_TOOL_NAMES.has(call.name) && own("browser")) {
+      const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
+      // The saved reply keeps only what was done, not the page.
+      return { ...r, saved: brief(r.result), page: true };
+    }
+    if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) return runPhoneTool(now, call, o.conversationId, card);
+    if (call.name === "photos" && photos) return runPhotosTool(call);
+    if (FILE_TOOL_NAMES.has(call.name) && own("tools")) return runFileTool(call);
+    if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
+    if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };
+    if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
+    if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
+    if (call.name === "server_health" && own("tools")) return short(await runHealth());
+    if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call)); // page text is big: the saved reply keeps a short version
+    if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
+    if (TASK_TOOL_NAMES.has(call.name)) {
+      const r = runTaskTool(db, bot, call, o.conversationId);
+      if (r.card) o.send({ task: r.card });
+      return { result: r.result, task: r.card };
+    }
+    if (call.name === "update_plan" && tools.some((t) => t.function.name === "update_plan")) {
+      const r = readPlan(call);
+      if (typeof r === "string") return { result: r };
+      o.send({ plan: r });
+      return { result: `Plan updated: ${r.filter((s) => s.status === "done").length} of ${r.length} done.` };
+    }
+    return { result: `Error: unknown tool ${call.name}` };
+  };
   try {
     cfg = { ...(await o.cfgFor(bot)), session: sessionId(db, o.conversationId), mark };
     mark("cfg");
@@ -238,111 +381,31 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         content: roundText.trim() || null,
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
-      // Reads of one round don't depend on each other: start them all now. Web reads always; mail and calendar reads
-      // only when the round changes nothing in mail or the calendar, so a read never overtakes a send or an edit.
-      const writes = calls.some((c) => (MAIL_TOOL_NAMES.has(c.name) || CALENDAR_TOOL_NAMES.has(c.name)) && !LOCAL_READS.has(c.name));
-      const read = (c: ToolCall): Promise<{ result: string; card?: ShellCard }> | undefined =>
-        WEB_TOOL_NAMES.has(c.name) ? runWebTool(c).then((result) => ({ result }))
-        : writes || !LOCAL_READS.has(c.name) ? undefined
-        : MAIL_TOOL_NAMES.has(c.name) ? (own("email") ? runMailTool(db, bot, c, o.conversationId, () => {}) : undefined)
-        : own("calendar") ? runCalendarTool(db, bot, c, o.conversationId, () => {}) : undefined;
-      const reads = calls.filter((c) => WEB_TOOL_NAMES.has(c.name) || LOCAL_READS.has(c.name));
-      const early = new Map(reads.length > 1 ? reads.flatMap((c) => { const p = read(c); return p ? [[c.id, p] as const] : []; }) : []);
-      for (const call of calls) {
+      // Calls run as soon as nothing they depend on is still running: reads together, hand-offs together, writes one
+      // at a time and in order, and a read never overtakes a write in the same area. Results go back in call order.
+      const at = text.length; // where in the reply this round happened, so its cards show between the text around it
+      const started: Promise<Out>[] = [];
+      calls.forEach((call, i) => {
+        const deps = calls.slice(0, i).map((c, j) => (mustWait(call, c) ? started[j] : null)).filter(Boolean) as Promise<Out>[];
+        started.push(Promise.allSettled(deps).then(() => exec(call, at)));
+      });
+      for (const [i, call] of calls.entries()) {
         if (o.signal?.aborted) throw new Error("stopped");
-        send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
-        mark("tool.start", { tool: call.name });
-        // Where in the reply this call happened, so its card shows between the text before and after it.
-        const at = text.length;
-        const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
-        // Auto mode as it is now, not when the reply started: turning it on mid-reply applies to the next command.
-        const now = { ...bot, auto_mode: db.bot(bot.id)?.auto_mode ?? bot.auto_mode };
-        let result: string;
-        if (call.name === "delegate") {
-          const d = await delegate(o, call, skillBots);
-          result = d.result;
-          if (d.delegation) delegations.push(d.delegation);
-          // Photos the helper found show under Gork's reply too, not only in the helper's chat.
-          for (const f of d.files ?? []) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
-        } else if (call.name === "shell" && own("machines")) {
-          const r = await runShellTool(now, call, o.conversationId, card, o.signal);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (MAIL_TOOL_NAMES.has(call.name) && own("email")) {
-          const r = await (early.get(call.id) ?? runMailTool(db, now, call, o.conversationId, card));
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (CALENDAR_TOOL_NAMES.has(call.name) && own("calendar")) {
-          const r = await (early.get(call.id) ?? runCalendarTool(db, now, call, o.conversationId, card));
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (BROWSER_TOOL_NAMES.has(call.name) && own("browser")) {
-          const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
-          result = r.result;
-          // Page snapshots are big: the saved reply keeps only what was done, and older ones in this turn shrink too.
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: brief(result) });
-          for (const i of pageResults) history[i] = { ...history[i], content: brief(String(history[i].content)) } as ChatMessage;
+        const r = await started[i];
+        if (r.delegation) delegations.push(r.delegation);
+        if (r.saved !== false) records.push({ id: call.id, name: call.name, arguments: call.arguments, result: r.saved ?? r.result });
+        if (r.card) shellCards.push({ ...r.card, at });
+        if (r.task) cards.push(r.task);
+        for (const f of r.files ?? []) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
+        if (r.page) {
+          // Page snapshots are big: older ones in this turn shrink to what was done.
+          for (const j of pageResults) history[j] = { ...history[j], content: brief(String(history[j].content)) } as ChatMessage;
           pageResults.push(history.length);
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) {
-          const r = await runPhoneTool(now, call, o.conversationId, card);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (call.name === "photos" && photos) {
-          const r = await runPhotosTool(call);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          for (const f of r.files) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
-        } else if (FILE_TOOL_NAMES.has(call.name) && own("tools")) {
-          const r = await runFileTool(call);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          for (const f of r.files) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
-        } else if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) {
-          result = await runEverydayTool(call);
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-        } else if (call.name === "phone_spending" && own("tools")) {
-          result = (await runPhoneTool(now, call, o.conversationId, card)).result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-        } else if (call.name === "backups" && bot.is_master) {
-          result = await runBackups();
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-        } else if (call.name === "manage_bots" && bot.is_master) {
-          const r = await runBotsTool(db, bot, call, o.conversationId, card);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) shellCards.push({ ...r.card, at });
-        } else if (call.name === "server_health" && own("tools")) {
-          result = await runHealth();
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
-        } else if (WEB_TOOL_NAMES.has(call.name)) {
-          result = early.has(call.id) ? (await early.get(call.id)!).result : await runWebTool(call);
-          // Page text is big: the saved reply keeps a short version.
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
-        } else if (MEMORY_TOOL_NAMES.has(call.name)) {
-          result = runMemoryTool(db, call);
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-        } else if (TASK_TOOL_NAMES.has(call.name)) {
-          const r = runTaskTool(db, bot, call, o.conversationId);
-          result = r.result;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
-          if (r.card) {
-            cards.push(r.card);
-            o.send({ task: r.card });
-          }
-        } else {
-          result = `Error: unknown tool ${call.name}`;
-          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
         }
-        mark("tool.end", { tool: call.name, chars: result.length });
-        const done = stepLabel(call, allBots, result);
-        send({ step: { id: call.id, ...done, status: /^Error/.test(result) ? "error" : "done" } });
-        history.push({ role: "tool", tool_call_id: call.id, content: result });
+        history.push({ role: "tool", tool_call_id: call.id, content: capResult(call.name, r.result) });
       }
+      const loop = loops.note(calls, calls.map((c, i) => String(history[history.length - calls.length + i].content)));
+      if (loop) history.push({ role: "system", content: loop });
       // A lone hand-off of the whole message is the answer: the bot got the user's message as written, so its reply
       // needs no rewording, and skipping that saves a whole model call. Not when Gork did other work or handed off a part.
       const handoff = calls.length === 1 && calls[0].name === "delegate" && delegations.length === 1 && !records.length ? delegations.find((d) => d.id === calls[0].id) : undefined;
@@ -367,7 +430,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   text = text.trim();
   for (const c of shellCards) c.at = Math.max(0, Math.min(text.length, (c.at ?? text.length) - lead));
   if (!text && !acted() && !stopped) return { message: null, error };
-  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped, ...(files.length ? { files } : {}) });
+  const message = db.addMessage(o.conversationId, "assistant", text, { delegations, calls: records, tasks: cards, shell: shellCards, steps, stopped, ...(files.length ? { files } : {}), ...(plan ? { plan } : {}) });
   mark("turn.end", { tools: records.map((r) => r.name), delegated: delegations.map((d) => d.bot) });
   o.send({ done: message });
   // Long chat: fold the oldest messages into the summary now, after the reply, ready for the next turn.
@@ -437,6 +500,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
       if (e.browser) o.send({ browser: e.browser });
       // The helper's steps go out tagged with the handoff, for its own chat's live view; Gork's chat shows only the handoff card.
       if (e.step) o.send({ step: { ...e.step, id: `${d.id}/${e.step.id}`, label: `${target.name}: ${e.step.label}` } });
+      if (e.plan) o.send({ plan: e.plan });
     },
   });
   d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
@@ -573,6 +637,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":
       return r(`${result ? "Added up" : "Adding up"} spending from your texts`);
+    case "update_plan":
+      return r(result ? "Updated the plan" : "Updating the plan", result?.match(/\d+ of \d+ done/)?.[0]);
   }
   const label = FILE_TOOL_LABELS[call.name] ?? EVERYDAY_TOOL_LABELS[call.name];
   if (label) return r(label(a, !!result));

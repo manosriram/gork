@@ -56,7 +56,9 @@ export type TaskCard = { id: number; title: string; action: string; when: string
 /** One thing a bot did during a reply, shown live and then folded under the reply. */
 export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
 /** `context`, on a user message: what the bot was told along with it (the time), kept so later turns resend it as is. */
-export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean; files?: FileRef[]; context?: string };
+/** `plan`: the checklist a bot kept with update_plan, as it stood at the end. */
+export type PlanStep = { title: string; status: "pending" | "doing" | "done" };
+export type MessageMeta = { delegations?: Delegation[]; calls?: ToolRecord[]; tasks?: TaskCard[]; shell?: ShellCard[]; steps?: Step[]; stopped?: boolean; files?: FileRef[]; context?: string; plan?: PlanStep[] };
 export type Conversation = { id: number; bot_id: string; title: string; created_at: string; summary: string | null; summary_upto: number };
 export type Message = {
   id: number;
@@ -71,6 +73,7 @@ export type Message = {
   stopped?: boolean;
   files?: FileRef[];
   context?: string;
+  plan?: PlanStep[];
   created_at: string;
 };
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;

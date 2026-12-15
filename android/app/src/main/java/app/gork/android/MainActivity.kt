@@ -155,6 +155,7 @@ class ChatState {
     val messages = mutableStateListOf<Msg>()
     var streaming by mutableStateOf("")
     val steps = mutableStateListOf<Step>()
+    val plan = mutableStateListOf<PlanStep>() // the bot's checklist for a long job, as it stands
     var busy by mutableStateOf(false)
     var startedAt by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
@@ -578,7 +579,8 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                         val own = if (name != null && n.label.startsWith("$name: ")) n.copy(label = n.label.removePrefix("$name: ")) else n
                         list.indexOfFirst { it.id == own.id }.let { i -> if (i >= 0) list[i] = own else list.add(own) }
                     }
-                    e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.handoffs.clear() }
+                    e.optJSONArray("plan")?.let { a -> s.plan.clear(); s.plan.addAll(a.list(PlanStep::of)) }
+                    e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear() }
                     if (e.has("error")) s.error = e.getString("error")
                 }
             } catch (e: Exception) {
@@ -586,7 +588,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                 s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
                 if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
-                s.busy = false; s.streaming = ""; s.steps.clear(); s.handoffs.clear()
+                s.busy = false; s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear()
             }
         }
     }
@@ -615,7 +617,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                 HandoffCard(bots.firstOrNull { it.id == h.d.bot }, h.d, h.takeIf { it.working },
                     stop = { scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } } }) { open(h.d.bot, h.d.conversation, h.d.task.take(40)) }
             }
-            if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt) }
+            if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt, s.plan) }
             else if (run != null) item { Live(bot, run.steps, run.text, run.startedAt) } // a scheduled run in this chat
             s.error?.let { item { ErrorCard(it) } }
         }
@@ -638,7 +640,7 @@ private fun Bubble(bot: Bot, m: Msg) {
     }
     val photos = if (mine) emptyList() else m.files.filter { it.url.startsWith("/api/photos/") }
     val made = if (mine) emptyList() else m.files.filter { !it.url.startsWith("/api/photos/") } // files a tool made
-    if (m.content.isEmpty() && photos.isEmpty() && made.isEmpty()) return
+    if (m.content.isEmpty() && photos.isEmpty() && made.isEmpty() && m.plan.isEmpty()) return
     val time = m.time(androidx.compose.ui.platform.LocalContext.current)
     val timeStyle = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
     if (mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -649,6 +651,7 @@ private fun Bubble(bot: Bot, m: Msg) {
             if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
         }
     } else Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
+        if (m.plan.isNotEmpty()) PlanList(m.plan)
         if (m.steps.isNotEmpty()) StepsSummary(m.steps)
         if (m.content.isNotEmpty()) SelectionContainer { Markdown(m.content, cs.onSurface) }
         if (photos.isNotEmpty()) PhotoGrid(photos)
@@ -673,6 +676,25 @@ private fun StepsSummary(steps: List<Step>) {
         Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) "Hide steps" else "Show steps", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     AnimatedVisibility(open) { Column(Modifier.padding(bottom = 8.dp)) { for (st in steps) StepRow(st) } }
+}
+
+/** A bot's checklist for a long job: done ticked, the current one with a spinner, the rest as open boxes. */
+@Composable
+private fun PlanList(plan: List<PlanStep>) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainer).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        for (p in plan) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                when (p.status) {
+                    "done" -> Icon(Icons.Outlined.CheckBox, "Done", Modifier.size(16.dp), tint = cs.tertiary)
+                    "doing" -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp)
+                    else -> Icon(Icons.Outlined.CheckBoxOutlineBlank, "To do", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                }
+            }
+            Text(p.title, style = MaterialTheme.typography.bodyMedium, color = if (p.status == "done") cs.onSurfaceVariant else cs.onSurface,
+                textDecoration = if (p.status == "done") androidx.compose.ui.text.style.TextDecoration.LineThrough else null, modifier = Modifier.padding(start = 6.dp))
+        }
+    }
 }
 
 @Composable
@@ -744,7 +766,7 @@ private fun StepList(steps: List<Step>, writing: Boolean) {
 
 /** The reply in progress: steps as they happen, elapsed time, then the text streaming in. */
 @Composable
-private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long) {
+private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long, plan: List<PlanStep> = emptyList()) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     Row(verticalAlignment = Alignment.Top) {
@@ -752,6 +774,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).padding(top = 4.dp)) {
             Column {
+                if (plan.isNotEmpty()) PlanList(plan)
                 for (st in steps) StepRow(st)
                 val secs = (now - startedAt) / 1000
                 val phase = when { streaming.isNotEmpty() -> "Writing"; steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
