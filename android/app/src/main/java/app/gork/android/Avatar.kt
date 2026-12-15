@@ -36,5 +36,5 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
 /** The Gork mark: Gork's own clay avatar, no tile, as on the Mac. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
-    Canvas(Modifier.size(size)) { with(Clay) { drawClay(Clay.pastels[0], "circle", Clay.face("attentive")) } }
+    Canvas(Modifier.size(size)) { with(Clay) { drawClay(Clay.gork, "circle", Clay.face("attentive")) } }
 }

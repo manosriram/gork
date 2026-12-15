@@ -83,16 +83,13 @@ struct SecondaryButton: ButtonStyle {
     var height: CGFloat = 38
     var danger = false
 
-    /// Capsule with a hairline and a leading dot that lights up on hover.
+    /// Capsule with a hairline; it fills softly on hover.
     func makeBody(configuration: Configuration) -> some View {
         let red = Theme.danger
         Hovering { hover in
-            HStack(spacing: 7) {
-                Circle().fill(.foreground).frame(width: 6, height: 6).opacity(hover && enabled ? 1 : 0.35)
-                configuration.label.lineLimit(1)
-            }
+            configuration.label.lineLimit(1)
             .font(.ui(size: 13, weight: .medium))
-            .padding(.leading, 13).padding(.trailing, 16)
+            .padding(.horizontal, 16)
             .frame(height: height)
             .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : .clear, in: Capsule())
             .overlay(Capsule().strokeBorder(danger ? red.opacity(0.45) : t.line))

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
-import { createServer } from "./main";
+import { createServer, firstJson } from "./main";
 
 const sse = (parts: string[]) =>
   new ReadableStream({
@@ -79,7 +79,9 @@ let calls: { system: string; tools: string; session?: string }[] = [];
 const fakeChat: ChatFn = async function* (cfg, messages, tools) {
   const system = (messages[0] as { content: string }).content;
   calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(","), session: cfg.session });
-  if (system.startsWith("You are Gork")) {
+  if (system.startsWith("You design")) {
+    yield { text: 'Here you go:\n```json\n{"name": "Trip Buddy", "persona": "You are Trip Buddy. You plan weekend trips.", "skills": ["browser", "payments", "teleport", "browser"], "autonomy": "sometimes"}\n```' };
+  } else if (system.startsWith("You are Gork")) {
     if (messages.at(-1)!.role === "tool") {
       yield { text: "Concierge says: " + (messages.at(-1) as { content: string }).content };
     } else {
@@ -428,6 +430,22 @@ test("the editor's wand writes a description from the bot's name, and saves noth
   expect(db.bots().length).toBe(before);
   const empty = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: " " }) });
   expect(empty.status).toBe(400);
+});
+
+test("a bot is drafted from one line: only known skills, a safe independence, nothing saved", async () => {
+  const before = db.bots().length;
+  const r = await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "plans my weekend trips" }) });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual({ name: "Trip Buddy", persona: "You are Trip Buddy. You plan weekend trips.", skills: ["browser", "payments"], autonomy: "balanced" });
+  expect(calls.at(-1)!.tools).toBe("");
+  expect(db.bots().length).toBe(before);
+  expect((await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "  " }) })).status).toBe(400);
+});
+
+test("firstJson finds the object in a wrapped answer, and nothing in a broken one", () => {
+  expect(firstJson('Sure! {"a": 1} hope that helps')).toEqual({ a: 1 });
+  expect(firstJson("{not json}")).toBeNull();
+  expect(firstJson("[1, 2]")).toBeNull();
 });
 
 test("gorkd never adds starter bots: a deleted one stays deleted, and a new database has only Gork", () => {

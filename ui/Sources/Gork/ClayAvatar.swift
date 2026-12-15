@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Clay avatars: a soft gradient body (circle, pebble or cloud) with its face cut out of it.
+/// Clay avatars: a soft gradient body (one of seven shapes) with its face cut out of it.
 /// Units: a 224×224 box centred on 0. Same spec as Android's ClayAvatar.kt; keep the two in step.
 enum Clay {
     struct Tone { let name: String; let stops: [String]; var hex: String { stops[2] } }
@@ -20,15 +20,17 @@ enum Clay {
         Tone(name: "Graphite", stops: ["#5A5A60", "#47474D", "#3D3D42", "#2A2A2E"]),
     ]
     static let tones = pastels + mattes
-    static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("cloud", "Cloud")]
-    /// The faces a bot can pick, by the mood ids gorkd accepts. Gork wears "attentive", which no other bot can.
-    static let faces = [("dots", "Calm"), ("happy", "Happy"), ("smile", "Smile"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
-                        ("starry", "Starry"), ("shy", "Shy"), ("blush", "Blush"), ("surprised", "Surprised"), ("sleepy", "Sleepy")]
+    /// Gork's own colour, which no other bot can pick.
+    static let gork = Tone(name: "Black", stops: ["#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"])
+    static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("squircle", "Squircle"), ("capsule", "Capsule"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("droplet", "Droplet")]
+    /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
+    static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
+                        ("starry", "Starry"), ("shy", "Shy"), ("blush", "Blush"), ("sleepy", "Sleepy")]
 
-    /// The bot's tone, or the nearest of the ten for one saved before clay (Gork: Sky).
+    /// The bot's tone, or the nearest of the ten for one saved before clay. Gork is always black.
     static func tone(_ hex: String, master: Bool = false) -> Tone {
+        if master { return gork }
         if let t = tones.first(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) { return t }
-        if master { return pastels[0] }
         let v = rgb(hex)
         return tones.min { d(rgb($0.hex), v) < d(rgb($1.hex), v) }!
     }
@@ -53,14 +55,12 @@ enum Clay {
         switch mood {
         case "attentive": return [.pill(-17, -9, 21, 44, rot: -6), .pill(37, -13, 21, 44, rot: -5)]
         case "happy": return [.arc(-46, 0, -30, -22, -14, 0), .arc(14, 0, 30, -22, 46, 0)]
-        case "smile": return [.pill(-28, -14, 20, 36), .pill(28, -14, 20, 36), .arc(-20, 24, 0, 42, 20, 24)]
         case "wink": return [.pill(-28, -8, 20, 40), .arc(14, -4, 30, -20, 46, -4)]
         case "content": return [.arc(-46, -8, -30, 10, -14, -8), .arc(14, -8, 30, 10, 46, -8)]
         case "cool": return [.pill(-30, -4, 34, 14, rot: 4), .pill(30, -4, 34, 14, rot: -4)]
         case "starry": return [-30.0, 30].flatMap { x in [Mark.pill(x, -8, 9, 34, eye: false), .pill(x, -8, 9, 34, rot: 90, eye: false)] }
         case "shy": return [.pill(-30, 6, 16, 26, rot: 8), .pill(22, 10, 16, 26, rot: 8), .blush(-52, 38), .blush(44, 42)]
         case "blush": return calm + [.blush(-50, 30), .blush(50, 30)]
-        case "surprised": return [.pill(-30, -14, 30, 36), .pill(30, -14, 30, 36), .pill(0, 34, 18, 22, eye: false)]
         case "sleepy": return [.pill(-30, 4, 32, 10, eye: false), .pill(30, 4, 32, 10, eye: false)]
         default: return calm
         }
@@ -70,11 +70,41 @@ enum Clay {
         switch shape {
         case "pebble":
             return Path(ellipseIn: CGRect(x: -108, y: -90, width: 216, height: 180)).applying(CGAffineTransform(rotationAngle: -8 * .pi / 180))
+        case "squircle":
+            // A superellipse (n = 4): flatter sides than a circle, rounder corners than a square.
+            var p = Path()
+            for i in 0..<64 {
+                let a = Double(i) / 64 * 2 * .pi, c = cos(a), s = sin(a)
+                let pt = CGPoint(x: 98 * copysign(pow(abs(c), 0.5), c), y: 98 * copysign(pow(abs(s), 0.5), s))
+                if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            }
+            p.closeSubpath()
+            return p
+        case "capsule":
+            return Path(roundedRect: CGRect(x: -82, y: -106, width: 164, height: 212), cornerRadius: 82)
         case "cloud":
             var p = Path()
             for (x, y, r) in [(-58.0, 22.0, 52.0), (58, 22, 52), (-22, -22, 62), (30, -30, 56), (0, 34, 62)] {
                 p.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
             }
+            return p
+        case "hexagon":
+            // Rounded by stroking the outline with a wide round join, then taking the outline of that.
+            var h = Path()
+            for i in 0..<6 {
+                let a = Double.pi / 6 + Double(i) * .pi / 3, pt = CGPoint(x: 88 * cos(a), y: 88 * sin(a))
+                if i == 0 { h.move(to: pt) } else { h.addLine(to: pt) }
+            }
+            h.closeSubpath()
+            return h.strokedPath(StrokeStyle(lineWidth: 34, lineJoin: .round)).union(h)
+        case "droplet":
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: -110))
+            p.addCurve(to: CGPoint(x: 82, y: 26), control1: CGPoint(x: 30, y: -70), control2: CGPoint(x: 82, y: -34))
+            p.addCurve(to: CGPoint(x: 0, y: 108), control1: CGPoint(x: 82, y: 71.3), control2: CGPoint(x: 45.3, y: 108))
+            p.addCurve(to: CGPoint(x: -82, y: 26), control1: CGPoint(x: -45.3, y: 108), control2: CGPoint(x: -82, y: 71.3))
+            p.addCurve(to: CGPoint(x: 0, y: -110), control1: CGPoint(x: -82, y: -34), control2: CGPoint(x: -30, y: -70))
+            p.closeSubpath()
             return p
         default: return Path(ellipseIn: CGRect(x: -100, y: -100, width: 200, height: 200))
         }

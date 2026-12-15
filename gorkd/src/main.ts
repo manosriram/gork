@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
-import { GORK_BLOCK, openDb, validateBot, type BotInput, type Db } from "./db";
+import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
@@ -50,6 +50,17 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
 }
 
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
+
+const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
+{"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
+Pick only skills the idea needs. Don't invent tools or accounts.`;
+
+/** The first JSON object in a model's answer (it may wrap it in a code fence or a sentence), or null. */
+export function firstJson(text: string): Record<string, unknown> | null {
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { const v = JSON.parse(text.slice(a, b + 1)); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
+}
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
@@ -130,6 +141,30 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           }
           persona = persona.trim();
           return persona ? json({ persona }) : bad("The model sent nothing back; try again", 502);
+        },
+      },
+
+      // New bot from one line ("plans my weekend trips"): a name, description, skills and independence to review. Not saved here.
+      "/api/bots/draft": {
+        POST: async (req) => {
+          const b = (await req.json().catch(() => null)) as { idea?: unknown } | null;
+          const idea = typeof b?.idea === "string" ? b.idea.trim().slice(0, 500) : "";
+          if (!idea) return bad("Say what the bot should do");
+          let text = "";
+          try {
+            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+            const ask = [{ role: "system" as const, content: DRAFT_PROMPT }, { role: "user" as const, content: idea }];
+            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) text += e.text;
+          } catch (e) {
+            return bad((e as Error).message, 502);
+          }
+          const d = firstJson(text);
+          const name = typeof d?.name === "string" ? d.name.trim().slice(0, 40) : "";
+          const persona = typeof d?.persona === "string" ? d.persona.trim().slice(0, 4000) : "";
+          if (!name || !persona) return bad("The model's draft didn't come through; try again", 502);
+          const skills = Array.isArray(d!.skills) ? [...new Set(d!.skills.filter((x): x is (typeof SKILLS)[number] => (SKILLS as readonly unknown[]).includes(x)))] : [];
+          const autonomy = (AUTONOMY as readonly unknown[]).includes(d!.autonomy) ? d!.autonomy : "balanced";
+          return json({ name, persona, skills, autonomy });
         },
       },
 
