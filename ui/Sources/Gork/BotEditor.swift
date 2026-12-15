@@ -12,10 +12,17 @@ final class BotEditorModel: ObservableObject {
     @Published var settings: ModelSettings?
     /// A new bot's shape, face and colour follow its name until the person picks one.
     @Published var autoLook: Bool
+    /// A new bot starts with one question, "What should it do?"; Gork drafts the rest from the answer.
+    @Published var asking: Bool
+    @Published var idea = ""
+    @Published var drafting = false
+    /// The form was filled in by Gork, from `idea`.
+    @Published var drafted = false
 
     init(bot: Bot?) {
         original = bot
         autoLook = bot == nil
+        asking = bot == nil
         var d = bot.map(BotDraft.init) ?? BotDraft()
         d.tone = Clay.tone(d.tone, master: bot?.isMaster == true).hex
         d.shape = Clay.shape(d.shape); d.mood = Clay.mood(d.mood)
@@ -36,6 +43,22 @@ final class BotEditorModel: ObservableObject {
     func colour(_ hex: String) { draft.tone = hex; autoLook = false }
 
     var isNew: Bool { original == nil }
+
+    /// Name, description, skills and independence from the one-line idea, then on to the form to review.
+    func draftFromIdea() async {
+        struct Ask: Encodable { let idea: String }
+        struct Draft: Decodable { let name: String; let persona: String; let skills: [String]; let autonomy: String }
+        drafting = true
+        defer { drafting = false }
+        do {
+            let d: Draft = try await API.send("POST", "api/bots/draft", body: Ask(idea: idea))
+            draft.name = d.name; draft.persona = d.persona; draft.skills = d.skills; draft.autonomy = d.autonomy
+            nameChanged()
+            error = nil; drafted = true; asking = false
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
 
     func loadModels() async {
         settings = try? await API.get("api/settings")
@@ -102,6 +125,8 @@ final class BotEditorModel: ObservableObject {
 struct BotEditor: View {
     @StateObject private var m: BotEditorModel
     @Environment(\.theme) private var t
+    /// The shape, face and colour pickers, folded away until asked for.
+    @State private var lookOpen = false
     /// Called with the saved bot, or nil when cancelled / deleted.
     let done: (Bot?) -> Void
 
@@ -144,11 +169,81 @@ struct BotEditor: View {
     }
 
     var body: some View {
+        if m.asking { ask } else { form }
+    }
+
+    private static let ideas = ["Plans my weekend trips", "Keeps an eye on my bills", "Sums up my inbox every morning", "Sorts my new photos", "Checks on my home servers"]
+
+    /// Step one of a new bot: say what it should do, in a sentence.
+    private var ask: some View {
+        let empty = m.idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(spacing: 20) {
+            Spacer(minLength: 0)
+            AvatarView(tone: "", shape: "circle", mood: "attentive", master: true, size: 96)
+            VStack(spacing: 6) {
+                Text("What should your new bot do?").font(.ui(size: 26, weight: .bold)).tracking(-0.5)
+                Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.")
+                    .font(.ui(size: 15)).foregroundStyle(t.muted)
+            }
+            TextEditor(text: $m.idea)
+                .font(.ui(size: 16)).lineSpacing(3)
+                .scrollContentBackground(.hidden).scrollIndicators(.never)
+                .padding(12)
+                .frame(width: 600, height: 96)
+                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+                .overlay(alignment: .topLeading) {
+                    if m.idea.isEmpty {
+                        Text("e.g. Finds cheap flights and tells me when prices drop").font(.ui(size: 16)).foregroundStyle(t.muted)
+                            .padding(.horizontal, 17).padding(.vertical, 12).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("What should your new bot do?")
+            FlowRow(spacing: 8) {
+                ForEach(Self.ideas, id: \.self) { i in
+                    Button(i) { m.idea = i }.buttonStyle(ChipButton(on: m.idea == i))
+                }
+            }
+            .frame(width: 600)
+            if let error = m.error {
+                Text(error).font(.ui(size: 12)).foregroundStyle(Theme.danger).textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                Button("Fill it in myself") { m.error = nil; m.asking = false }.buttonStyle(SecondaryButton(height: 40))
+                Spacer()
+                Button("Cancel") { done(nil) }.buttonStyle(SecondaryButton(height: 40)).keyboardShortcut(.cancelAction)
+                Button { Task { await m.draftFromIdea() } } label: {
+                    HStack(spacing: 8) {
+                        if m.drafting { ProgressView().controlSize(.small) }
+                        Text(m.drafting ? "Drafting…" : "Draft it")
+                    }
+                    .frame(minWidth: 96)
+                }
+                .buttonStyle(PrimaryButton(height: 40))
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(empty || m.drafting)
+                .help("Draft it (⌘↩)")
+            }
+        }
+        .padding(32)
+        .foregroundStyle(t.ink)
+        .frame(width: 960, height: 660)
+        .background(t.bg)
+    }
+
+    private var form: some View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
-                        .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
+                            .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
+                        if m.drafted {
+                            Text("Gork drafted this from “\(m.idea.trimmingCharacters(in: .whitespacesAndNewlines))”. Change anything, then create it.")
+                                .font(.ui(size: 13)).foregroundStyle(t.muted)
+                        }
+                    }
                     looks
                     field("Name") {
                         FieldBox { TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy").foregroundStyle(t.muted)) }
@@ -299,12 +394,16 @@ struct BotEditor: View {
     /// The avatar: a shape, a face and a colour, picked from the name until the person picks. Gork keeps its circle and face.
     private var looks: some View {
         let master = m.original?.isMaster == true
-        return VStack(alignment: .leading, spacing: 14) {
+        // Labelled like the fields below it: the title above, the hint beside it.
+        return field("Avatar", hint: master ? "Gork's own look" : m.autoLook ? "Picked from the name" : nil) { VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
                 preview(112)
-                Text(m.autoLook ? "Picked from the name" : "Avatar").font(.ui(size: 12)).foregroundStyle(t.muted)
+                if !master { // Gork's look is fixed: black, a circle, the attentive face
+                    Button(lookOpen ? "Done" : "Change look") { withAnimation(.easeOut(duration: 0.2)) { lookOpen.toggle() } }
+                        .buttonStyle(SecondaryButton(height: 30))
+                }
             }
-            VStack(alignment: .leading, spacing: 10) {
+            if lookOpen && !master { VStack(alignment: .leading, spacing: 10) {
                 if !master {
                     picker("Shape", Clay.shapes, on: m.draft.shape, size: 40) { id in
                         AvatarView(tone: m.draft.tone, shape: id, mood: m.draft.mood, size: 32)
@@ -315,8 +414,8 @@ struct BotEditor: View {
                 }
                 colours("Pastel", Clay.pastels)
                 colours("Matte", Clay.mattes)
-            }
-        }
+            } }
+        } }
     }
 
     private func picker<V: View>(_ title: String, _ items: [(String, String)], on: String, size: CGFloat,

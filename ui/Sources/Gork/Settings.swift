@@ -93,8 +93,7 @@ struct SettingsPage: View {
                     Text("Gork").font(.ui(size: 14)).foregroundStyle(t.muted)
                     Spacer()
                     AvatarView(bot: gork, size: 36)
-                    Text("\(Clay.tone(gork.tone, master: true).name) · Circle · Attentive").font(.ui(size: 13)).foregroundStyle(t.muted)
-                    Button("Change colour") { root.editor = .init(bot: gork) }.buttonStyle(SecondaryButton(height: 30))
+                    Text("Black · Circle · Attentive, its own look").font(.ui(size: 13)).foregroundStyle(t.muted)
                 }
             }
         }

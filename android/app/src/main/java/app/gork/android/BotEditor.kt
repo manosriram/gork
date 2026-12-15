@@ -56,6 +56,27 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
+    // A new bot starts with one question; Gork drafts the name, description, skills and independence from the answer.
+    var asking by remember { mutableStateOf(bot == null) }
+    var idea by remember { mutableStateOf("") }
+    var drafting by remember { mutableStateOf(false) }
+    var drafted by remember { mutableStateOf(false) }
+    var lookOpen by remember { mutableStateOf(false) }
+    if (asking) {
+        fun draft() = scope.launch {
+            drafting = true; error = null
+            runCatching { Api.obj("api/bots/draft", "POST", JSONObject().put("idea", idea.trim())) }
+                .onSuccess { d ->
+                    name = d.getString("name"); persona = d.getString("persona"); autonomy = d.optString("autonomy", "balanced")
+                    skills.clear(); d.optJSONArray("skills")?.let { a -> for (i in 0 until a.length()) skills.add(a.getString(i)) }
+                    follow(name); drafted = true; asking = false
+                }
+                .onFailure { error = it.message }
+            drafting = false
+        }
+        IdeaStep(idea, { idea = it.take(500) }, drafting, error, draft = { draft() }, manual = { error = null; asking = false }, cancel = { done(null, false) })
+        return
+    }
     val preview = Bot(bot?.id ?: "new", name.ifBlank { "New bot" }, tone, shape, mood, bot?.character ?: "none", bot?.isMaster == true)
 
     fun save() = scope.launch {
@@ -73,27 +94,32 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         Text(if (bot == null) "New bot" else "Edit ${bot.name}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp).weight(1f))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (drafted) Text("Gork drafted this from “${idea.trim()}”. Change anything, then create it.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
         Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        if (bot?.isMaster != true) { // Gork keeps its circle and face
-            Label("Shape")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
+        // Gork's look is fixed: black, a circle, the attentive face.
+        if (bot?.isMaster != true) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ClayChip(if (lookOpen) "Done" else "Change look", lookOpen, { lookOpen = !lookOpen }) }
+        if (lookOpen && bot?.isMaster != true) { // the pickers, folded away until asked for
+            if (bot?.isMaster != true) { // Gork keeps its circle and face
+                Label("Shape")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
+                }
+                Label("Face")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
+                }
             }
-            Label("Face")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
-            }
-        }
-        for ((title, list) in listOf("Pastel" to Clay.pastels, "Matte" to Clay.mattes)) {
-            Label(title)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (c in list) {
-                    val on = tone.equals(c.hex, ignoreCase = true)
-                    Box(Modifier.size(48.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
-                        .clickable(onClickLabel = c.name) { tone = c.hex; autoLook = false }.padding(6.dp)
-                        .clip(CircleShape).background(hex(c.hex)).border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
+            for ((title, list) in listOf("Pastel" to Clay.pastels, "Matte" to Clay.mattes)) {
+                Label(title)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (c in list) {
+                        val on = tone.equals(c.hex, ignoreCase = true)
+                        Box(Modifier.size(48.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
+                            .clickable(onClickLabel = c.name) { tone = c.hex; autoLook = false }.padding(6.dp)
+                            .clip(CircleShape).background(hex(c.hex)).border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
+                    }
                 }
             }
         }
@@ -142,6 +168,32 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
 
 @Composable
 private fun Label(text: String) = SectionLabel(text)
+
+private val IDEAS = listOf("Plans my weekend trips", "Keeps an eye on my bills", "Sums up my inbox every morning", "Sorts my new photos", "Checks on my home servers")
+
+/** Step one of a new bot: say what it should do, in a sentence. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, error: String?, draft: () -> Unit, manual: () -> Unit, cancel: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircleIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", cancel)
+        Text("New bot", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { ClayAvatar(Clay.gork, "circle", "attentive", 96.dp) }
+        Text("What should your new bot do?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.", style = MaterialTheme.typography.bodyMedium,
+            color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        ClayField(idea, onIdea, Modifier.fillMaxWidth(), "e.g. Finds cheap flights and tells me when prices drop", singleLine = false, minHeight = 110.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in IDEAS) ClayChip(i, idea == i, { onIdea(i) })
+        }
+        error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodyMedium) }
+        ClayButton(if (drafting) "Drafting…" else "Draft it", draft, Modifier.fillMaxWidth().padding(top = 6.dp), enabled = idea.isNotBlank() && !drafting, height = 54.dp)
+        ClayButton("Fill it in myself", manual, Modifier.fillMaxWidth(), ClayKind.Quiet, height = 44.dp)
+    }
+}
 
 /** One shape or face to pick: a 56 dp tile, outlined when picked. */
 @Composable

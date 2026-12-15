@@ -16,7 +16,7 @@ struct GorkLogo: View {
                 ctx.translateBy(x: 10, y: 10)
                 ctx.scaleBy(x: 0.8, y: 0.8)
             }
-            Clay.draw(ctx, size: 100, tone: Clay.pastels[0], shape: "circle", marks: Clay.face("attentive"))
+            Clay.draw(ctx, size: 100, tone: Clay.gork, shape: "circle", marks: Clay.face("attentive"))
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -30,9 +31,12 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** Clay avatars: a soft gradient body (circle, pebble or cloud) with its face cut out of it.
+/** Clay avatars: a soft gradient body (one of seven shapes) with its face cut out of it.
  *  Units: a 224×224 box centred on 0. Same spec as the Mac's ClayAvatar.swift; keep the two in step. */
 object Clay {
     class Tone(val name: String, val stops: List<String>) { val hex get() = stops[2] }
@@ -52,15 +56,17 @@ object Clay {
         Tone("Graphite", listOf("#5A5A60", "#47474D", "#3D3D42", "#2A2A2E")),
     )
     val tones = pastels + mattes
-    val shapes = listOf("circle" to "Circle", "pebble" to "Pebble", "cloud" to "Cloud")
-    /** The faces a bot can pick, by the mood ids gorkd accepts. Gork wears "attentive", which no other bot can. */
-    val faces = listOf("dots" to "Calm", "happy" to "Happy", "smile" to "Smile", "wink" to "Wink", "content" to "Content", "cool" to "Cool",
-        "starry" to "Starry", "shy" to "Shy", "blush" to "Blush", "surprised" to "Surprised", "sleepy" to "Sleepy")
+    /** Gork's own colour, which no other bot can pick. */
+    val gork = Tone("Black", listOf("#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"))
+    val shapes = listOf("circle" to "Circle", "pebble" to "Pebble", "squircle" to "Squircle", "capsule" to "Capsule", "cloud" to "Cloud", "hexagon" to "Hexagon", "droplet" to "Droplet")
+    /** The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can. */
+    val faces = listOf("dots" to "Calm", "happy" to "Happy", "wink" to "Wink", "content" to "Content", "cool" to "Cool",
+        "starry" to "Starry", "shy" to "Shy", "blush" to "Blush", "sleepy" to "Sleepy")
 
-    /** The bot's tone, or the nearest of the ten for one saved before clay (Gork: Sky). */
+    /** The bot's tone, or the nearest of the ten for one saved before clay. Gork is always black. */
     fun tone(hex: String, master: Boolean = false): Tone {
+        if (master) return gork
         tones.firstOrNull { it.hex.equals(hex, ignoreCase = true) }?.let { return it }
-        if (master) return pastels[0]
         val v = rgb(hex)
         return tones.minBy { t -> rgb(t.hex).zip(v).sumOf { (a, b) -> (a - b) * (a - b) } }
     }
@@ -83,24 +89,52 @@ object Clay {
         return when (mood) {
             "attentive" -> listOf(p(-17, -9, 21, 44, -6), p(37, -13, 21, 44, -5))
             "happy" -> listOf(a(-46, 0, -30, -22, -14, 0), a(14, 0, 30, -22, 46, 0))
-            "smile" -> listOf(p(-28, -14, 20, 36), p(28, -14, 20, 36), a(-20, 24, 0, 42, 20, 24))
             "wink" -> listOf(p(-28, -8, 20, 40), a(14, -4, 30, -20, 46, -4))
             "content" -> listOf(a(-46, -8, -30, 10, -14, -8), a(14, -8, 30, 10, 46, -8))
             "cool" -> listOf(p(-30, -4, 34, 14, 4), p(30, -4, 34, 14, -4))
             "starry" -> listOf(-30, 30).flatMap { x -> listOf(p(x, -8, 9, 34, 0, false), p(x, -8, 9, 34, 90, false)) }
             "shy" -> listOf(p(-30, 6, 16, 26, 8), p(22, 10, 16, 26, 8), Mark.Blush(-52f, 38f), Mark.Blush(44f, 42f))
             "blush" -> calm + listOf(Mark.Blush(-50f, 30f), Mark.Blush(50f, 30f))
-            "surprised" -> listOf(p(-30, -14, 30, 36), p(30, -14, 30, 36), p(0, 34, 18, 22, 0, false))
             "sleepy" -> listOf(p(-30, 4, 32, 10, 0, false), p(30, 4, 32, 10, 0, false))
             else -> calm
         }
     }
 
-    private fun DrawScope.body(shape: String, brush: Brush, blend: BlendMode = BlendMode.SrcOver) = when (shape) {
-        "pebble" -> rotate(-8f, Offset.Zero) { drawOval(brush, Offset(-108f, -90f), Size(216f, 180f), blendMode = blend) }
+    private val squircle = Path().apply {
+        // A superellipse (n = 4): flatter sides than a circle, rounder corners than a square.
+        for (i in 0 until 64) {
+            val a = i / 64.0 * 2 * PI; val c = cos(a); val s = sin(a)
+            val x = (98 * Math.copySign(sqrt(abs(c)), c)).toFloat(); val y = (98 * Math.copySign(sqrt(abs(s)), s)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    private val hexagon = Path().apply {
+        for (i in 0 until 6) {
+            val a = PI / 6 + i * PI / 3; val x = (88 * cos(a)).toFloat(); val y = (88 * sin(a)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    private val droplet = Path().apply {
+        moveTo(0f, -110f)
+        cubicTo(30f, -70f, 82f, -34f, 82f, 26f)
+        cubicTo(82f, 71.3f, 45.3f, 108f, 0f, 108f)
+        cubicTo(-45.3f, 108f, -82f, 71.3f, -82f, 26f)
+        cubicTo(-82f, -34f, -30f, -70f, 0f, -110f)
+        close()
+    }
+
+    private fun DrawScope.body(shape: String, brush: Brush) = when (shape) {
+        "pebble" -> rotate(-8f, Offset.Zero) { drawOval(brush, Offset(-108f, -90f), Size(216f, 180f)) }
+        "squircle" -> drawPath(squircle, brush)
+        "capsule" -> drawRoundRect(brush, Offset(-82f, -106f), Size(164f, 212f), CornerRadius(82f))
         "cloud" -> for ((x, y, r) in listOf(Triple(-58f, 22f, 52f), Triple(58f, 22f, 52f), Triple(-22f, -22f, 62f), Triple(30f, -30f, 56f), Triple(0f, 34f, 62f)))
-            drawCircle(brush, r, Offset(x, y), blendMode = blend)
-        else -> drawCircle(brush, 100f, Offset.Zero, blendMode = blend)
+            drawCircle(brush, r, Offset(x, y))
+        // Rounded by stroking the outline with a wide round join over the fill.
+        "hexagon" -> { drawPath(hexagon, brush); drawPath(hexagon, brush, style = Stroke(34f, join = StrokeJoin.Round)) }
+        "droplet" -> drawPath(droplet, brush)
+        else -> drawCircle(brush, 100f, Offset.Zero)
     }
 
     /** blink: 1 open … 0 shut. look: -1 … 1, eyes sideways. bob: units up/down. */
