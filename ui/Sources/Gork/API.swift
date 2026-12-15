@@ -228,6 +228,9 @@ struct ModelSettings: Codable {
     var models: [ModelOption]
     var modelsError: String?
     var hasApiKey: Bool
+    /// auto | on | off: whether bots get pictures (browser screenshots, attached photos). Auto follows the model.
+    var vision: String? = nil
+    var visionModel: Bool? = nil
 }
 
 /// Shown whenever a model is switched: chats aren't lost, but their history is sent again to the new model.

@@ -3,13 +3,17 @@ import { tokens, type Mark } from "./trace";
 // OpenAI-compatible chat completions, or the OpenAI Responses API, with streaming + tool calls. Plain fetch: no SDK.
 
 export type ToolCall = { id: string; name: string; arguments: string };
+/** A piece of a user message: text, or a picture as a data: URL (only sent to models that take images). */
+export type Part = { type: "text"; text: string } | { type: "image"; url: string };
 export type ChatMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | Part[] }
   | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type Tool = { type: "function"; function: { name: string; description: string; parameters: object } };
 /** `session` is a stable id per conversation; OpenCode Go requires it (x-opencode-session) for routing and caching. */
-export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string; api?: "chat" | "responses"; mark?: Mark };
+/** `vision`: the model takes pictures (browser_look, attached photos). */
+export type ModelConfig = { baseUrl: string; apiKey: string; model: string; session?: string; api?: "chat" | "responses"; mark?: Mark; vision?: boolean };
 export type ChatEvent = { text: string } | { toolCalls: ToolCall[] };
 export type ChatFn = (cfg: ModelConfig, messages: ChatMessage[], tools?: Tool[], signal?: AbortSignal) => AsyncGenerator<ChatEvent>;
 
@@ -71,6 +75,8 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
 /** A chat completions request. DeepSeek's thinking is turned off: it adds up to ~6s a call (100-400 reasoning tokens
  *  on simple tool steps) and the first token comes no sooner; other models are sent nothing extra. */
 export function chatBody(model: string, messages: ChatMessage[], tools?: Tool[], usage = false) {
+  const parts = (c: Part[]) => c.map((p) => (p.type === "text" ? p : { type: "image_url", image_url: { url: p.url } }));
+  messages = messages.map((m) => (m.role === "user" && Array.isArray(m.content) ? ({ ...m, content: parts(m.content) } as unknown as ChatMessage) : m));
   return { model, messages, stream: true, ...(usage ? { stream_options: { include_usage: true } } : {}), ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}) };
 }
 
@@ -82,7 +88,8 @@ export function responsesBody(model: string, messages: ChatMessage[], tools?: To
   const input = messages.flatMap((m, i): object[] => {
     if (m.role === "system") return i === 0 ? [] : [{ role: "developer", content: m.content }];
     if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: m.content }];
-    if (m.role === "user") return [{ role: "user", content: m.content }];
+    if (m.role === "user")
+      return [{ role: "user", content: Array.isArray(m.content) ? m.content.map((p) => (p.type === "text" ? { type: "input_text", text: p.text } : { type: "input_image", image_url: p.url })) : m.content }];
     return [
       ...(m.content ? [{ role: "assistant", content: m.content }] : []),
       ...(m.tool_calls ?? []).map((c) => ({ type: "function_call", call_id: c.id, name: c.function.name, arguments: c.function.arguments })),

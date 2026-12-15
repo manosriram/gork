@@ -1,9 +1,9 @@
 import type { Bot, Db, Delegation, Message, PlanStep, Step, TaskCard, ToolRecord } from "./db";
 import type { FileRef } from "./phone";
-import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Tool, type ToolCall } from "./llm";
-import { immich, namedPeople, photosTool, runPhotosTool } from "./photos";
+import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Part, type Tool, type ToolCall } from "./llm";
+import { immich, namedPeople, photoForModel, photosTool, runPhotosTool } from "./photos";
 import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools } from "./web";
-import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, payTool, runBrowserTool } from "./browser";
+import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE, lookTool, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
@@ -12,7 +12,7 @@ import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./fil
 import { backupsTool, runBackups } from "./backups";
 import { botsTool, runBotsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
-import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool, spendingTool } from "./phone";
+import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 import type { Trace } from "./trace";
 
@@ -96,7 +96,8 @@ const now = () => {
 // The provider reuses its prompt cache only when a request starts with an earlier request, whole. So nothing that
 // was sent before may change: the first system message holds only what stays put between turns, and the time each
 // user message was sent goes in a short system message before it, saved with it and resent as is (`context`).
-export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = [], own: (k: string) => boolean = (k) => TOOL_SKILLS[k](bot)): ChatMessage[] {
+// `pictures`: attached pictures as data: URLs (by file link), for a model that takes images; they go as images.
+export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: string, calendar?: string, extra: string[] = [], own: (k: string) => boolean = (k) => TOOL_SKILLS[k](bot), pictures?: Map<string, string>): ChatMessage[] {
   const shell = own("machines") ? SHELL_GUIDE : undefined;
   const browser = own("browser") ? BROWSER_GUIDE : undefined;
   const out: ChatMessage[] = [{ role: "system", content: [bot.persona, ...extra, guide, shell, mail, calendar, browser, TASKS_GUIDE, FINISH_GUIDE].filter(Boolean).join("\n\n") }];
@@ -115,7 +116,11 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
       // Past turns' tool output is trimmed: the reply after it carries what mattered, and replaying it all makes every turn slow.
       for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result.length > OLD_RESULT ? `${c.result.slice(0, OLD_RESULT)}… (trimmed)` : c.result });
     }
-    if (m.role === "user") out.push({ role: "user", content: [m.content, ...(m.files ?? []).map(fileForModel)].filter(Boolean).join("\n\n") });
+    if (m.role === "user") {
+      const text = [m.content, ...(m.files ?? []).map((f) => (pictures?.has(f.url) ? `[Attached picture: ${f.name}. Link: ${f.url}]` : fileForModel(f)))].filter(Boolean).join("\n\n");
+      const seen = (m.files ?? []).flatMap((f) => (pictures?.has(f.url) ? [{ type: "image" as const, url: pictures.get(f.url)! }] : []));
+      out.push({ role: "user", content: seen.length ? [{ type: "text", text }, ...seen] : text });
+    }
     else if (m.content) out.push({ role: "assistant", content: m.content });
   }
   return out;
@@ -124,7 +129,7 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
 const OLD_RESULT = 400;
 
 /** What one tool call gave: the model's result, and what goes with the saved reply (`saved: false`: not a record). */
-type Out = { result: string; saved?: string | false; card?: ShellCard; files?: FileRef[]; delegation?: Delegation; task?: TaskCard; page?: boolean };
+type Out = { result: string; saved?: string | false; card?: ShellCard; files?: FileRef[]; delegation?: Delegation; task?: TaskCard; page?: boolean; images?: string[] };
 const short = (result: string): Out => ({ result, saved: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
 
 /** Tools that only read: a round's calls of these run at once. */
@@ -295,6 +300,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   let cfg: ModelConfig | undefined;
   let recent: Message[] = [];
   const loops = loopCatcher();
+  const shownPictures: number[] = []; // history indices of pictures from tools, to replace once seen
 
   /** Runs one tool call. Never throws: a failure comes back as an "Error: …" result. */
   const exec = async (call: ToolCall, at: number): Promise<Out> => {
@@ -326,10 +332,24 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     if (BROWSER_TOOL_NAMES.has(call.name) && own("browser")) {
       const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
       // The saved reply keeps only what was done, not the page.
-      return { ...r, saved: brief(r.result), page: true };
+      return { ...r, saved: brief(r.result), page: true, images: r.image && cfg?.vision ? [r.image] : undefined };
     }
-    if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) return runPhoneTool(now, call, o.conversationId, card);
-    if (call.name === "photos" && photos) return runPhotosTool(call);
+    if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) {
+      const r: Out = await runPhoneTool(now, call, o.conversationId, card);
+      // A photo copied from the phone: a model that takes pictures sees it.
+      const link = call.name === "phone_file_get" && cfg?.vision ? r.result.match(/\/api\/files\/[^\s)\]]+/)?.[0] : undefined;
+      const at = link && isPicture(decodeURIComponent(link)) ? fileAt(link) : null;
+      const pic = at ? await pictureForModel(at.path) : null;
+      return pic ? { ...r, images: [pic] } : r;
+    }
+    if (call.name === "photos" && photos) {
+      const r: Out = await runPhotosTool(call);
+      let look = false;
+      try { look = !!JSON.parse(call.arguments || "{}").look; } catch {}
+      if (!look || !cfg?.vision) return r;
+      const pics = await Promise.all((r.files ?? []).slice(0, 4).map((f) => photoForModel(f.url.split("/").pop()!)));
+      return { ...r, images: pics.filter((x): x is string => !!x) };
+    }
     if (FILE_TOOL_NAMES.has(call.name) && own("tools")) return runFileTool(call);
     if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
     if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };
@@ -362,7 +382,17 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     const asked = recent.findLast((m) => m.role === "user");
     if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own));
+    // A model that takes pictures sees attached ones, and can look at the browser tab.
+    const vision = !!cfg.vision;
+    if (vision && own("browser")) tools.push(lookTool);
+    const pictures = new Map<string, string>();
+    if (vision)
+      for (const f of recent.flatMap((m) => (m.role === "user" ? m.files ?? [] : []))) {
+        const at = isPicture(f.name) ? fileAt(f.url) : null;
+        const url = at && (await pictureForModel(at.path));
+        if (url) pictures.set(f.url, url);
+      }
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
@@ -370,6 +400,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       if (wrapUp) history.push({ role: "user", content: WRAP_UP });
       const { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
       text += roundText;
+      // Pictures from tools were seen once: later calls get a line instead, so they aren't paid for again.
+      for (const i of shownPictures) history[i] = { role: "user", content: "(the pictures from those tools were shown here)" };
+      shownPictures.length = 0;
       if (!calls.length) {
         if (text.trim() || acted() || nudged) break;
         nudged = true; // the model said nothing at all: ask once more instead of returning an empty reply
@@ -389,9 +422,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         const deps = calls.slice(0, i).map((c, j) => (mustWait(call, c) ? started[j] : null)).filter(Boolean) as Promise<Out>[];
         started.push(Promise.allSettled(deps).then(() => exec(call, at)));
       });
+      const outs: Out[] = [];
       for (const [i, call] of calls.entries()) {
         if (o.signal?.aborted) throw new Error("stopped");
         const r = await started[i];
+        outs.push(r);
         if (r.delegation) delegations.push(r.delegation);
         if (r.saved !== false) records.push({ id: call.id, name: call.name, arguments: call.arguments, result: r.saved ?? r.result });
         if (r.card) shellCards.push({ ...r.card, at });
@@ -403,6 +438,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           pageResults.push(history.length);
         }
         history.push({ role: "tool", tool_call_id: call.id, content: capResult(call.name, r.result) });
+      }
+      const pics = outs.flatMap((r) => r.images ?? []).slice(0, 4);
+      if (pics.length) {
+        history.push({ role: "user", content: [{ type: "text", text: "Pictures from the tool calls above:" }, ...pics.map((url): Part => ({ type: "image", url }))] });
+        shownPictures.push(history.length - 1);
       }
       const loop = loops.note(calls, calls.map((c, i) => String(history[history.length - calls.length + i].content)));
       if (loop) history.push({ role: "system", content: loop });
@@ -619,6 +659,18 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`Pressing ${short(a.key, 20)}`);
     case "browser_back":
       return r("Going back");
+    case "browser_find":
+      return r(`${result ? "Looked for" : "Looking for"} ${a.text ? `“${short(a.text, 40)}”` : short(a.role ?? "something", 20)} on the page`, result?.match(/^\d+ match(es)?/)?.[0] ?? (result && /^Nothing/.test(result) ? "Not found" : undefined));
+    case "browser_scroll":
+      return r(a.ref ? `${result ? "Scrolled to" : "Scrolling to"} “${short(a.element ?? "an element", 40)}”` : `${result ? "Scrolled" : "Scrolling"} ${a.direction === "up" ? "up" : "down"}`);
+    case "browser_wait":
+      return r(`${result ? "Waited" : "Waiting"} for ${a.url ? "the page to change" : `“${short(a.text, 40)}”${a.gone ? " to go" : ""}`}`, result && /didn't happen/.test(result) ? "Timed out" : undefined);
+    case "browser_tabs":
+      return r(a.action === "switch" ? `${result ? "Switched" : "Switching"} to tab ${a.tab}` : a.action === "close" ? `${result ? "Closed" : "Closing"} tab ${a.tab}` : result ? "Listed the tabs" : "Listing the tabs");
+    case "browser_upload":
+      return r(`${denied ? "Didn't upload" : result ? "Uploaded" : "Uploading"} ${Array.isArray(a.files) ? a.files.length : 1} file${Array.isArray(a.files) && a.files.length !== 1 ? "s" : ""}`, a.element ? short(a.element, 40) : undefined);
+    case "browser_look":
+      return r(result ? "Looked at the page" : "Looking at the page");
     case "browser_pay":
       return r(`${denied ? "Didn't pay" : result ? "Paid" : "Paying"} ${short(a.amount ?? "", 20)} to ${short(a.merchant ?? "the site", 40)}`.replace("  ", " "), a.card);
     case "browser_ask_user":

@@ -1,7 +1,8 @@
 import type { Db } from "./db";
 
 /** `api`: how gorkd talks to it, chat completions or OpenAI Responses. */
-export type ModelInfo = { id: string; name: string; api: "chat" | "responses" };
+/** `vision`: it takes pictures as input. */
+export type ModelInfo = { id: string; name: string; api: "chat" | "responses"; vision?: boolean };
 type Provider = { id: string; name: string; baseUrl: string; modelsUrl: string; defaultModel: string };
 
 // Only OpenCode Go for now. Its model list is public; inference needs a Go subscription key.
@@ -56,7 +57,7 @@ async function loadModels(db: Db, p: Provider): Promise<ModelInfo[]> {
     const json = (await res.json()) as { data?: any[] };
     const models = (json.data ?? [])
       .filter((m) => m.type === "chat" && m.capabilities?.tools?.supported && (m.api?.["chat-completions"] || m.api?.responses) && !m.deprecated)
-      .map((m): ModelInfo => ({ id: String(m.id), name: String(m.name ?? m.id), api: m.api["chat-completions"] ? "chat" : "responses" }));
+      .map((m): ModelInfo => ({ id: String(m.id), name: String(m.name ?? m.id), api: m.api["chat-completions"] ? "chat" : "responses", vision: (m.modalities?.input ?? []).some((x: unknown) => /^image/.test(String(x))) }));
     if (!models.length) throw new Error("no usable models in the list");
     cache.set(p.id, { at: Date.now(), models });
     db.setSetting(key, JSON.stringify(models));
