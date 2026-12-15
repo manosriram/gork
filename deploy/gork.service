@@ -7,6 +7,8 @@ Wants=network-online.target
 [Service]
 User=gork
 Environment=GORK_DATA=/var/lib/gork GORK_PORT=7790
+# The browser's language should fit the connection's country (time zone comes from the system).
+Environment=GORK_BROWSER_LOCALE=en-IN
 WorkingDirectory=/var/lib/gork
 ExecStart=/usr/local/bin/bun /opt/gork/src/main.ts
 # Tailscale may still be coming up at boot: gorkd only checks once, so wait for its tailnet address first.
