@@ -160,6 +160,7 @@ export function openDb(path: string) {
     status TEXT NOT NULL CHECK (status IN ('running','ok','error')), summary TEXT NOT NULL DEFAULT '',
     conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, id)");
+  db.run("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)");
   // Payment cards: number, CVC, expiry and name are sealed together (AES-256-GCM, see payments.ts); the rest is for showing.
   db.run(`CREATE TABLE IF NOT EXISTS cards (
     id INTEGER PRIMARY KEY, label TEXT NOT NULL, brand TEXT NOT NULL, last4 TEXT NOT NULL, exp TEXT NOT NULL,
@@ -246,8 +247,9 @@ export function openDb(path: string) {
     setSummary: (id: number, summary: string, upto: number) =>
       db.run("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?", [summary, upto, id]),
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),
-    messages: (conversationId: number) =>
-      (db.query("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id").all(conversationId) as any[]).map(toMessage),
+    /** A chat's messages, oldest first; with `after`, only those after that message id (the ones a summary doesn't cover). */
+    messages: (conversationId: number, after = 0) =>
+      (db.query("SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id").all(conversationId, after) as any[]).map(toMessage),
     /** The `limit` messages before message id `before` (or the latest), oldest first: a page for the apps to scroll back through. */
     messagePage: (conversationId: number, limit: number, before?: number) =>
       (db.query("SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?").all(conversationId, before ?? Number.MAX_SAFE_INTEGER, limit) as any[]).reverse().map(toMessage),

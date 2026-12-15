@@ -3,7 +3,7 @@ import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { runTurn } from "./agent";
+import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
 import { GORK_BLOCK, openDb, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
@@ -48,6 +48,8 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
     return (e as Error).message;
   }
 }
+
+const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
@@ -105,6 +107,29 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (modelErr) return bad(modelErr);
           const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "block_cube", skills: [], autonomy: "auto", auto_mode: false, model: null };
           return json(db.createBot({ ...defaults, ...v } as BotInput), 201);
+        },
+      },
+
+      // The editor's wand: a description for a bot, written from its name (and skills, if picked). Not saved here.
+      "/api/bots/describe": {
+        POST: async (req) => {
+          const b = (await req.json().catch(() => null)) as { name?: unknown; skills?: unknown } | null;
+          const name = typeof b?.name === "string" ? b.name.trim().slice(0, 80) : "";
+          if (!name) return bad("Give the bot a name first");
+          const skills = Array.isArray(b?.skills) ? b.skills.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
+          let persona = "";
+          try {
+            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+            const ask = [
+              { role: "system" as const, content: DESCRIBE_PROMPT },
+              { role: "user" as const, content: `Name: ${name}` + (skills.length ? `\nIt can use: ${skills.join(", ")}` : "") },
+            ];
+            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) persona += e.text;
+          } catch (e) {
+            return bad((e as Error).message, 502);
+          }
+          persona = persona.trim();
+          return persona ? json({ persona }) : bad("The model sent nothing back; try again", 502);
         },
       },
 

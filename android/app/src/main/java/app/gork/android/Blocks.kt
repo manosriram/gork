@@ -9,6 +9,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -284,6 +291,22 @@ object Blocks {
     private const val WORK = 4.4
     private const val IDLE = 9.0
 
+    /** The next blink of an idle avatar at or after time `t` (seconds): when its lids start and stop moving. Between
+     *  blinks the rest pose doesn't change, so a still avatar is drawn once and animates only for these ~0.2 s.
+     *  Same windows as Blocks.swift's nextBlink. */
+    fun nextBlink(t: Double, seed: Int): Pair<Double, Double> {
+        val u = (t + (seed % 97) * 1.13) % IDLE
+        val base = t - u
+        val windows = mutableListOf<DoubleArray>()
+        for (b in listOf(1.4, 6.2, 6.45)) {
+            val w = doubleArrayOf(b - 0.09 - 0.02, b + 0.09 + 0.02)
+            val last = windows.lastOrNull()
+            if (last != null && w[0] <= last[1] + 0.1) last[1] = w[1] else windows.add(w)
+        }
+        val w = windows.firstOrNull { it[1] > u } ?: doubleArrayOf(windows[0][0] + IDLE, windows[0][1] + IDLE)
+        return Pair(base + maxOf(w[0], u), base + w[1])
+    }
+
     private fun pose(working: Boolean, t: Double, seed: Int): Pose {
         val p = Pose()
         if (!working) {
@@ -390,9 +413,23 @@ object Blocks {
 @Composable
 fun BlockAvatar(id: String, size: Dp, working: Boolean = false, seed: Int = 0, animated: Boolean = true, modifier: Modifier = Modifier, tint: Blocks.Mat? = null) {
     val ch = Blocks.char(id)
-    val live = animated && (working || size.value >= 30f)
-    // One long linear clock (a multiple of both loops), so the motion never jumps when it restarts.
-    val t = if (live) rememberInfiniteTransition(label = "block").animateFloat(0f, 396f, infiniteRepeatable(tween(396_000, easing = LinearEasing), RepeatMode.Restart), label = "t").value else 0.3f
-    // Still avatars all stand in the rest pose (seed 0), facing the same way as the logo.
-    Canvas(modifier.size(size)) { with(Blocks) { drawBlock(ch, working, t.toDouble(), if (live) seed else 0, tint) } }
+    // Idle avatars draw once and animate only through each blink; working ones run their loop every frame.
+    val idle = animated && !working && size.value >= 30f
+    var blinkAt by remember { mutableStateOf<Double?>(null) } // the clock during a blink; null between blinks
+    LaunchedEffect(idle, seed) {
+        blinkAt = null
+        if (!idle) return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis() / 1000.0
+            val (start, end) = Blocks.nextBlink(now, seed)
+            delay(((start - now) * 1000).toLong())
+            while (System.currentTimeMillis() / 1000.0 < end) withFrameMillis { blinkAt = System.currentTimeMillis() / 1000.0 }
+            blinkAt = null
+        }
+    }
+    // Working: one long linear clock (a multiple of both loops), so the motion never jumps when it restarts.
+    val work = if (animated && working) rememberInfiniteTransition(label = "block").animateFloat(0f, 396f, infiniteRepeatable(tween(396_000, easing = LinearEasing), RepeatMode.Restart), label = "t").value.toDouble() else null
+    val t = work ?: blinkAt
+    // Between blinks, avatars stand in the rest pose (seed 0), facing the same way as the logo.
+    Canvas(modifier.size(size)) { with(Blocks) { drawBlock(ch, working, t ?: 0.3, if (t != null) seed else 0, tint) } }
 }

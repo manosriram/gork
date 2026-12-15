@@ -24,10 +24,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let c = UNMutableNotificationContent()
         if task.action == "remind" {
             c.title = task.title
-            c.body = run.summary
+            c.body = MarkdownBlock.plain(run.summary)
         } else {
             c.title = run.status == "ok" ? "\(botName) · \(task.title)" : "\(botName) couldn't finish \(task.title)"
-            c.body = String(run.summary.prefix(240))
+            c.body = String(MarkdownBlock.plain(run.summary).prefix(240))
         }
         c.sound = .default
         c.userInfo = ["bot": task.bot_id, "conversation": run.conversation_id ?? -1]

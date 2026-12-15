@@ -295,15 +295,32 @@ enum Blocks {
     static func easeIn(_ t: Double) -> Double { let t = min(1, max(0, t)); return t * t * t }
 
     static let workLoop = 4.4, idleLoop = 9.0
+    /// When in the idle loop each blink is at its deepest, and how long either side of it the lids move.
+    static let blinks = [1.4, 6.2, 6.45], blinkHalf = 0.09
+    static func idleOffset(_ seed: Int) -> Double { Double(seed % 97) * 1.13 }
+
+    /// The next blink of an idle avatar at or after time `t`: when its lids start and stop moving. Between blinks the
+    /// rest pose doesn't change, so a still avatar is drawn once and animates only for these ~0.2 s.
+    static func nextBlink(after t: Double, seed: Int) -> (start: Double, end: Double) {
+        let u = (t + idleOffset(seed)).truncatingRemainder(dividingBy: idleLoop), base = t - u
+        // Merge blinks whose windows overlap or nearly touch (6.2 and 6.45 are a double blink).
+        var windows: [(Double, Double)] = []
+        for b in blinks {
+            let w = (b - blinkHalf - 0.02, b + blinkHalf + 0.02)
+            if let last = windows.last, w.0 <= last.1 + 0.1 { windows[windows.count - 1].1 = w.1 } else { windows.append(w) }
+        }
+        let w = windows.first { $0.1 > u } ?? (windows[0].0 + idleLoop, windows[0].1 + idleLoop)
+        return (base + max(w.0, u), base + w.1)
+    }
     /// Idle: blink, look around, breathe, hop (or spin, every other loop). Working: spin up, split into three
     /// typing copies of the main part, merge back, land.
     /// Idle is the rest pose with blinks. blinkOnly keeps that even while working (the sidebar).
     static func pose(working: Bool, t: Double, seed: Int, blinkOnly: Bool = false) -> Pose {
         var p = Pose()
-        let off = Double(seed % 97) * 1.13
+        let off = idleOffset(seed)
         if !working || blinkOnly {
             let u = (t + off).truncatingRemainder(dividingBy: idleLoop)
-            for b in [1.4, 6.2, 6.45] { let x = abs(u - b); if x < 0.09 { p.blink = min(p.blink, 0.1 + x / 0.09 * 0.9) } }
+            for b in blinks { let x = abs(u - b); if x < blinkHalf { p.blink = min(p.blink, 0.1 + x / blinkHalf * 0.9) } }
             return p
         }
         let u = max(0, t).truncatingRemainder(dividingBy: workLoop) // t: time since work began, so it always opens with the spin-up
@@ -433,21 +450,34 @@ struct BlockAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// When the current working spell began: the work loop is timed from it, not from the wall clock.
     @State private var since = Date()
+    /// Mid-blink: the moment to draw. Stepped by the idle loop in `.task`, so idle avatars run no timeline at all
+    /// (a running timeline makes SwiftUI redraw the whole window every display frame).
+    @State private var blinkT: Double? = nil
 
     var body: some View {
         let ch = Blocks.char(id)
-        Group {
-            if animated && !reduceMotion && (working || size >= 30 || blinkOnly) {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
-                    canvas(ch, t: working && !blinkOnly ? tl.date.timeIntervalSince(since) : tl.date.timeIntervalSinceReferenceDate)
-                        .id(working) // a new canvas per state, so starting or stopping crossfades instead of snapping mid-pose
-                }
-            } else {
-                canvas(ch, t: 0.3, seed: 0) // still: the rest pose, facing the same way as everywhere else
-            }
+        let spinning = animated && !reduceMotion && working && !blinkOnly
+        let idleLoop = animated && !reduceMotion && !spinning && (size >= 30 || blinkOnly)
+        // Working: 30 frames a second. Otherwise the rest pose (facing the same way as everywhere else), or a blink frame.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !spinning)) { tl in
+            canvas(ch, t: spinning ? tl.date.timeIntervalSince(since) : blinkT ?? 0.3, seed: spinning || blinkT != nil ? nil : 0)
+                .id(working) // a new canvas per state, so starting or stopping crossfades instead of snapping mid-pose
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: working)
         .onChange(of: working) { _, on in if on { since = Date() } }
+        // Idle: sleep until the next blink, step through it a frame at a time, and repeat.
+        .task(id: idleLoop) {
+            guard idleLoop else { blinkT = nil; return }
+            while !Task.isCancelled {
+                let now = Date().timeIntervalSinceReferenceDate, b = Blocks.nextBlink(after: now, seed: seed)
+                try? await Task.sleep(for: .seconds(b.start - now))
+                while !Task.isCancelled, case let t = Date().timeIntervalSinceReferenceDate, t < b.end {
+                    blinkT = t
+                    try? await Task.sleep(for: .seconds(1.0 / 12))
+                }
+                blinkT = nil
+            }
+        }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }

@@ -195,13 +195,15 @@ struct StatusPill: View {
     @Environment(\.theme) private var t
     let text: String
     let busy: Bool
+    /// Not busy and good to go: green.
+    var ready = false
     var body: some View {
         Text(text)
             .font(.ui(size: 12, weight: .semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(busy ? t.ink : t.soft, in: Capsule())
-            .overlay(Capsule().strokeBorder(busy ? .clear : t.line))
-            .foregroundStyle(busy ? t.bg : t.muted)
+            .background(busy ? t.ink : ready ? Theme.ok.opacity(0.14) : t.soft, in: Capsule())
+            .overlay(Capsule().strokeBorder(busy ? .clear : ready ? Theme.ok.opacity(0.35) : t.line))
+            .foregroundStyle(busy ? t.bg : ready ? Theme.ok : t.muted)
     }
 }
 

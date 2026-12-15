@@ -64,12 +64,33 @@ struct MarkdownText: View {
     private func inline(_ s: String) -> Text {
         // Files bots copied from the phone are linked as /api/files/…: open them on the Gork server.
         let s = s.replacingOccurrences(of: "](/api/", with: "](\(API.base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/api/")
+        return Text(Self.attributed(s))
+    }
+
+    /// Parsed inline Markdown, by text. While a reply streams only its last block changes, so every other block
+    /// comes from here instead of being parsed again on each new word (~5 ms a word on a long reply).
+    private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 2000; return c }()
+    private final class Box { let value: AttributedString; init(_ v: AttributedString) { value = v } }
+    private static func attributed(_ s: String) -> AttributedString {
+        if let hit = cache.object(forKey: s as NSString) { return hit.value }
         let a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
-        return Text(a)
+        cache.setObject(Box(a), forKey: s as NSString)
+        return a
     }
 }
 
 enum MarkdownBlock: Equatable {
+    /// A reply as plain running text, for short previews and notifications: no #, list markers, ** or link syntax.
+    static func plain(_ text: String) -> String {
+        text.split(separator: "\n").map { line -> String in
+            let l = line.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(#{1,6}|[-*•–]|\d+[.)]|>)\s+"#, with: "", options: .regularExpression)
+            if l.hasPrefix("```") || l.allSatisfy({ "-*_|: ".contains($0) }) { return "" } // fences, rules, table borders
+            let a = (try? AttributedString(markdown: l, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l)
+            return String(a.characters)
+        }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     struct Item: Equatable { let depth: Int; let marker: String; let text: String }
     case paragraph(String)
     case heading(Int, String)

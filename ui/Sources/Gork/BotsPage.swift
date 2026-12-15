@@ -22,7 +22,7 @@ struct BotsPage: View {
                         .buttonStyle(PrimaryButton(height: 40))
                 }
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
-                let cells = root.bots.map(Optional.some) + [nil] // nil = the "Create a bot" card
+                let cells = [nil] + root.bots.map(Optional.some) // nil = the "Create a bot" card, first
                 Grid(horizontalSpacing: 18, verticalSpacing: 18) {
                     ForEach(Array(stride(from: 0, to: cells.count, by: cols)), id: \.self) { start in
                         GridRow {
@@ -79,13 +79,13 @@ private struct BotCard: View {
     }
 
     var body: some View {
-        let busy = root.working.contains(bot.id)
+        let busy = root.working.contains(bot.id), waiting = root.waiting(bot.id)
         Button { root.route(to: bot) } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
-                    AvatarView(bot: bot, size: 60, working: busy)
+                    AvatarView(bot: bot, size: 60, working: busy, waiting: waiting)
                     Spacer()
-                    StatusPill(text: busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy)
+                    StatusPill(text: waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy || waiting, ready: true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bot.name).font(.ui(size: 18, weight: .bold)).tracking(-0.2)

@@ -227,6 +227,7 @@ final class ChatModel: ObservableObject {
 struct ChatView: View {
     let bot: Bot
     @EnvironmentObject private var root: RootModel
+    @EnvironmentObject private var helpers: HelperStore
     @Environment(\.theme) private var t
     @ObservedObject var model: ChatModel
     private static var sentArg = false
@@ -247,7 +248,7 @@ struct ChatView: View {
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
             if !model.loaded && model.messages.isEmpty && !model.sending {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ root.helperLive[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
+            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ helpers.live[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
             } else {
             ScrollViewReader { proxy in
@@ -260,7 +261,7 @@ struct ChatView: View {
                                 .id(m.id)
                         }
                         if model.sending {
-                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, startedAt: model.startedAt)
+                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id)
                                     .padding(.leading, Reply.indent)
@@ -274,8 +275,8 @@ struct ChatView: View {
                             }
                         }
                         // Another bot handed this chat a task: show it working here too.
-                        if !model.sending, let cur = model.current, let h = root.helperLive[cur] {
-                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, startedAt: h.startedAt)
+                        if !model.sending, let cur = model.current, let h = helpers.live[cur] {
+                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here, not only on Today.
                         if let cur = model.current {
@@ -359,7 +360,7 @@ struct ChatView: View {
                 model.send()
             }
         }
-        .onChange(of: model.current.flatMap { root.helperLive[$0] } == nil) { _, finished in
+        .onChange(of: model.current.flatMap { helpers.live[$0] } == nil) { _, finished in
             // The helper finished: show its saved reply.
             if finished, let id = model.current { Task { await model.open(id) } }
         }
@@ -377,7 +378,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id })
+            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.waiting(bot.id))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(bot.name).font(.ui(size: 16, weight: .bold)).lineLimit(1)
@@ -460,6 +461,8 @@ private struct MessageRow: View {
     var steps: [Step] = []
     var stopped = false
     var working = false
+    /// Stopped on a yes or no from the user: the avatar rests instead of working.
+    var waiting = false
     var startedAt: Date? = nil // set while the reply is live
     var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
 
@@ -509,7 +512,7 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, idle: false)
+                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, waiting: waiting, idle: false)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
@@ -571,6 +574,7 @@ private struct PhotoGrid: View {
 /// Shows Gork handing a task to another bot; click to open that bot's side of the conversation.
 private struct HandoffCard: View {
     @EnvironmentObject private var root: RootModel
+    @EnvironmentObject private var helpers: HelperStore
     @Environment(\.theme) private var t
     let botId: String
     let task: String
@@ -589,7 +593,7 @@ private struct HandoffCard: View {
                 Text("\(bot?.name ?? botId) · \(task)")
                     .font(.ui(size: 13, weight: .semibold))
                     .lineLimit(1)
-                if status == "working", let h = root.helperLive[conversation] {
+                if status == "working", let h = helpers.live[conversation] {
                     StepTicker(steps: h.steps, writing: !h.text.isEmpty)
                 }
             }
