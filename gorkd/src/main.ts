@@ -379,7 +379,13 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           try {
             const origin = new URL(req.url);
-            // Google only sends a desktop sign-in back to the computer it started on.
+            // Google only sends a desktop sign-in back to 127.0.0.1 on the computer it started on. A remote app
+            // (the Mac app, over the tailnet) catches it on its own loopback port and passes it to /api/google/callback.
+            const own = ((await req.json().catch(() => null)) as { redirect?: unknown } | null)?.redirect;
+            if (typeof own === "string") {
+              if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/[\w/-]*$/.test(own)) return bad("redirect must be http://127.0.0.1:<port>/<path>");
+              return json({ url: await startGoogleSignIn(own) });
+            }
             if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname))
               return bad("Connect Google from the computer Gork runs on. Google only sends the sign-in back to that computer.");
             return json({ url: await startGoogleSignIn(`${origin.origin}/api/google/callback`) });
