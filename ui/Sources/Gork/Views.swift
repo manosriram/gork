@@ -268,7 +268,7 @@ struct ChatView: View {
             Rectangle().fill(t.line).frame(height: 1)
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
             if !model.loaded && model.messages.isEmpty && !model.sending {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ helpers.live[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
             } else {
@@ -276,7 +276,7 @@ struct ChatView: View {
                 ScrollView {
                     // Not lazy: a lazy stack pinned to the bottom draws blank until it has measured its rows. Pages keep it small.
                     VStack(alignment: .leading, spacing: 18) {
-                        if model.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
+                        if model.loadingOlder { Spinner().frame(maxWidth: .infinity) }
                         SavedMessages(bot: bot, messages: model.messages).equatable()
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
@@ -301,20 +301,20 @@ struct ChatView: View {
                         if model.current != nil {
                             ForEach(approvalsHere) { a in
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: 13, weight: .semibold))
+                                    Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
                                     ApprovalButtons(id: a.id, kind: a.kind)
                                 }
                                 .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
                                 .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-                                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-                                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+                                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+                                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
                                 .padding(.leading, Reply.indent)
                             }
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
-                                .font(.ui(size: 13))
+                                .font(.ui(size: TextSize.label))
                                 .textSelection(.enabled)
                                 .foregroundStyle(Theme.attention)
                                 .padding(.leading, Reply.indent)
@@ -401,11 +401,11 @@ struct ChatView: View {
             AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.waiting(bot.id))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(bot.name).font(.ui(size: 16, weight: .bold)).lineLimit(1)
+                    Text(bot.name).font(.ui(size: TextSize.subhead, weight: .bold)).lineLimit(1)
                     if root.bot(bot.id)?.auto_mode == true {
                         HStack(spacing: 3) {
-                            Image(systemName: "bolt.fill").font(.ui(size: 8.5, weight: .bold))
-                            Text("Auto").font(.ui(size: 10.5, weight: .semibold))
+                            Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
+                            Text("Auto").font(.ui(size: TextSize.micro, weight: .semibold))
                         }
                         .frame(height: 18)
                         .padding(.horizontal, 7)
@@ -416,7 +416,7 @@ struct ChatView: View {
                     }
                 }
                 .frame(height: 20)
-                Text(subtitle).font(.ui(size: 12.5, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
+                Text(subtitle).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
             }
             .layoutPriority(1) // the name shortens before it disappears
             Spacer(minLength: 16)
@@ -428,7 +428,7 @@ struct ChatView: View {
                 Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
                 openWindow(id: "browser")
             } label: {
-                Image(systemName: "globe")
+                GlyphView(glyph: .browser)
                     .overlay(alignment: .topTrailing) {
                         if model.sending && chatPage != nil { PulseDot().offset(x: 4, y: -3) }
                     }
@@ -443,10 +443,10 @@ struct ChatView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "clock")
+                    GlyphView(glyph: .history)
                     if model.current != nil {
-                        Text(model.title).font(.ui(size: 13, weight: .medium)).lineLimit(1).frame(maxWidth: 200, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                        Image(systemName: "chevron.down").font(.ui(size: 9, weight: .bold))
+                        Text(model.title).font(.ui(size: TextSize.label, weight: .medium)).lineLimit(1).frame(maxWidth: 200, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: "chevron.down").font(.ui(size: TextSize.glyph, weight: .bold))
                     }
                 }
             }
@@ -458,9 +458,9 @@ struct ChatView: View {
             .help("Past chats")
             .accessibilityLabel(model.current != nil ? "Past chats, now in \(model.title)" : "Past chats")
             .pointerCursor()
-            Button(action: model.newChat) { Image(systemName: "square.and.pencil") }
+            Button(action: model.newChat) { GlyphView(glyph: .compose) }
                 .buttonStyle(IconButton()).help("New chat").accessibilityLabel("New chat").keyboardShortcut("n")
-            Button { root.editor = .init(bot: bot) } label: { Image(systemName: "slider.horizontal.3") }
+            Button { root.editor = .init(bot: bot) } label: { GlyphView(glyph: .settings) }
                 .buttonStyle(IconButton()).help("Edit \(bot.name)").accessibilityLabel("Edit \(bot.name)")
         }
         .padding(.leading, 28).padding(.trailing, 20)
@@ -475,9 +475,9 @@ private struct EmptyChat: View {
     var body: some View {
         VStack(spacing: 14) {
             AvatarView(bot: bot, size: 112)
-            Text("Hi, I'm \(bot.name).").font(.ui(size: 26, weight: .bold)).tracking(-0.5)
+            Text("Hi, I'm \(bot.name).").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
             Text(bot.isMaster ? "Tell me what you need in plain words. I'll bring in the right helper." : "Tell me what you need in plain words.")
-                .font(.ui(size: 15))
+                .font(.ui(size: TextSize.lead))
                 .foregroundStyle(t.muted)
         }
         .frame(maxWidth: .infinity)
@@ -546,10 +546,10 @@ private struct MessageRow: View {
                         Spacer(minLength: 160)
                         TextAndTime {
                             Text(text)
-                                .font(.ui(size: 14))
+                                .font(.ui(size: TextSize.body))
                                 .lineSpacing(4)
                                 .textSelection(.enabled)
-                            Text(time ?? "").font(.ui(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.72)
+                            Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().opacity(0.72)
                         }
                         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, time == nil ? 12 : 8)
                             .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
@@ -585,10 +585,10 @@ private struct MessageRow: View {
                             ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
                         }
                         if stopped {
-                            Label("Stopped", systemImage: "stop.circle").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+                            Label("Stopped", systemImage: "stop.circle").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
                         }
                     }
-                    Text(time ?? "").font(.ui(size: 10.5, weight: .medium)).monospacedDigit().foregroundStyle(t.muted)
+                    Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 80)
             }
@@ -606,8 +606,8 @@ private struct PhotoGrid: View {
             ForEach(photos, id: \.url) { p in
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay { AsyncImage(url: API.fileURL(p)) { $0.resizable().scaledToFill() } placeholder: { t.soft } }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.md))
                     .onTapGesture { if let u = API.fileURL(FileRef(name: p.name, url: p.url + "?size=preview", size: p.size)) { NSWorkspace.shared.open(u) } }
                     .pointerCursor()
                     .help(p.name)
@@ -641,8 +641,8 @@ private struct HandoffCard: View {
                 }
                 .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(heading ?? "Handed to \(name)").font(.ui(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(task).font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+                    Text(heading ?? "Handed to \(name)").font(.ui(size: TextSize.body, weight: .semibold)).lineLimit(1)
+                    Text(task).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if working, let stop {
@@ -651,8 +651,8 @@ private struct HandoffCard: View {
                         .help("Stop \(name)")
                 } else if !working {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark").font(.ui(size: 10, weight: .bold)).foregroundStyle(Theme.ok)
-                        Text("Done").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+                        Image(systemName: "checkmark").font(.ui(size: TextSize.micro, weight: .bold)).foregroundStyle(Theme.ok)
+                        Text("Done").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
                     }
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(t.soft, in: Capsule())
@@ -664,9 +664,9 @@ private struct HandoffCard: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         .onTapGesture { root.open(bot: botId, conversation: conversation) }
         .pointerCursor()
         .help("Open \(name)'s side of this")
@@ -694,14 +694,14 @@ private struct StepList: View {
                             Circle().fill(Theme.attention).frame(width: 8, height: 8)
                         case "error":
                             Circle().fill(Theme.danger)
-                            Image(systemName: "exclamationmark").font(.ui(size: 9, weight: .heavy)).foregroundStyle(.white)
+                            Image(systemName: "exclamationmark").font(.ui(size: TextSize.glyph, weight: .heavy)).foregroundStyle(.white)
                         default:
                             Circle().fill(Theme.ok)
-                            Image(systemName: "checkmark").font(.ui(size: 9, weight: .heavy)).foregroundStyle(.white)
+                            Image(systemName: "checkmark").font(.ui(size: TextSize.glyph, weight: .heavy)).foregroundStyle(.white)
                         }
                     }
                     .frame(width: 18, height: 18)
-                    Text(s.label).font(.ui(size: 13, weight: s.status == "running" ? .medium : .regular))
+                    Text(s.label).font(.ui(size: TextSize.label, weight: s.status == "running" ? .medium : .regular))
                         .foregroundStyle(s.status == "running" ? t.ink : t.muted).lineLimit(1)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -751,15 +751,15 @@ private struct Composer: View {
                         ForEach(files.wrappedValue, id: \.url) { f in
                             FileChip(file: f) { files.wrappedValue.removeAll { $0.url == f.url } }
                         }
-                        if uploading > 0 { ProgressView().controlSize(.small).padding(.horizontal, 6) }
+                        if uploading > 0 { Spinner().padding(.horizontal, 6) }
                     }
                 }
             }
             row
         }
         .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(t.line))
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
         .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             for p in providers {
@@ -773,7 +773,7 @@ private struct Composer: View {
         HStack(alignment: .bottom, spacing: 10) {
             Button(action: pick) {
                 Image(systemName: "paperclip")
-                    .font(.ui(size: 15, weight: .semibold))
+                    .font(.ui(size: TextSize.lead, weight: .semibold))
                     .frame(width: 34, height: 40)
                     .foregroundStyle(t.muted)
             }
@@ -782,7 +782,7 @@ private struct Composer: View {
             .accessibilityLabel("Attach files")
             TextField("", text: text, prompt: Text(placeholder).foregroundStyle(t.muted), axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.ui(size: 15))
+                .font(.ui(size: TextSize.lead))
                 .foregroundStyle(t.ink)
                 .lineLimit(1...8)
                 .padding(.vertical, 10)
@@ -799,9 +799,9 @@ private struct Composer: View {
             // While a reply runs, the send button becomes Stop.
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
-                    .font(.ui(size: busy ? 13 : 15, weight: .bold))
+                    .font(.ui(size: busy ? TextSize.label : TextSize.lead, weight: .bold))
                     .frame(width: 40, height: 40)
-                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: 12))
+                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: Radius.lg))
                     .foregroundStyle(busy ? t.bg : t.onAccent)
             }
             .buttonStyle(.plain).pointerCursor()
@@ -836,23 +836,23 @@ private struct FileChip: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.ui(size: 13, weight: .semibold))
+                .font(.ui(size: TextSize.label, weight: .semibold))
                 .frame(width: 28, height: 28)
-                .background(t.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .background(t.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.sm))
                 .foregroundStyle(t.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text(file.name).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(t.ink).lineLimit(1).truncationMode(.middle)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)).font(.ui(size: 11)).foregroundStyle(t.muted)
+                Text(file.name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.ink).lineLimit(1).truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)).font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
             }
             if let remove {
-                Button(action: remove) { Image(systemName: "xmark").font(.ui(size: 10, weight: .bold)).foregroundStyle(t.muted) }
+                Button(action: remove) { Image(systemName: "xmark").font(.ui(size: TextSize.micro, weight: .bold)).foregroundStyle(t.muted) }
                     .buttonStyle(.plain).pointerCursor().accessibilityLabel("Remove \(file.name)")
             }
         }
         .padding(.leading, 6).padding(.trailing, 10).padding(.vertical, 6)
         .frame(maxWidth: 240, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(t.line))
     }
 }
 
@@ -889,22 +889,22 @@ private struct TaskChip: View {
         Button { root.route = .tasks } label: {
             HStack(spacing: Reply.gap) {
                 Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
-                    .font(.ui(size: 14, weight: .semibold))
+                    .font(.ui(size: TextSize.body, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
-                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title).font(.ui(size: 13, weight: .semibold))
-                    Text(card.when).font(.ui(size: 12)).foregroundStyle(t.muted)
+                    Text(card.title).font(.ui(size: TextSize.label, weight: .semibold))
+                    Text(card.when).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 12)
-                Text("View").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                Text("View").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
             }
             .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
             .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+            .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         }
         .buttonStyle(.plain).pointerCursor()
     }
@@ -934,20 +934,20 @@ struct ShellCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: Reply.gap) {
                 Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone", "bots": "person.2"][card.kind ?? ""] ?? "terminal")
-                    .font(.ui(size: 13, weight: .semibold))
+                    .font(.ui(size: TextSize.label, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
-                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
                     .foregroundStyle(t.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.ui(size: 13, weight: .semibold))
-                    Text(status.0).font(.ui(size: 12)).foregroundStyle(status.1)
+                    Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.ui(size: TextSize.label, weight: .semibold))
+                    Text(status.0).font(.ui(size: TextSize.meta)).foregroundStyle(status.1)
                 }
                 Spacer(minLength: 8)
-                if card.status == "running" { ProgressView().controlSize(.small) }
+                if card.status == "running" { Spinner() }
                 if card.status == "done", !email, let out = card.output, !out.isEmpty {
                     Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
                         .buttonStyle(.plain).pointerCursor()
-                        .font(.ui(size: 12, weight: .medium))
+                        .font(.ui(size: TextSize.meta, weight: .medium))
                         .foregroundStyle(t.accent)
                 }
             }
@@ -961,14 +961,14 @@ struct ShellCardView: View {
                         .padding(10)
                 }
                 .frame(maxHeight: 260)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
+                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             }
             if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind) }
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
     }
 }
 
@@ -978,12 +978,12 @@ struct CommandText: View {
     var email = false
     var body: some View {
         Text(command)
-            .font(email ? .ui(size: 13) : .code(size: 12))
+            .font(email ? .ui(size: TextSize.label) : .code(size: 12))
             .textSelection(.enabled)
             .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 8))
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
     }
 }
 
@@ -1001,8 +1001,8 @@ struct ApprovalPrompts: View {
                     HStack(alignment: .top, spacing: 10) {
                         if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 30, waiting: true) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(a.bot_name).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
-                            Text(a.reason.isEmpty ? "Wants to run a command" : a.reason).font(.ui(size: 13.5, weight: .semibold)).lineLimit(3)
+                            Text(a.bot_name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+                            Text(a.reason.isEmpty ? "Wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(3)
                         }
                         Spacer(minLength: 0)
                         Button { root.open(bot: a.bot_id, conversation: a.conversation_id) } label: { Image(systemName: "arrow.up.right") }
@@ -1013,13 +1013,13 @@ struct ApprovalPrompts: View {
                 }
                 .padding(14)
                 .frame(width: 360, alignment: .leading)
-                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.attention.opacity(0.5)))
+                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.attention.opacity(0.5)))
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             if waiting.count > 3 {
-                Text("+\(waiting.count - 3) more waiting · see Today").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+                Text("+\(waiting.count - 3) more waiting · see Today").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
             }
         }
         .padding(20)
@@ -1070,8 +1070,8 @@ private struct StepsView: View {
             if !live {
                 Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "chevron.right").font(.ui(size: 10, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                        Text("\(steps.count) step\(steps.count == 1 ? "" : "s")").font(.ui(size: 12, weight: .medium))
+                        Image(systemName: "chevron.right").font(.ui(size: TextSize.micro, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                        Text("\(steps.count) step\(steps.count == 1 ? "" : "s")").font(.ui(size: TextSize.meta, weight: .medium))
                     }
                     .foregroundStyle(t.muted)
                     .contentShape(Rectangle())
@@ -1084,16 +1084,16 @@ private struct StepsView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Group {
                             switch s.status {
-                            case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+                            case "running": Spinner(size: 11).frame(width: 14, height: 14)
                             case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
                             default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
                             }
                         }
-                        .font(.ui(size: 12))
+                        .font(.ui(size: TextSize.meta))
                         .frame(width: 14)
-                        Text(s.label).font(.ui(size: 13, weight: .medium)).foregroundStyle(s.status == "running" ? t.ink : t.ink.opacity(0.8))
+                        Text(s.label).font(.ui(size: TextSize.label, weight: .medium)).foregroundStyle(s.status == "running" ? t.ink : t.ink.opacity(0.8))
                         if let d = s.detail, !d.isEmpty {
-                            Text(d).font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1).truncationMode(.middle)
+                            Text(d).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .textSelection(.enabled)
@@ -1114,9 +1114,9 @@ private struct ActivityLine: View {
         TimelineView(.periodic(from: since, by: 1)) { ctx in
             let s = max(0, Int(ctx.date.timeIntervalSince(since)))
             HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
+                Spinner(size: 11)
                 Text("\(phase) · \(s < 60 ? "\(s)s" : "\(s / 60)m \(s % 60)s")")
-                    .font(.ui(size: 12, weight: .medium))
+                    .font(.ui(size: TextSize.meta, weight: .medium))
                     .foregroundStyle(t.muted)
                     .monospacedDigit()
             }
@@ -1187,7 +1187,7 @@ struct BrowserWindow: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(minWidth: 640, maxWidth: .infinity, minHeight: 430, maxHeight: .infinity) // exactly the window, never its own size

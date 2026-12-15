@@ -23,20 +23,20 @@ struct IntegrationsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Integrations").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
+                    Text("Integrations").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
                     Text("What your bots can reach, and where you connect it.")
-                        .font(.ui(size: 15)).foregroundStyle(t.muted)
+                        .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
                 }
                 // One card per integration: every row the same height, with or without an Edit button.
                 VStack(spacing: 10) {
                     ForEach(items) { i in
                         row(i) { editing = i }
-                            .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+                            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+                            .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
                     }
                 }
             }
@@ -97,11 +97,11 @@ struct IntegrationsPage: View {
                 else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 13, weight: .medium)) }
             }
             .frame(width: 40, height: 40)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(i.name).font(.ui(size: 15, weight: .semibold))
-                Text(i.detail).font(.ui(size: 13)).foregroundStyle(t.muted)
+                Text(i.name).font(.ui(size: TextSize.lead, weight: .semibold))
+                Text(i.detail).font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     .help(i.detail)
             }
@@ -119,7 +119,7 @@ struct IntegrationsPage: View {
                             .accessibilityLabel("Manage \(i.name)")
                     }
                 } else {
-                    Text(i.id == "phone" ? "On the phone" : "On the server").font(.ui(size: 12)).foregroundStyle(t.muted)
+                    Text(i.id == "phone" ? "On the phone" : "On the server").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                         .help(i.id == "phone" ? "Set up in the Gork app on the phone" : "Set up on the machine gorkd runs on")
                 }
             }
@@ -138,7 +138,7 @@ struct IntegrationsPage: View {
         }
         return HStack(spacing: 5) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(word).font(.ui(size: 12, weight: .medium)).foregroundStyle(s == "off" ? t.muted : color)
+            Text(word).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(s == "off" ? t.muted : color)
         }
     }
 }
@@ -164,7 +164,7 @@ struct ImmichSettings: View {
                 Button("Disconnect") { save("") }.buttonStyle(SecondaryButton(height: 40)).disabled(busy)
             }
             Text(note ?? "Create a key in Immich › Account settings › API keys.")
-                .font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
         }
     }
 
@@ -206,7 +206,7 @@ struct WebSearchSettings: View {
                 }
             }
             Text(note ?? (status?.from_env == true ? "Set on the server (GORK_BRAVE_KEY)." : "Free keys at brave.com/search/api."))
-                .font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
         }
         .task { status = try? await API.get("api/web") }
     }

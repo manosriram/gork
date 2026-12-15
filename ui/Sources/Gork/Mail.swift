@@ -76,9 +76,9 @@ struct EmailSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Email").font(.ui(size: 16, weight: .semibold))
+                    Text("Email").font(.ui(size: TextSize.subhead, weight: .semibold))
                     Text("Accounts your bots can read, draft and send from. Sending always shows you the message first, unless Auto mode is on and you've written to that person before.")
-                        .font(.ui(size: 13)).foregroundStyle(t.muted)
+                        .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
                 Spacer(minLength: 16)
@@ -90,37 +90,34 @@ struct EmailSettings: View {
             ForEach(m.accounts) { a in
                 HStack(spacing: 12) {
                     Image(systemName: "envelope.fill")
-                        .font(.ui(size: 13))
+                        .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
-                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
                         .foregroundStyle(t.accent)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(a.email).font(.ui(size: 14, weight: .semibold))
-                        Text("\(a.label) · \(a.imap.host)").font(.ui(size: 12)).foregroundStyle(t.muted)
+                        Text(a.email).font(.ui(size: TextSize.body, weight: .semibold))
+                        Text("\(a.label) · \(a.imap.host)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
                     Spacer()
                     Button { m.removing = a } label: { Image(systemName: "trash") }
                         .buttonStyle(IconButton()).help("Disconnect \(a.email)")
                 }
                 .padding(10)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
             if m.accounts.isEmpty && !m.adding {
-                Text("No accounts yet.").font(.ui(size: 13)).foregroundStyle(t.muted)
+                Text("No accounts yet.").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             if m.adding { form }
             if let e = m.error {
-                Text(e).font(.ui(size: 12)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(t)
         .task { await m.load() }
-        .alert("Disconnect \(m.removing?.email ?? "")?", isPresented: Binding(get: { m.removing != nil }, set: { if !$0 { m.removing = nil } }), presenting: m.removing) { a in
-            Button("Disconnect", role: .destructive) { Task { await m.remove(a) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Bots won't be able to use it. Your mail stays on the server.")
+        .confirm($m.removing, title: { "Disconnect \($0.email)?" }, message: { _ in "Bots won't be able to use it. Your mail stays on the server." }, action: "Disconnect") { a in
+            Task { await m.remove(a) }
         }
     }
 
@@ -148,23 +145,23 @@ struct EmailSettings: View {
                     field("Username (if not the email)") { FieldBox { TextField("", text: $m.username) } }
                 }
             }
-            if let help = m.current?.help { Text(help).font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled) }
+            if let help = m.current?.help { Text(help).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Button(m.busy ? "Checking sign-in…" : "Connect") { Task { await m.connect() } }
                     .buttonStyle(PrimaryButton(height: 34))
                     .disabled(!m.canConnect || m.busy)
                 Button("Cancel") { m.adding = false; m.error = nil }
                     .buttonStyle(SecondaryButton(height: 34))
-                if m.busy { ProgressView().controlSize(.small) }
+                if m.busy { Spinner() }
             }
         }
         .padding(14)
-        .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+        .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
     }
 
     private func field<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+            Text(label).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
             content()
         }
     }

@@ -152,7 +152,7 @@ struct BotEditor: View {
         let noName = m.draft.name.trimmingCharacters(in: .whitespaces).isEmpty
         return Button { Task { await m.describe() } } label: {
             Group {
-                if m.describing { ProgressView().controlSize(.small) }
+                if m.describing { Spinner() }
                 else { Image(systemName: "sparkles").resizable().scaledToFit().fontWeight(.semibold).symbolRenderingMode(.hierarchical).frame(width: 16, height: 16) }
             }
             .frame(width: 34, height: 34)
@@ -181,20 +181,20 @@ struct BotEditor: View {
             Spacer(minLength: 0)
             AvatarView(tone: "", shape: "circle", mood: "attentive", master: true, size: 96)
             VStack(spacing: 6) {
-                Text("What should your new bot do?").font(.ui(size: 26, weight: .bold)).tracking(-0.5)
+                Text("What should your new bot do?").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
                 Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.")
-                    .font(.ui(size: 15)).foregroundStyle(t.muted)
+                    .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
             }
             TextEditor(text: $m.idea)
-                .font(.ui(size: 16)).lineSpacing(3)
+                .font(.ui(size: TextSize.subhead)).lineSpacing(3)
                 .scrollContentBackground(.hidden).scrollIndicators(.never)
                 .padding(12)
                 .frame(width: 600, height: 96)
-                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
                 .overlay(alignment: .topLeading) {
                     if m.idea.isEmpty {
-                        Text("e.g. Finds cheap flights and tells me when prices drop").font(.ui(size: 16)).foregroundStyle(t.muted)
+                        Text("e.g. Finds cheap flights and tells me when prices drop").font(.ui(size: TextSize.subhead)).foregroundStyle(t.muted)
                             .padding(.horizontal, 17).padding(.vertical, 12).allowsHitTesting(false)
                     }
                 }
@@ -206,7 +206,7 @@ struct BotEditor: View {
             }
             .frame(width: 600)
             if let error = m.error {
-                Text(error).font(.ui(size: 12)).foregroundStyle(Theme.danger).textSelection(.enabled)
+                Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).textSelection(.enabled)
             }
             Spacer(minLength: 0)
             HStack(spacing: 10) {
@@ -215,7 +215,7 @@ struct BotEditor: View {
                 Button("Cancel") { done(nil) }.buttonStyle(SecondaryButton(height: 40)).keyboardShortcut(.cancelAction)
                 Button { Task { await m.draftFromIdea() } } label: {
                     HStack(spacing: 8) {
-                        if m.drafting { ProgressView().controlSize(.small) }
+                        if m.drafting { Spinner() }
                         Text(m.drafting ? "Drafting…" : "Draft it")
                     }
                     .frame(minWidth: 96)
@@ -238,10 +238,10 @@ struct BotEditor: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
-                            .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
+                            .font(.ui(size: TextSize.title, weight: .bold)).tracking(-0.4)
                         if m.drafted {
                             Text("Gork drafted this from “\(m.idea.trimmingCharacters(in: .whitespacesAndNewlines))”. Change anything, then create it.")
-                                .font(.ui(size: 13)).foregroundStyle(t.muted)
+                                .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                         }
                     }
                     looks
@@ -251,14 +251,14 @@ struct BotEditor: View {
                     }
                     field("What should it do?", hint: "Describe it like you would to a friend.") {
                         TextEditor(text: $m.draft.persona)
-                            .font(.ui(size: 14))
+                            .font(.ui(size: TextSize.body))
                             .lineSpacing(3)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
                             .padding(8).padding(.bottom, 32) // room for the wand, so text never runs under it
                             .frame(minHeight: 120)
-                            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+                            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+                            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
                             .overlay(alignment: .bottomTrailing) { wand }
                     }
                     if m.original?.isMaster != true {
@@ -279,9 +279,9 @@ struct BotEditor: View {
                                 let on = m.draft.autonomy == a.id
                                 Button { m.draft.autonomy = a.id } label: {
                                     Text(a.label)
-                                        .font(.ui(size: 13, weight: on ? .semibold : .medium))
+                                        .font(.ui(size: TextSize.label, weight: on ? .semibold : .medium))
                                         .padding(.horizontal, 16).frame(height: 34)
-                                        .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: 9))
+                                        .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
                                         .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
                                         .contentShape(Rectangle())
                                 }
@@ -289,9 +289,9 @@ struct BotEditor: View {
                             }
                         }
                         .padding(4)
-                        .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+                        .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
                         Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.hint ?? "")
-                            .font(.ui(size: 13)).foregroundStyle(t.muted)
+                            .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                     }
                 }
                 .padding(32)
@@ -314,13 +314,13 @@ struct BotEditor: View {
                 HStack(spacing: 12) {
                     preview(44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.ui(size: 16, weight: .bold))
+                        Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.ui(size: TextSize.subhead, weight: .bold))
                         Text("\(m.draft.skills.count) skills · \(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "")")
-                            .font(.ui(size: 12)).foregroundStyle(t.muted)
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
                 }
                 Text(m.original?.isMaster == true ? "Your main assistant." : "Gork will send matching requests here automatically.")
-                    .font(.ui(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(t)
@@ -335,24 +335,24 @@ struct BotEditor: View {
             }
             if let warning = m.switchWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.ui(size: 12)).foregroundStyle(Color(hex: "#B8761F"))
+                    .font(.ui(size: TextSize.meta)).foregroundStyle(Color(hex: "#B8761F"))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: 12)).foregroundStyle(t.muted)
+                Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
             SectionLabel("Auto mode").padding(.top, 4)
             HStack(alignment: .top, spacing: 10) {
                 Text("Run commands without asking")
-                    .font(.ui(size: 13, weight: .medium))
+                    .font(.ui(size: TextSize.label, weight: .medium))
                     .help("Reading key files (.ssh, .env…) still asks, and sudo is never used.")
                 Spacer(minLength: 8)
-                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(.switch).labelsHidden()
+                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).labelsHidden()
             }
             .padding(12)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(m.draft.autoMode ? Theme.attention.opacity(0.5) : t.line))
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(m.draft.autoMode ? Theme.attention.opacity(0.5) : t.line))
             if let error = m.error {
-                Text(error).font(.ui(size: 12)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
 
             Spacer()
@@ -361,11 +361,8 @@ struct BotEditor: View {
                     Label("Delete bot", systemImage: "trash").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButton(height: 40, danger: true))
-                .alert("Delete \(original.name)?", isPresented: $m.confirmDelete) {
-                    Button("Delete", role: .destructive) { Task { if await m.delete() { done(nil) } } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Its chats are deleted too. This can't be undone.")
+                .confirm($m.confirmDelete, title: "Delete \(original.name)?", message: "Its chats are deleted too. This can't be undone.", action: "Delete") {
+                    Task { if await m.delete() { done(nil) } }
                 }
             }
             HStack(spacing: 10) {
@@ -421,14 +418,14 @@ struct BotEditor: View {
     private func picker<V: View>(_ title: String, _ items: [(String, String)], on: String, size: CGFloat,
                                  @ViewBuilder cell: @escaping (String) -> V, pick: @escaping (String) -> Void) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
+            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
             ForEach(items, id: \.0) { id, name in
                 let sel = on == id
                 Button { pick(id) } label: {
                     cell(id).frame(width: size, height: size)
-                        .background(sel ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(sel ? t.ink : .clear, lineWidth: 1.5))
-                        .contentShape(RoundedRectangle(cornerRadius: 10))
+                        .background(sel ? t.selected : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(sel ? t.ink : .clear, lineWidth: 1.5))
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.md))
                 }
                 .buttonStyle(.plain).pointerCursor()
                 .help(name)
@@ -440,7 +437,7 @@ struct BotEditor: View {
 
     private func colours(_ title: String, _ tones: [Clay.Tone]) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
+            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
             ForEach(tones, id: \.hex) { c in
                 let on = m.draft.tone.caseInsensitiveCompare(c.hex) == .orderedSame
                 Button { m.colour(c.hex) } label: {
@@ -461,8 +458,8 @@ struct BotEditor: View {
     private func field<C: View>(_ title: String, hint: String? = nil, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title).font(.ui(size: 13, weight: .semibold))
-                if let hint { Text(hint).font(.ui(size: 13)).foregroundStyle(t.muted) }
+                Text(title).font(.ui(size: TextSize.label, weight: .semibold))
+                if let hint { Text(hint).font(.ui(size: TextSize.label)).foregroundStyle(t.muted) }
             }
             content()
         }

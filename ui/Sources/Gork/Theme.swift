@@ -30,6 +30,32 @@ struct Theme {
     }
 }
 
+/// Corner radius scale. Controls use sm/md, panels lg/xl, cards and sheets card/sheet.
+enum Radius {
+    static let sm: CGFloat = 8, md: CGFloat = 10, lg: CGFloat = 12, xl: CGFloat = 14, card: CGFloat = 16, sheet: CGFloat = 18
+}
+
+/// Type scale (points). Sizes from `title` up draw in Bricolage Grotesque, the rest in DM Sans (see Font.ui).
+enum TextSize {
+    static let glyph: CGFloat = 9, micro: CGFloat = 10.5, caption: CGFloat = 11, meta: CGFloat = 12, label: CGFloat = 13,
+               body: CGFloat = 14, lead: CGFloat = 15, subhead: CGFloat = 16, heading: CGFloat = 18, title: CGFloat = 20,
+               display: CGFloat = 28, hero: CGFloat = 36
+}
+
+/// Spacing scale on a 4pt grid, and the standard control heights.
+enum Space {
+    static let xxs: CGFloat = 2, xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 20, xxl: CGFloat = 24, xxxl: CGFloat = 32
+}
+enum ControlHeight {
+    static let small: CGFloat = 32, regular: CGFloat = 38, field: CGFloat = 40, large: CGFloat = 44
+}
+
+/// Motion: quick ease-outs for hover and press, a soft spring for things that appear.
+enum Motion {
+    static let hover = Animation.easeOut(duration: 0.15), press = Animation.easeOut(duration: 0.12)
+    static let appear = Animation.spring(response: 0.28, dampingFraction: 0.86)
+}
+
 private struct ThemeKey: EnvironmentKey {
     static let defaultValue = Theme(dark: false)
 }
@@ -48,31 +74,33 @@ struct Hovering<Content: View>: View {
     @State private var on = false
     @ViewBuilder let content: (Bool) -> Content
     var body: some View {
-        content(on).onHover { h in withAnimation(.easeOut(duration: 0.15)) { on = h } }
+        content(on).onHover { h in withAnimation(Motion.hover) { on = h } }
     }
 }
 
 struct PrimaryButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
-    var height: CGFloat = 38
+    var height: CGFloat = ControlHeight.regular
+    /// Filled red, for the confirming button of a destructive dialog.
+    var danger = false
 
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
             configuration.label
                 .lineLimit(1)
-                .font(.ui(size: 13, weight: .semibold))
+                .font(.ui(size: TextSize.label, weight: .semibold))
                 .padding(.horizontal, 16)
                 .frame(height: height)
-                .background(t.accent.opacity(configuration.isPressed ? 0.8 : hover && enabled ? 0.9 : 1), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LinearGradient(colors: [.white.opacity(t.isDark ? 0.5 : 0.16), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .background((danger ? Theme.danger : t.accent).opacity(configuration.isPressed ? 0.8 : hover && enabled ? 0.9 : 1), in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(LinearGradient(colors: [.white.opacity(t.isDark ? 0.5 : 0.16), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                 .shadow(color: .black.opacity(t.isDark ? 0.4 : 0.14), radius: 6, y: 2)
-                .foregroundStyle(t.onAccent)
+                .foregroundStyle(danger ? .white : t.onAccent)
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)
                 .opacity(enabled ? 1 : 0.45)
                 .contentShape(Rectangle())
                 .pointerCursor()
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(Motion.press, value: configuration.isPressed)
         }
     }
 }
@@ -80,7 +108,7 @@ struct PrimaryButton: ButtonStyle {
 struct SecondaryButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
-    var height: CGFloat = 38
+    var height: CGFloat = ControlHeight.regular
     var danger = false
 
     /// Capsule with a hairline; it fills softly on hover.
@@ -88,7 +116,7 @@ struct SecondaryButton: ButtonStyle {
         let red = Theme.danger
         Hovering { hover in
             configuration.label.lineLimit(1)
-            .font(.ui(size: 13, weight: .medium))
+            .font(.ui(size: TextSize.label, weight: .medium))
             .padding(.horizontal, 16)
             .frame(height: height)
             .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : .clear, in: Capsule())
@@ -98,23 +126,23 @@ struct SecondaryButton: ButtonStyle {
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Capsule())
             .pointerCursor()
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
         }
     }
 }
 
-/// Muted glyph; an ink ring appears on hover.
+/// Muted glyph on nothing; a soft fill appears on hover.
 struct IconButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
+    var size: CGFloat = ControlHeight.small
 
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
             configuration.label
-                .font(.ui(size: 14, weight: .medium))
-                .frame(width: 32, height: 32)
-                .background(configuration.isPressed ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.ink, lineWidth: 1.5).opacity(hover && enabled ? 1 : 0))
+                .font(.ui(size: TextSize.body, weight: .medium))
+                .frame(width: size, height: size)
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -123,7 +151,7 @@ struct IconButton: ButtonStyle {
     }
 }
 
-/// Header button with an icon and a short label (the past-chats menu): a hairline frame, so it reads as a menu.
+/// Header button with an icon and a short label (the past-chats menu): bare like IconButton, its chevron says it's a menu.
 struct PillButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
@@ -131,11 +159,10 @@ struct PillButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
             configuration.label
-                .font(.ui(size: 14, weight: .medium))
+                .font(.ui(size: TextSize.body, weight: .medium))
                 .padding(.horizontal, 9)
-                .frame(minWidth: 32, minHeight: 32)
-                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
+                .frame(minWidth: ControlHeight.small, minHeight: ControlHeight.small)
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -156,7 +183,7 @@ struct ChipButton: ButtonStyle {
                 configuration.label.lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .font(.ui(size: 13, weight: .medium))
+            .font(.ui(size: TextSize.label, weight: .medium))
             .padding(.leading, 11).padding(.trailing, 14)
             .frame(height: 32)
             .background(on ? Theme.ok.opacity(0.16) : configuration.isPressed || hover ? t.selected : t.soft, in: Capsule())
@@ -164,6 +191,162 @@ struct ChipButton: ButtonStyle {
             .contentShape(Capsule())
             .pointerCursor()
         }
+    }
+}
+
+// MARK: - Controls
+
+/// Pill switch: ink track when on, hairline track when off; the knob slides.
+struct SwitchStyle: ToggleStyle {
+    @Environment(\.theme) private var t
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Space.sm) {
+            configuration.label
+            Capsule()
+                .fill(configuration.isOn ? t.accent : t.selected)
+                .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : t.line))
+                .frame(width: 34, height: 20)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(configuration.isOn ? t.onAccent : t.isDark ? t.muted : t.card)
+                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+                        .padding(2.5)
+                }
+                .animation(Motion.appear, value: configuration.isOn)
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(Capsule())
+                .pointerCursor()
+                .onTapGesture { if enabled { configuration.isOn.toggle() } }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAction { configuration.isOn.toggle() }
+    }
+}
+
+/// A whole number with − and + either side, in place of the stock Stepper.
+struct NumberStepper: View {
+    @Environment(\.theme) private var t
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step("minus", -1)
+            Text("\(value)").font(.ui(size: TextSize.body, weight: .semibold)).monospacedDigit().frame(minWidth: 28)
+            step("plus", 1)
+        }
+        .padding(.horizontal, Space.xxs)
+        .frame(height: ControlHeight.small)
+        .background(t.card, in: Capsule())
+        .overlay(Capsule().strokeBorder(t.line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { $0 == .increment ? bump(1) : bump(-1) }
+    }
+
+    private func step(_ icon: String, _ by: Int) -> some View {
+        Button { bump(by) } label: { Image(systemName: icon).font(.ui(size: TextSize.caption, weight: .bold)) }
+            .buttonStyle(IconButton(size: 28))
+            .disabled(!range.contains(value + by))
+    }
+    private func bump(_ by: Int) { value = min(max(value + by, range.lowerBound), range.upperBound) }
+}
+
+/// Indeterminate spinner: a muted arc turning, in place of ProgressView.
+struct Spinner: View {
+    @Environment(\.theme) private var t
+    var size: CGFloat = 14
+
+    var body: some View {
+        TimelineView(.animation) { tl in
+            Circle()
+                .trim(from: 0, to: 0.72)
+                .stroke(t.muted, style: StrokeStyle(lineWidth: max(1.5, size / 9), lineCap: .round))
+                .rotationEffect(.degrees(tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360))
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel("Loading")
+    }
+}
+
+// MARK: - Dialogs
+
+/// Confirmation drawn in the app's own style: an icon, the question, what happens, then Cancel and the action.
+/// Esc cancels and Return confirms.
+struct ConfirmDialog: View {
+    @Environment(\.theme) private var t
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let message: String
+    let action: String
+    let destructive: Bool
+    let perform: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.lg) {
+            Image(systemName: destructive ? "exclamationmark.triangle.fill" : "questionmark.circle.fill")
+                .font(.ui(size: TextSize.subhead, weight: .semibold))
+                .foregroundStyle(destructive ? Theme.danger : t.ink)
+                .frame(width: 36, height: 36)
+                .background((destructive ? Theme.danger : t.ink).opacity(0.1), in: RoundedRectangle(cornerRadius: Radius.md))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xs + 2) {
+                Text(title).font(.ui(size: TextSize.subhead, weight: .semibold)).foregroundStyle(t.ink)
+                Text(message).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Space.sm + 2) {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(SecondaryButton(height: ControlHeight.small + 2))
+                    .keyboardShortcut(.cancelAction)
+                Button(action) { perform(); dismiss() }
+                    .buttonStyle(PrimaryButton(height: ControlHeight.small + 2, danger: destructive))
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.top, Space.xs)
+        }
+        .padding(Space.xxl)
+        .frame(width: 380)
+        .presentationBackground(t.card)
+    }
+}
+
+extension View {
+    /// Asks before acting on `item`, in a ConfirmDialog sheet. The sheet closes, setting `item` to nil, either way.
+    func confirm<T>(_ item: Binding<T?>, title: @escaping (T) -> String, message: @escaping (T) -> String,
+                    action: String, destructive: Bool = true, perform: @escaping (T) -> Void) -> some View {
+        modifier(Confirm(item: item, title: title, message: message, action: action, destructive: destructive, perform: perform))
+    }
+
+    /// The same, for a plain on/off flag.
+    func confirm(_ isPresented: Binding<Bool>, title: String, message: String, action: String,
+                 destructive: Bool = true, perform: @escaping () -> Void) -> some View {
+        confirm(Binding<Bool?>(get: { isPresented.wrappedValue ? true : nil }, set: { isPresented.wrappedValue = $0 ?? false }),
+                title: { _ in title }, message: { _ in message }, action: action, destructive: destructive) { _ in perform() }
+    }
+}
+
+private struct Confirm<T>: ViewModifier {
+    @Environment(\.theme) private var t
+    @Binding var item: T?
+    let title: (T) -> String, message: (T) -> String
+    let action: String, destructive: Bool
+    let perform: (T) -> Void
+    /// The last item shown, so the sheet keeps its text while it animates away after `item` goes nil.
+    @State private var shown: T?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: item != nil) { if let item { shown = item } }
+            .sheet(isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } })) {
+                if let v = item ?? shown {
+                    ConfirmDialog(title: title(v), message: message(v), action: action, destructive: destructive) { perform(v) }
+                        .environment(\.theme, t)
+                }
+            }
     }
 }
 
@@ -175,7 +358,7 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.ui(size: 11, weight: .semibold))
+            .font(.ui(size: TextSize.caption, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(t.muted)
     }
@@ -186,10 +369,10 @@ struct Tag: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.ui(size: 12, weight: .medium))
+            .font(.ui(size: TextSize.meta, weight: .medium))
             .lineLimit(1).fixedSize() // a tag is one word or two: never broken mid-word
             .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 7))
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             .foregroundStyle(t.muted)
     }
 }
@@ -206,7 +389,7 @@ struct StatusPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(waiting ? Theme.attention : busy || ready ? Theme.ok : t.line).frame(width: 8, height: 8)
-            Text(text).font(.ui(size: 12, weight: .medium)).foregroundStyle(busy ? t.ink : t.muted)
+            Text(text).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(busy ? t.ink : t.muted)
         }
         .padding(.vertical, 4)
     }
@@ -219,17 +402,17 @@ struct FieldBox<C: View>: View {
     var body: some View {
         content
             .textFieldStyle(.plain)
-            .font(.ui(size: 14))
+            .font(.ui(size: TextSize.body))
             .foregroundStyle(t.ink)
             .padding(.horizontal, 12)
-            .frame(minHeight: 40)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            .frame(minHeight: ControlHeight.field)
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
     }
 }
 
 extension View {
-    func card(_ t: Theme, radius: CGFloat = 16, padding: CGFloat = 20) -> some View {
+    func card(_ t: Theme, radius: CGFloat = Radius.card, padding: CGFloat = 20) -> some View {
         self.padding(padding)
             .background(t.card, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(t.line))
@@ -257,13 +440,13 @@ struct Dropdown: View {
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
                 Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.up.chevron.down").font(.ui(size: TextSize.caption, weight: .semibold)).foregroundStyle(t.muted).accessibilityHidden(true)
             }
-            .font(.ui(size: 14))
+            .font(.ui(size: TextSize.body))
             .padding(.horizontal, 12)
-            .frame(minHeight: 40)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            .frame(minHeight: ControlHeight.field)
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
