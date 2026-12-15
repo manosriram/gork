@@ -49,7 +49,12 @@ export const hasPhone = (bot: Bot) => !!bot.is_master || bot.skills.includes("ph
 
 export const PHONE_GUIDE = `You can use the user's Android phone: read text messages (phone_messages), recent notifications from any app such as WhatsApp or bank alerts (phone_notifications), contacts (phone_contacts) and the phone's calendars, including Samsung-only ones (phone_calendar), and send a text (phone_send_sms, the user approves first).
 When a website sends a one-time code to the phone, call phone_otp right after triggering it and type the code in; don't ask the user for it.
-Photos and files on the phone: find them with phone_files (by name, folder like Camera, Screenshots, Download or WhatsApp, type and date; use contains to search inside PDFs when the name won't say, e.g. a scan), then phone_file_get copies one over, gives you a link, and its text for PDFs. Put that link in your reply as a markdown link so the user can open it. You can't see what's inside photos; pick them by name, folder and date.`;
+Photos and files on the phone: find them with phone_files (by name, folder like Camera, Screenshots, Download or WhatsApp, type and date; use contains to search inside PDFs when the name won't say, e.g. a scan), then phone_file_get copies one over, gives you a link, and its text for PDFs. Put that link in your reply as a markdown link so the user can open it.`;
+/** One line about pictures, by whether the model takes them. */
+export const pictureGuide = (vision: boolean) =>
+  vision
+    ? "You can see pictures: photos the user attaches, photos phone_file_get copies, and photos found with look set to true come to you as images."
+    : "You can't see inside pictures; pick photos by name, folder and date.";
 
 const fn = (name: string, description: string, properties: Record<string, object>, required: string[] = []): Tool => ({
   type: "function",
@@ -133,6 +138,31 @@ export function fileForModel(f: FileRef): string {
   const head = `[Attached file: ${f.name} (${size(f.size)}). Link: ${f.url}]`;
   if (body) return `${head}\n${body.slice(0, 12_000)}${body.length > 12_000 ? "\n… (cut off)" : ""}`;
   return `${head}\n(${/\.(png|jpe?g|gif|webp|heic)$/i.test(f.name) ? "A picture: you can't see inside it" : "No text could be read from it"}. You can still email it or share the link.)`;
+}
+
+export const isPicture = (name: string) => /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/i.test(name);
+const PICTURE_EDGE = 1568; // the long edge models see best at; bigger only costs more
+
+/** A picture for a model that takes images: a JPEG at most 1568 px on its long edge, as a data: URL. Kept next to the
+ *  file (.gork.jpg), so a chat sends the same bytes every turn. Null when it can't be read. */
+export async function pictureForModel(path: string): Promise<string | null> {
+  const small = path + ".gork.jpg";
+  if (!existsSync(small)) {
+    const tries = [
+      ["vips", "thumbnail", path, `${small}[Q=80]`, String(PICTURE_EDGE), "--size", "down"],
+      ["sips", "-Z", String(PICTURE_EDGE), "-s", "format", "jpeg", path, "--out", small],
+    ].filter((argv) => Bun.which(argv[0]));
+    for (const argv of tries) {
+      const p = Bun.spawn(argv, { stdout: "ignore", stderr: "ignore", timeout: 30_000 });
+      if ((await p.exited) === 0 && existsSync(small)) break;
+    }
+    // Neither tool: a small JPEG or PNG can go as it is.
+    if (!existsSync(small)) {
+      if (!/\.(jpe?g|png)$/i.test(path) || statSync(path).size > 4 * 1024 * 1024) return null;
+      return `data:image/${/png$/i.test(path) ? "png" : "jpeg"};base64,${readFileSync(path).toString("base64")}`;
+    }
+  }
+  return `data:image/jpeg;base64,${readFileSync(small).toString("base64")}`;
 }
 
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

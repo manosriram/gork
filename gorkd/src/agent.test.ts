@@ -104,3 +104,39 @@ test("update_plan streams a checklist and saves it with the reply", async () => 
   expect(message!.steps![0]).toMatchObject({ label: "Updated the plan", detail: "1 of 2 done" });
   expect(stepLabel(call("p", "update_plan", {}), db.bots()).label).toBe("Updating the plan");
 });
+
+test("with a model that takes pictures, attached photos go as images and browser bots can look", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { saveUpload } = await import("./phone");
+  const prev = process.env.GORK_DATA;
+  process.env.GORK_DATA = mkdtempSync(join(tmpdir(), "gork-vision-"));
+  try {
+    const db = openDb(":memory:", { starters: true });
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
+    const pic = saveUpload("receipt.png", png, "image/png") as { name: string; url: string; size: number };
+    const convo = db.createConversation("concierge");
+    db.addMessage(convo.id, "user", "what's on this receipt?", { files: [pic] });
+    let sent: ChatMessage[] = [], tools: string[] = [];
+    const chat: ChatFn = async function* (_c, messages, t) {
+      (sent = messages), (tools = (t ?? []).map((x) => x.function.name));
+      yield { text: "A coffee." };
+    };
+    const see = async () => ({ baseUrl: "", apiKey: "", model: "", vision: true });
+    await runTurn({ db, chat, cfgFor: see, bot: db.bot("concierge")!, conversationId: convo.id, send: () => {} });
+    const user = sent.findLast((m) => m.role === "user")!;
+    expect(Array.isArray(user.content)).toBe(true);
+    expect((user.content as any[])[0].text).toContain("[Attached picture: receipt.png");
+    expect((user.content as any[])[1]).toMatchObject({ type: "image", url: expect.stringMatching(/^data:image\/(jpeg|png);base64,/) });
+    expect(tools).toContain("browser_look");
+    expect(String(sent[0].content)).toContain("browser_look shows you the tab");
+    // The same chat with a text-only model: a line instead of the picture, and no looking.
+    await runTurn({ db, chat, cfgFor, bot: db.bot("concierge")!, conversationId: convo.id, send: () => {} });
+    expect(typeof sent.find((m) => m.role === "user")!.content).toBe("string");
+    expect(tools).not.toContain("browser_look");
+  } finally {
+    rmSync(process.env.GORK_DATA!, { recursive: true, force: true });
+    process.env.GORK_DATA = prev;
+  }
+});

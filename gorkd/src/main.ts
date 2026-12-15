@@ -34,8 +34,10 @@ async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig
   if (!apiKey) throw new Error("No API key set. Add one in Integrations › AI model.");
   const p = provider(db.getSetting("provider"));
   const model = botModel ?? db.getSetting("model") ?? p.defaultModel;
-  const api = (await listModels(db, p).catch(() => [])).find((m) => m.id === model)?.api ?? "chat";
-  return { baseUrl: baseUrl(p), model, apiKey, api };
+  const info = (await listModels(db, p).catch(() => [])).find((m) => m.id === model);
+  // Settings › Pictures: "on" or "off" overrides what the provider says the model takes.
+  const pick = db.getSetting("vision");
+  return { baseUrl: baseUrl(p), model, apiKey, api: info?.api ?? "chat", vision: pick === "on" || (pick !== "off" && !!info?.vision) };
 }
 
 /** Returns an error message if `model` isn't offered by the current provider. */
@@ -605,6 +607,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             models,
             modelsError,
             hasApiKey: !!(await getApiKey()),
+            vision: db.getSetting("vision") ?? "auto", // auto: whatever the model's list says
+            visionModel: !!models.find((m) => m.id === (db.getSetting("model") ?? p.defaultModel))?.vision,
           });
         },
         PUT: async (req) => {
@@ -619,6 +623,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             const err = await checkModel(db, body.model);
             if (err) return bad(err);
             db.setSetting("model", body.model);
+          }
+          if (body.vision !== undefined) {
+            if (!["auto", "on", "off"].includes(body.vision as string)) return bad("vision must be auto, on or off");
+            db.setSetting("vision", body.vision as string);
           }
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {

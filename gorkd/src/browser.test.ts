@@ -115,3 +115,138 @@ test("a popup over the element is reported, not clicked through", async () => {
     srv.stop(true);
   }
 }, 20_000);
+
+// ---- Finding, waiting, typing slowly, tabs, dialogs, downloads, uploads, diffs, looking ----
+
+const PAGES: Record<string, string> = {
+  "/long": `<title>Long</title><ul>${Array.from({ length: 2500 }, (_, i) => `<li>Show number ${i}</li>`).join("")}<li><button>Golden ticket</button></li></ul>`,
+  "/grow": `<title>Grow</title><h1>List</h1>${Array.from({ length: 60 }, (_, i) => `<p>Row ${i}</p>`).join("")}<button onclick="const p=document.createElement('p');p.textContent='Added row';document.body.append(p)">Add</button>`,
+  "/search": `<title>Search</title><p id=s>Searching flights…</p><script>setTimeout(()=>{document.querySelector('#s').textContent='3 flights found'},700)</script>`,
+  "/auto": `<title>Auto</title><input id=c aria-label=City><ul id=l></ul><script>document.querySelector('#c').addEventListener('keydown',()=>setTimeout(()=>{document.querySelector('#l').innerHTML='<li>Suggestion: '+document.querySelector('#c').value+'</li>'},0))</script>`,
+  "/tabs": `<title>First</title><a href="/second" target="_blank">Open second</a>`,
+  "/second": `<title>Second</title><p>Second tab</p>`,
+  "/dialog": `<title>Dialog</title><button onclick="document.querySelector('#o').textContent=confirm('Tidy everything?')?'tidied':'kept'">Tidy up</button><p id=o>untouched</p>`,
+  "/dl": `<title>Download</title><a href="/ticket.pdf" download>Get ticket</a>`,
+  "/upload": `<title>Upload</title><label>ID proof <input type=file id=f onchange="document.querySelector('#o').textContent='Got '+this.files[0].name"></label><p id=o>none</p>`,
+};
+let site: ReturnType<typeof Bun.serve>;
+let data = "", prevData: string | undefined;
+beforeAll(() => {
+  prevData = process.env.GORK_DATA;
+  process.env.GORK_DATA = data = mkdtempSync(join(tmpdir(), "gork-bdata-"));
+  site = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    fetch: (req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/ticket.pdf") return new Response("%PDF-1.4 ticket", { headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="ticket.pdf"' } });
+      return new Response(PAGES[path] ?? "nope", { headers: { "content-type": "text/html" } });
+    },
+  });
+});
+afterAll(() => {
+  site.stop(true);
+  process.env.GORK_DATA = prevData;
+  rmSync(data, { recursive: true, force: true });
+});
+let c = 200; // each test its own chat, so its own tab
+const on = (id: number) => (name: string, args: object = {}, b = bot(true)) => runBrowserTool(b, { id: `x${++n}`, name, arguments: JSON.stringify(args) }, id, () => {}, () => {});
+
+test("browser_find reaches past where the snapshot is cut off", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}long` });
+  expect(open.result).toContain("use browser_find");
+  expect(open.result).not.toContain("Golden ticket");
+  const found = await t("browser_find", { text: "golden ticket" });
+  expect(found.result).toMatch(/^1 match:/);
+  expect(found.result).toMatch(/button "Golden ticket" \[ref=e\d+\]/);
+  expect(found.result).toContain("Show number 2499"); // the lines around it
+  expect((await t("browser_find", { role: "button" })).result).toContain("Golden ticket");
+  expect((await t("browser_find", { text: "nowhere to be seen" })).result).toContain("Nothing on the page matches");
+}, 60_000);
+
+test("after an action only what changed comes back; browser_read gives the whole page", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}grow` });
+  const click = await t("browser_click", { ref: refOf(open.result, 'button "Add"'), element: "Add" });
+  expect(click.result).toContain("Only what changed");
+  expect(click.result).toMatch(/\+ +- paragraph \[ref=e\d+\]: Added row/);
+  expect(click.result).not.toContain("Row 30");
+  expect(click.result).toContain("URL: "); // the header always comes along
+  expect((await t("browser_read")).result).toContain("Row 30");
+}, 60_000);
+
+test("browser_wait waits for a search to finish, and says so when it times out", async () => {
+  const t = on(++c);
+  await t("browser_open", { url: `${site.url.href}search` });
+  const ok = await t("browser_wait", { text: "flights found" });
+  expect(ok.result).toContain("Done waiting");
+  expect(ok.result).toContain("3 flights found");
+  const late = await t("browser_wait", { text: "never shows", seconds: 1 });
+  expect(late.result).toContain("didn't happen");
+}, 60_000);
+
+test("typing slowly sets off the key handlers autocomplete fields wait for", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}auto` });
+  const city = refOf(open.result, 'textbox "City"');
+  expect((await t("browser_type", { ref: city, element: "City", text: "Pune" })).result).not.toContain("Suggestion: Pune");
+  expect((await t("browser_type", { ref: city, element: "City", text: "Pune", slowly: true })).result).toContain("Suggestion: Pune");
+}, 60_000);
+
+test("a link that opens a tab is tracked: listed, switched and closed", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}tabs` });
+  const click = await t("browser_click", { ref: refOf(open.result, 'link "Open second"'), element: "Open second" });
+  expect(click.result).toContain("A new tab opened");
+  expect(click.result).toContain("Title: Second");
+  expect(click.result).toContain("Tab 2 of 2");
+  const list = (await t("browser_tabs", { action: "list" })).result;
+  expect(list).toContain("1. First");
+  expect(list).toContain("2. Second · ");
+  expect(list).toContain("(active)");
+  expect((await t("browser_tabs", { action: "switch", tab: 1 })).result).toContain("Title: First");
+  expect((await t("browser_tabs", { action: "close", tab: 2 })).result).toContain("Title: First");
+  expect((await t("browser_tabs", { action: "switch", tab: 2 })).result).toMatch(/^Error: no tab 2/);
+}, 60_000);
+
+test("a confirm is dismissed unless its step passed the gate, and the model is told", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}dialog` });
+  const ref = refOf(open.result, 'button "Tidy up"');
+  const no = await t("browser_click", { ref, element: "Tidy up" });
+  expect(no.result).toContain("confirm dialog: “Tidy everything?”. It was dismissed");
+  expect(no.result).toContain("kept");
+  const yes = await t("browser_click", { ref, element: "Tidy up", consequential: true }); // Auto mode: the gate lets it through
+  expect(yes.result).toContain("It was accepted");
+  expect(yes.result).toContain("tidied");
+}, 60_000);
+
+test("a download is saved to the files folder and shows under the reply", async () => {
+  const t = on(++c);
+  const open = await t("browser_open", { url: `${site.url.href}dl` });
+  const r = await t("browser_click", { ref: refOf(open.result, 'link "Get ticket"'), element: "Get ticket" });
+  expect(r.files).toHaveLength(1);
+  expect(r.files![0]).toMatchObject({ name: "ticket.pdf", size: 15 });
+  expect(r.result).toContain(`Downloaded ticket.pdf: [ticket.pdf](${r.files![0].url})`);
+}, 60_000);
+
+test("browser_upload attaches a file the user sent, and refuses links that aren't there", async () => {
+  const t = on(++c);
+  const { saveUpload } = await import("./phone");
+  const ref = (saveUpload("passport.txt", new TextEncoder().encode("ID"), "text/plain") as { url: string }).url;
+  const open = await t("browser_open", { url: `${site.url.href}upload` });
+  const field = refOf(open.result, 'button "ID proof"');
+  expect((await t("browser_upload", { ref: field, element: "ID proof", files: ["/api/files/nope.txt"] })).result).toMatch(/^Error: no file/);
+  const r = await t("browser_upload", { ref: field, element: "ID proof", files: [ref] });
+  expect(r.result).toContain("Attached passport.txt");
+  expect(r.result).toContain("Got ");
+  expect(r.result).toContain("passport.txt");
+}, 60_000);
+
+test("browser_look returns the tab as a picture", async () => {
+  const t = on(++c);
+  await t("browser_open", { url: `${site.url.href}second` });
+  const r = await t("browser_look");
+  expect(r.image).toMatch(/^data:image\/jpeg;base64,/);
+  expect(r.image!.length).toBeGreaterThan(1000);
+}, 60_000);

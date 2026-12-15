@@ -121,6 +121,12 @@ struct BrainSettings: View {
                         }
                     }
                     .frame(maxWidth: 280)
+                    Labeled("Pictures") {
+                        Dropdown(options: [("auto", st.visionModel == true ? "Auto (model sees them)" : "Auto (text only)"), ("on", "Always send"), ("off", "Never send")], selected: st.vision ?? "auto") { id in
+                            Task { await m.update(["vision": id], done: id == "off" ? "Bots won't get pictures" : "Saved") }
+                        }
+                    }
+                    .frame(maxWidth: 200)
                     Labeled("API key") {
                         HStack(spacing: 10) {
                             FieldBox {

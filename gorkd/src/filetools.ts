@@ -90,7 +90,7 @@ const shown = (path: string) => basename(path).replace(/^\d+-/, "");
 const stem = (path: string) => shown(path).replace(/\.[^.]+$/, "");
 let seq = 0;
 /** A new path in the files folder, and the chat file for it once written. */
-function newFile(name: string) {
+export function newFile(name: string) {
   const n = clean(name);
   const path = join(filesDir(), `${Date.now()}${String(seq++ % 1000).padStart(3, "0")}-${n}`);
   return { path, ref: (): FileRef => ({ name: n, url: `/api/files/${encodeURIComponent(basename(path))}`, size: statSync(path).size }) };

@@ -52,6 +52,13 @@ test("Responses API: the request maps system, tool calls and results; the stream
   expect(out).toEqual([{ text: "Hel" }, { text: "lo" }, { toolCalls: [{ id: "c9", name: "shell", arguments: '{"a":1}' }] }]);
 });
 
+test("pictures go as image parts in both the chat and the Responses request", () => {
+  const msgs = [{ role: "user" as const, content: [{ type: "text" as const, text: "what's this?" }, { type: "image" as const, url: "data:image/jpeg;base64,AAAA" }] }];
+  expect((chatBody("m", msgs).messages[0] as any).content).toEqual([{ type: "text", text: "what's this?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,AAAA" } }]);
+  expect((responsesBody("m", msgs).input[0] as any).content).toEqual([{ type: "input_text", text: "what's this?" }, { type: "input_image", image_url: "data:image/jpeg;base64,AAAA" }]);
+  expect(chatBody("m", [{ role: "user", content: "plain" }]).messages[0]).toEqual({ role: "user", content: "plain" }); // text stays a string
+});
+
 test("parseSse assembles tool calls split over chunks", async () => {
   const d = (tc: object) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] })}\n\n`;
   const out = await collect(
@@ -98,6 +105,7 @@ let base = "";
 const db = openDb(":memory:", { starters: true });
 beforeAll(() => {
   process.env.GORK_API_KEY = "test";
+  db.setSetting("vision", "off"); // tool lists below don't depend on what the live model list says about pictures
   server = createServer(db, { hostname: "127.0.0.1", port: 0, chat: fakeChat });
   base = server.url.href.replace(/\/$/, "") + "/api";
 });
@@ -130,7 +138,7 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   expect(text).toContain('"status":"working"');
   expect(text).toContain('"delegateDelta"');
   // Gork routes: every skill it has is covered by a bot, so it gets only delegate and task tools. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
-  const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
+  const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_find,browser_scroll,browser_wait,browser_tabs,browser_upload,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
   const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,backups,manage_bots,delegate,schedule_task,list_tasks,cancel_task`; // Gork keeps the Tools skill while no bot has it
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.

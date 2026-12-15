@@ -50,6 +50,7 @@ export function photosTool(names: string[]): Tool {
         type: "object",
         properties: {
           people: { type: "array", items: { type: "string" }, description: "People who must be in the photos, by their Immich name" },
+          look: { type: "boolean", description: "True when the user asks what's in the photos: you see the first 4" },
           only: { type: "boolean", description: "True when the user wants photos with just these people and no one else" },
           query: { type: "string", description: "What else is in the photos, in plain words (e.g. 'beach at sunset', 'birthday cake'), never a person's name. Leave out to get the newest photos of the people." },
           taken_after: { type: "string", description: "YYYY-MM-DD" },
@@ -115,6 +116,13 @@ export async function runPhotosTool(call: ToolCall): Promise<{ result: string; f
   } catch (e) {
     return fail((e as Error).message);
   }
+}
+
+/** A found photo's preview as a data: URL, for a model that takes images. */
+export async function photoForModel(id: string): Promise<string | null> {
+  const r = await photoImage(id, "preview").catch(() => null);
+  if (!r?.ok) return null;
+  return `data:${r.headers.get("content-type") ?? "image/jpeg"};base64,${Buffer.from(await r.arrayBuffer()).toString("base64")}`;
 }
 
 /** GET /api/photos/:id?size=thumbnail|preview: the image from Immich. */

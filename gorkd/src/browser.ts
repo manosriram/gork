@@ -1,13 +1,15 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Download, type Page } from "playwright-core";
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { cardByHandle, handle, hasPayments, openCard } from "./payments";
 import type { Db } from "./db";
+import { fileAt, type FileRef } from "./phone";
+import { newFile } from "./filetools";
 
 // One Chrome with its own profile (logins stick between runs), one tab per conversation.
 export const browserConfig = {
@@ -41,7 +43,13 @@ const BROWSERS = ["/Applications/Helium.app/Contents/MacOS/Helium", "/Applicatio
 
 let ctx: Promise<BrowserContext> | null = null;
 let idle: Timer | undefined;
-const pages = new Map<number, Page>();
+const pages = new Map<number, Page>(); // each conversation's active tab
+const tabSets = new Map<number, Page[]>(); // every tab of a conversation, oldest first
+const notes = new Map<number, string[]>(); // dialogs and downloads since the last result, told to the model next
+const saving = new Map<number, Promise<void>[]>(); // downloads still being written
+const fetched = new Map<number, FileRef[]>(); // downloads saved, not yet handed to the turn
+const armed = new WeakSet<Page>(); // the step running now passed the gate: a confirm it raises may be accepted
+const lastSnap = new WeakMap<Page, string>(); // the last snapshot the model saw, to send only what changed
 export type BrowserLive = { conversation_id: number; url: string; title: string; v: number };
 const shots = new Map<number, { jpeg: Buffer; live: BrowserLive }>();
 
@@ -77,6 +85,7 @@ function context(): Promise<BrowserContext> {
     c.on("close", () => {
       ctx = null;
       pages.clear();
+      tabSets.clear();
     });
     return c;
   })().catch((e) => {
@@ -91,6 +100,7 @@ export async function closeBrowser() {
   const c = ctx;
   ctx = null;
   pages.clear();
+  tabSets.clear();
   shots.clear();
   if (c) await (await c).close().catch(() => {});
 }
@@ -104,10 +114,68 @@ async function pageFor(conversationId: number): Promise<Page> {
   // The first tab of a fresh profile is a blank one: reuse it.
   const blank = c.pages().find((x) => x.url() === "about:blank" && ![...pages.values()].includes(x));
   const page = blank ?? (await c.newPage());
-  // A link that opens a new tab moves this conversation to it.
-  page.on("popup", (pop) => pages.set(conversationId, pop));
+  watch(conversationId, page);
   pages.set(conversationId, page);
   return page;
+}
+
+const note = (conversationId: number, line: string) => notes.set(conversationId, [...(notes.get(conversationId) ?? []), line].slice(-10));
+const MAX_DOWNLOAD = 200 * 1024 * 1024; // the same cap as the download tool
+
+/** Follows one tab of a conversation: the tabs it opens, its dialogs and its downloads. */
+function watch(conversationId: number, page: Page) {
+  const tabs = tabSets.get(conversationId) ?? [];
+  if (!tabs.includes(page)) tabSets.set(conversationId, [...tabs, page]);
+  // A link that opens a new tab moves this conversation to it; the old one stays in the list.
+  page.on("popup", (pop) => {
+    watch(conversationId, pop);
+    pages.set(conversationId, pop);
+    note(conversationId, "A new tab opened and is now the active one (browser_tabs lists them all).");
+  });
+  page.on("close", () => {
+    const left = (tabSets.get(conversationId) ?? []).filter((p) => p !== page);
+    tabSets.set(conversationId, left);
+    if (pages.get(conversationId) === page) left.length ? pages.set(conversationId, left.at(-1)!) : pages.delete(conversationId);
+  });
+  // alert only has OK. A confirm (or "leave this page?") is accepted only when the step that raised it passed the gate.
+  page.on("dialog", (d) => {
+    const ok = d.type() === "alert" || ((d.type() === "confirm" || d.type() === "beforeunload") && armed.has(page));
+    note(conversationId, `The page showed a ${d.type()} dialog: “${d.message().slice(0, 300)}”. It was ${ok ? "accepted" : "dismissed"}.${ok || d.type() === "prompt" ? "" : " If it should go ahead, redo the step with consequential set to true."}`);
+    (ok ? d.accept() : d.dismiss()).catch(() => {});
+  });
+  page.on("download", (dl) => {
+    const job = keep(conversationId, dl);
+    saving.set(conversationId, [...(saving.get(conversationId) ?? []), job]);
+  });
+}
+
+/** Saves a finished download to the files folder, so it shows under the reply. */
+async function keep(conversationId: number, dl: Download) {
+  try {
+    const tmp = await dl.path();
+    const name = dl.suggestedFilename() || "download";
+    if (statSync(tmp).size > MAX_DOWNLOAD) return note(conversationId, `The download ${name} is over 200 MB, so it wasn't kept.`);
+    const out = newFile(name);
+    mkdirSync(join(out.path, ".."), { recursive: true });
+    await dl.saveAs(out.path);
+    const ref = out.ref();
+    fetched.set(conversationId, [...(fetched.get(conversationId) ?? []), ref]);
+    note(conversationId, `Downloaded ${ref.name}: [${ref.name}](${ref.url}). It shows under your reply.`);
+  } catch (e) {
+    note(conversationId, `A download failed: ${(e as Error).message.split("\n")[0]}`);
+  }
+}
+
+/** Waits (a little) for downloads still being written, then hands over what's new and what the model should be told. */
+async function drain(conversationId: number) {
+  const jobs = saving.get(conversationId) ?? [];
+  saving.delete(conversationId);
+  if (jobs.length) await Promise.race([Promise.all(jobs), Bun.sleep(15_000)]);
+  const files = fetched.get(conversationId) ?? [];
+  fetched.delete(conversationId);
+  const told = notes.get(conversationId) ?? [];
+  notes.delete(conversationId);
+  return { files, told };
 }
 
 export const browserShot = (conversationId: number) => shots.get(conversationId);
@@ -199,11 +267,31 @@ const blank = (s: string, page: Page) => {
   }
   return s;
 };
-async function snapshot(page: Page) {
-  let s = await page.ariaSnapshot({ mode: "ai" }).catch((e) => `(couldn't read the page: ${(e as Error).message.split("\n")[0]})`);
-  s = blank(s, page);
-  if (s.length > SNAPSHOT_CAP) s = s.slice(0, SNAPSHOT_CAP) + "\n… (page cut off; scroll with browser_press PageDown and read again)";
-  return `URL: ${page.url()}\nTitle: ${await page.title().catch(() => "")}\n\n${s}`;
+/** The whole page as an accessibility snapshot with refs, card details blanked out. */
+async function fullSnapshot(page: Page) {
+  const s = await page.ariaSnapshot({ mode: "ai" }).catch((e) => `(couldn't read the page: ${(e as Error).message.split("\n")[0]})`);
+  return blank(s, page);
+}
+/** URL, title, and which tab this is when there are several. */
+async function header(page: Page, conversationId: number) {
+  const tabs = tabSets.get(conversationId) ?? [page];
+  const tab = tabs.length > 1 ? `\nTab ${tabs.indexOf(page) + 1} of ${tabs.length} (browser_tabs lists and switches them)` : "";
+  return `URL: ${page.url()}\nTitle: ${await page.title().catch(() => "")}${tab}`;
+}
+const capped = (s: string) => (s.length > SNAPSHOT_CAP ? s.slice(0, SNAPSHOT_CAP) + "\n… (page cut off; use browser_find to look for what you need further down)" : s);
+
+/** What changed between two snapshots, line by line; "" when nothing did. */
+export function snapshotDiff(before: string, after: string): string {
+  const count = new Map<string, number>();
+  for (const l of before.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
+  const added: string[] = [];
+  for (const l of after.split("\n")) {
+    const n = count.get(l) ?? 0;
+    if (n) count.set(l, n - 1);
+    else added.push(`+ ${l}`);
+  }
+  const removed = [...count].flatMap(([l, n]) => Array(n).fill(`- ${l}`));
+  return [...added, ...removed].join("\n");
 }
 
 async function capture(conversationId: number, page: Page, live: (b: BrowserLive) => void) {
@@ -221,7 +309,11 @@ export const BROWSER_GUIDE = `You can use a real Chrome browser (its own profile
 Open a page, then act on elements by the ref shown in the page snapshot, like [ref=e12]. Each action returns the page again: read it before the next step.
 For clicks or typing that buy, pay, book, reserve, send, post, sign up, or delete something, set consequential to true; the user approves those first.
 If a login, captcha or verification code blocks you, call browser_ask_user and wait. Never invent card numbers, passwords or codes.
-If a site blocks you (403, "you have been blocked", "unusual traffic", a bot check), don't try to get around it: no fake user agents, no fetching it with curl or scripts. Call browser_ask_user so the user can pass the check in the window, or use another source and say which one.`;
+If a site blocks you (403, "you have been blocked", "unusual traffic", a bot check), don't try to get around it: no fake user agents, no fetching it with curl or scripts. Call browser_ask_user so the user can pass the check in the window, or use another source and say which one.
+After an action you get only what changed on the page; browser_read gives the whole page. On a long page, browser_find finds text or a role anywhere on it. While a site is searching or loading ("Searching flights…"), use browser_wait, not browser_read over and over.
+Autocomplete fields (cities, stations, airports) often ignore pasted text: type with slowly true, then pick the suggestion.
+After a step that books, pays, sends or submits goes through, read the confirmation before telling the user it's done, and quote the booking ID or order number when there is one.`;
+export const LOOK_GUIDE = "browser_look shows you the tab as a picture. Use it only when the snapshot doesn't make the layout clear: seat maps, charts, or a captcha you're about to hand to the user.";
 
 const ref = { type: "string", description: "Element ref from the latest snapshot, like e12" };
 const element = { type: "string", description: "What the element is, in plain words, like “Search button”" };
@@ -235,10 +327,15 @@ export const browserTools: Tool[] = [
   fn("browser_open", "Open a URL in the browser tab for this chat. Returns the page snapshot.", { url: { type: "string" } }, ["url"]),
   fn("browser_read", "Read the current page again (snapshot with element refs).", {}),
   fn("browser_click", "Click an element.", { ref, element, consequential }, ["ref", "element"]),
-  fn("browser_type", "Type text into a field, replacing what's there. submit presses Enter afterwards.", { ref, element, text: { type: "string" }, submit: { type: "boolean" }, consequential }, ["ref", "element", "text"]),
+  fn("browser_type", "Type text into a field, replacing what's there. submit presses Enter afterwards.", { ref, element, text: { type: "string" }, submit: { type: "boolean" }, slowly: { type: "boolean", description: "Type key by key, for autocomplete fields that ignore pasted text" }, consequential }, ["ref", "element", "text"]),
   fn("browser_select", "Pick options in a dropdown.", { ref, element, values: { type: "array", items: { type: "string" } } }, ["ref", "element", "values"]),
   fn("browser_press", "Press a key, like Enter, Escape, Tab or PageDown.", { key: { type: "string" } }, ["key"]),
   fn("browser_back", "Go back one page.", {}),
+  fn("browser_find", "Find text or elements anywhere on the page, even past where the snapshot is cut off. Returns the matching lines with refs and a few lines around them.", { text: { type: "string", description: "Words to look for" }, role: { type: "string", description: "Element role, like button, link, textbox, row" } }),
+  fn("browser_scroll", "Scroll an element into view, or the page up or down.", { ref: { ...ref, description: "Element to bring into view" }, direction: { type: "string", enum: ["up", "down"] }, pages: { type: "number", description: "How far, in screens (default 1)" } }),
+  fn("browser_wait", "Wait until text appears or goes away, or the URL contains something. Up to 30 seconds.", { text: { type: "string" }, gone: { type: "boolean", description: "Wait for the text to go away instead" }, url: { type: "string", description: "Part of the URL to wait for" }, seconds: { type: "number", description: "Most to wait (default 10, max 30)" } }),
+  fn("browser_tabs", "List this chat's tabs, switch to one, or close one.", { action: { type: "string", enum: ["list", "switch", "close"] }, tab: { type: "number", description: "Tab number from the list" } }, ["action"]),
+  fn("browser_upload", "Attach files to a file field: /api/files/… links from files the user attached or phone_file_get copied.", { ref, element, files: { type: "array", items: { type: "string" } }, consequential }, ["ref", "element", "files"]),
   fn("browser_ask_user", "Ask the user to do something in the browser window themselves (log in, solve a captcha, enter a code), then wait until they say they're done.", { reason: { type: "string", description: "What they need to do" } }, ["reason"]),
 ];
 export const payTool = fn(
@@ -258,7 +355,10 @@ export const payTool = fn(
   },
   ["card", "amount", "merchant", "number_ref", "cvc_ref", "pay_ref"],
 );
-export const BROWSER_TOOL_NAMES = new Set([...browserTools, payTool].map((t) => t.function.name));
+export const lookTool = fn("browser_look", "See the tab as a picture, when the snapshot doesn't make the layout clear.", {});
+export const BROWSER_TOOL_NAMES = new Set([...browserTools, payTool, lookTool].map((t) => t.function.name));
+// These only look: no pause before them.
+const NO_PACE = new Set(["browser_read", "browser_find", "browser_look", "browser_wait", "browser_ask_user"]);
 export const hasBrowser = (bot: Bot) => bot.is_master || bot.skills.includes("browser");
 
 // Money always waits for the user, even in Auto mode. Other consequential steps ask unless Auto mode is on.
@@ -273,7 +373,7 @@ export async function runBrowserTool(
   live: (b: BrowserLive) => void,
   signal?: AbortSignal,
   db?: Db,
-): Promise<{ result: string; card?: ShellCard }> {
+): Promise<{ result: string; card?: ShellCard; files?: FileRef[]; image?: string }> {
   let a: Record<string, any>;
   try {
     a = JSON.parse(call.arguments || "{}");
@@ -295,23 +395,36 @@ export async function runBrowserTool(
       const c: ShellCard = { id: call.id, kind: "browser", command: `${what}\nOn: ${page.url()}`, reason: money ? "This may spend money" : "This can't be undone", status: "running" };
       if (bot.auto_mode && !money) {
         card((shown = c));
+        armed.add(page);
         return true;
       }
       const ok = await ask(bot, c, conversationId, card);
       shown = ok ? c : { ...c, status: "denied" };
+      if (ok) armed.add(page);
       return ok;
     };
-    const finish = async (result: string) => {
+    // The result: what happened, dialogs and downloads since, then the page. `diff`: only what changed, when that's
+    // much less than the whole page (browser_read and the like always send it whole).
+    const finish = async (result: string, diff = false) => {
       await settle(page);
-      await capture(conversationId, page, live);
+      armed.delete(page);
+      const now = pages.get(conversationId) ?? page; // a click may have opened a new tab
+      await capture(conversationId, now, live);
       if (shown) card((shown = { ...shown, status: "done", output: "Done" }));
-      const snap = await snapshot(page);
-      const wall = BOT_WALL.test(snap.slice(0, 3000))
+      const raw = await fullSnapshot(now);
+      const prev = lastSnap.get(now);
+      lastSnap.set(now, raw);
+      const changes = diff && prev !== undefined ? snapshotDiff(prev, raw) : undefined;
+      const body = changes !== undefined && changes.length < raw.length * 0.4
+        ? `Only what changed since the last snapshot (+ added, - gone; browser_read gives the whole page):\n${capped(changes) || "(nothing on the page changed)"}`
+        : capped(raw);
+      const wall = BOT_WALL.test(raw.slice(0, 3000))
         ? "\n\nThis looks like a bot check or block page. Don't retry, reload or work around it: call browser_ask_user now so the user can pass it, then read the page again."
         : "";
-      return { result: `${result}${wall}\n\n${snap}`, card: shown };
+      const { files, told } = await drain(conversationId);
+      return { result: `${result}${told.length ? "\n" + told.join("\n") : ""}${wall}\n\n${await header(now, conversationId)}\n\n${body}`, card: shown, files };
     };
-    if (call.name !== "browser_read" && call.name !== "browser_ask_user") await pace(page);
+    if (!NO_PACE.has(call.name) && !(call.name === "browser_tabs" && a.action !== "switch" && a.action !== "close")) await pace(page);
     switch (call.name) {
       case "browser_pay": {
         if (!db || !hasPayments(bot)) return { result: "Error: this bot can't make payments (it needs the Payments skill)" };
@@ -326,6 +439,7 @@ export async function runBrowserTool(
         const c: ShellCard = { id: call.id, kind: "payment", command: `Pay ${a.amount} to ${a.merchant}\nCard: ${saved.label} (${saved.brand} ••${saved.last4})\nOn: ${page.url()}`, reason: "This spends money", status: "running" };
         if (!(await ask(bot, c, conversationId, card))) return { result: "The user did not approve this payment. Nothing was typed or paid. Don't retry; ask them what to do.", card: { ...c, status: "denied" } };
         shown = c;
+        armed.add(page);
         const secret = await openCard(db, saved.id);
         if (!secret) return { result: "Error: that card is gone", card: { ...c, status: "done", output: "Card not found" } };
         typedSecrets.set(page, [secret.number, secret.cvc]);
@@ -363,11 +477,11 @@ export async function runBrowserTool(
         if (!(await gate(`Click “${a.element}”`))) return { result: "The user did not approve, so nothing was clicked. Don't retry; ask them what to do.", card: shown };
         // Something lies over the element, so a normal click would wait forever for it to be on top.
         const blocked = await el.click({ timeout: 3_000 }).then(() => null, (e: Error) => e);
-        if (!blocked) return finish(`Clicked ${a.element}`);
+        if (!blocked) return finish(`Clicked ${a.element}`, true);
         if (!/intercepts pointer events|Timeout/.test(blocked.message)) throw blocked;
         // 1. Often a sticky header or bar: bring the element to the middle of the screen and click normally.
         await el.evaluate((e) => e.scrollIntoView({ block: "center" })).catch(() => {});
-        if (!(await el.click({ timeout: 2_000 }).then(() => null, (e: Error) => e))) return finish(`Clicked ${a.element}`);
+        if (!(await el.click({ timeout: 2_000 }).then(() => null, (e: Error) => e))) return finish(`Clicked ${a.element}`, true);
         // 2. A popup with something in it (options to pick, "replace your cart?", a login): never click through it,
         //    or the click lands on the page behind and nothing happens. Tell the model what it says.
         const cover = await coverAt(page, el);
@@ -379,24 +493,112 @@ export async function runBrowserTool(
       case "browser_type": {
         const el = target();
         if (a.submit && !(await gate(`Type “${a.text}” into ${a.element} and submit`))) return { result: "The user did not approve, so nothing was submitted.", card: shown };
-        await el.fill(String(a.text ?? ""));
+        if (a.slowly) {
+          // Key by key, so autocomplete fields see real typing and show their suggestions.
+          await el.fill("");
+          await el.pressSequentially(String(a.text ?? ""), { delay: 80 });
+          await page.waitForTimeout(600);
+        } else await el.fill(String(a.text ?? ""));
         if (a.submit) await el.press("Enter");
-        return finish(`Typed into ${a.element}`);
+        return finish(`Typed into ${a.element}`, true);
       }
       case "browser_select": {
         const values = Array.isArray(a.values) ? a.values.map(String) : [String(a.values ?? "")];
         await target().selectOption(values);
-        return finish(`Picked ${values.join(", ")} in ${a.element}`);
+        return finish(`Picked ${values.join(", ")} in ${a.element}`, true);
       }
       case "browser_press": {
         const key = String(a.key ?? "").trim();
         if (!key) return { result: "Error: key is required" };
         await page.keyboard.press(key);
-        return finish(`Pressed ${key}`);
+        return finish(`Pressed ${key}`, true);
       }
       case "browser_back":
         await page.goBack({ waitUntil: "domcontentloaded" });
         return finish("Went back");
+      case "browser_find": {
+        const text = String(a.text ?? "").trim().toLowerCase();
+        const role = String(a.role ?? "").trim().toLowerCase();
+        if (!text && !role) return { result: "Error: give text or a role to look for" };
+        const lines = (await fullSnapshot(page)).split("\n");
+        const hits = lines.flatMap((l, i) => {
+          const t = l.toLowerCase();
+          return (!text || t.includes(text)) && (!role || t.trimStart().startsWith(`- ${role}`)) ? [i] : [];
+        });
+        if (!hits.length) return { result: `Nothing on the page matches${text ? ` “${a.text}”` : ""}${role ? ` (role ${role})` : ""}.\n\n${await header(page, conversationId)}` };
+        // Each hit with two lines either side; overlapping windows merge.
+        const blocks: [number, number][] = [];
+        for (const i of hits.slice(0, 30)) {
+          const [from, to] = [Math.max(0, i - 2), Math.min(lines.length - 1, i + 2)];
+          const last = blocks.at(-1);
+          if (last && from <= last[1] + 1) last[1] = to;
+          else blocks.push([from, to]);
+        }
+        const out = blocks.map(([f, t]) => lines.slice(f, t + 1).join("\n")).join("\n…\n");
+        return { result: `${hits.length} match${hits.length === 1 ? "" : "es"}${hits.length > 30 ? " (first 30 shown)" : ""}:\n\n${await header(page, conversationId)}\n\n${capped(out)}` };
+      }
+      case "browser_scroll": {
+        if (typeof a.ref === "string" && a.ref.trim()) {
+          await target().scrollIntoViewIfNeeded();
+          return finish(`Scrolled ${a.element ?? "the element"} into view`, true);
+        }
+        const vp = page.viewportSize() ?? { width: 1280, height: 860 };
+        const screens = Math.min(10, Math.max(0.2, Number(a.pages) || 1));
+        await page.mouse.wheel(0, (a.direction === "up" ? -1 : 1) * screens * vp.height * 0.9);
+        return finish(`Scrolled ${a.direction === "up" ? "up" : "down"}`, true);
+      }
+      case "browser_wait": {
+        const ms = Math.min(30, Math.max(1, Number(a.seconds) || 10)) * 1000;
+        const text = String(a.text ?? "").trim(), url = String(a.url ?? "").trim();
+        if (!text && !url) return { result: "Error: give text or url to wait for" };
+        const what = url ? `the URL to contain “${url}”` : `“${text}” to ${a.gone ? "go away" : "appear"}`;
+        const ok = await (url
+          ? page.waitForURL((u) => u.href.includes(url), { timeout: ms, waitUntil: "commit" })
+          : page.getByText(text).first().waitFor({ state: a.gone ? "hidden" : "visible", timeout: ms })
+        ).then(() => true, () => false);
+        return finish(ok ? `Done waiting for ${what}.` : `Waited ${ms / 1000} s and ${what} didn't happen. The page as it is now:`, true);
+      }
+      case "browser_tabs": {
+        const tabs = (tabSets.get(conversationId) ?? []).filter((p) => !p.isClosed());
+        const n = Math.floor(Number(a.tab));
+        if (a.action === "switch" || a.action === "close") {
+          const tab = tabs[n - 1];
+          if (!tab) return { result: `Error: no tab ${a.tab}; there ${tabs.length === 1 ? "is 1 tab" : `are ${tabs.length} tabs`}. Use browser_tabs list.` };
+          if (a.action === "switch") {
+            pages.set(conversationId, tab);
+            await tab.bringToFront().catch(() => {});
+            return finish(`Switched to tab ${n}`);
+          }
+          await tab.close();
+          const left = pages.get(conversationId);
+          return left ? finish(`Closed tab ${n}`) : { result: `Closed tab ${n}. No tabs are left; browser_open starts a new one.` };
+        }
+        const active = pages.get(conversationId);
+        const list = await Promise.all(tabs.map(async (p, i) => `${i + 1}. ${await p.title().catch(() => "")} · ${p.url()}${p === active ? " (active)" : ""}`));
+        return { result: list.join("\n") || "No tabs open." };
+      }
+      case "browser_upload": {
+        const links = (Array.isArray(a.files) ? a.files : [a.files]).filter(Boolean).map(String);
+        const found = links.map((l) => ({ l, f: fileAt(l) }));
+        const missing = found.find((x) => !x.f);
+        if (!links.length || missing) return { result: `Error: no file "${missing?.l ?? ""}": give /api/files/… links from the chat or phone_file_get` };
+        const names = links.map((l) => decodeURIComponent(l.split("/").pop() ?? l).replace(/^\d+-/, "")).join(", ");
+        const el = target();
+        if (!(await gate(`Upload ${names} to “${a.element}”`))) return { result: "The user did not approve, so nothing was uploaded.", card: shown };
+        const paths = found.map((x) => x.f!.path);
+        // A file input takes them directly; a styled "Upload" button opens a file picker, which gets them instead.
+        const direct = await el.setInputFiles(paths).then(() => true, () => false);
+        if (!direct) {
+          const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5_000 }), el.click()]);
+          await chooser.setFiles(paths);
+        }
+        return finish(`Attached ${names} to ${a.element}`, true);
+      }
+      case "browser_look": {
+        await capture(conversationId, page, live);
+        const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", timeout: 5_000 });
+        return { result: `Here is the tab as a picture (${page.url()}).`, image: `data:image/jpeg;base64,${jpeg.toString("base64")}` };
+      }
       case "browser_ask_user": {
         if (signal?.aborted) return { result: "Stopped." };
         await page.bringToFront().catch(() => {});
