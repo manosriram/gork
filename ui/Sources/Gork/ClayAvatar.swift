@@ -22,6 +22,9 @@ enum Clay {
     static let tones = pastels + mattes
     /// Gork's own colour, which no other bot can pick.
     static let gork = Tone(name: "Black", stops: ["#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"])
+    /// Gork on a dark ground: black would vanish there, so it turns silver and its cut-out eyes read dark, mirroring light mode.
+    static let gorkNight = Tone(name: "Black", stops: ["#F2F2F4", "#B4B4BA", "#7A7A82", "#5A5A62"])
+    static func lit(_ tone: Tone, dark: Bool) -> Tone { dark && tone.name == gork.name ? gorkNight : tone }
     static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("squircle", "Squircle"), ("capsule", "Capsule"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("droplet", "Droplet")]
     /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
     static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
@@ -39,6 +42,11 @@ enum Clay {
     private static func rgb(_ h: String) -> SIMD3<Double> {
         let v = UInt64(h.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0
         return SIMD3(Double((v >> 16) & 255), Double((v >> 8) & 255), Double(v & 255))
+    }
+    /// The face is cut out, so it shows the ground behind. On a light ground that's pale on pale for the pastels:
+    /// there it's painted in dark ink instead.
+    static func ink(_ tone: Tone, dark: Bool) -> Color? {
+        !dark && pastels.contains { $0.hex == tone.hex } ? Color(hex: "#26262C") : nil
     }
     private static func d(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { let x = a - b; return (x * x).sum() }
 
@@ -111,7 +119,7 @@ enum Clay {
     }
 
     /// blink: 1 open … 0 shut. look: -1 … 1, eyes sideways. bob: units up/down.
-    static func draw(_ ctx: GraphicsContext, size: CGFloat, tone: Tone, shape: String, marks: [Mark], blink: Double = 1, look: Double = 0, bob: Double = 0) {
+    static func draw(_ ctx: GraphicsContext, size: CGFloat, tone: Tone, shape: String, marks: [Mark], ink: Color? = nil, blink: Double = 1, look: Double = 0, bob: Double = 0) {
         var c = ctx
         let k = size / 224
         c.translateBy(x: size / 2, y: size / 2 + bob * k)
@@ -119,16 +127,17 @@ enum Clay {
         let g = Gradient(stops: zip([0, 0.32, 0.72, 1], tone.stops).map { .init(color: Color(hex: $1), location: $0) })
         c.drawLayer { l in
             l.fill(body(shape), with: .radialGradient(g, center: CGPoint(x: -40, y: -50), startRadius: 0, endRadius: 193.75))
-            l.blendMode = .destinationOut
+            if ink == nil { l.blendMode = .destinationOut }
+            let mark = GraphicsContext.Shading.color(ink ?? .black)
             for m in marks {
                 switch m {
                 case let .pill(x, y, w, h, rot, eye):
                     let h = eye ? max(3, h * blink) : h, x = eye ? x + look * 9 : x
                     let p = Path(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: min(w, h) / 2)
-                    l.fill(p.applying(CGAffineTransform(translationX: x, y: y).rotated(by: rot * .pi / 180)), with: .color(.black))
+                    l.fill(p.applying(CGAffineTransform(translationX: x, y: y).rotated(by: rot * .pi / 180)), with: mark)
                 case let .arc(x0, y0, cx, cy, x1, y1):
                     var p = Path(); p.move(to: CGPoint(x: x0, y: y0)); p.addQuadCurve(to: CGPoint(x: x1, y: y1), control: CGPoint(x: cx, y: cy))
-                    l.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 13, lineCap: .round))
+                    l.stroke(p, with: mark, style: StrokeStyle(lineWidth: 13, lineCap: .round))
                 case .blush: break
                 }
             }
@@ -148,6 +157,7 @@ struct ClayAvatar: View {
     var working = false
     var idle = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var shut = false
 
     var body: some View {
@@ -156,7 +166,7 @@ struct ClayAvatar: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, s in
-                Clay.draw(ctx, size: s.width, tone: tone, shape: shape, marks: marks, blink: shut ? 0.08 : 1,
+                Clay.draw(ctx, size: s.width, tone: Clay.lit(tone, dark: scheme == .dark), shape: shape, marks: marks, ink: Clay.ink(tone, dark: scheme == .dark), blink: shut ? 0.08 : 1,
                           look: moving ? sin(t * 2 * .pi / 1.8) : 0, bob: moving ? sin(t * 2 * .pi / 0.9) * 7 : 0)
             }
         }

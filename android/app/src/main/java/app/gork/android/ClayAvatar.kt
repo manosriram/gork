@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -58,6 +59,9 @@ object Clay {
     val tones = pastels + mattes
     /** Gork's own colour, which no other bot can pick. */
     val gork = Tone("Black", listOf("#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"))
+    /** Gork on a dark ground: black would vanish there, so it turns silver and its cut-out eyes read dark, mirroring light mode. */
+    val gorkNight = Tone("Black", listOf("#F2F2F4", "#B4B4BA", "#7A7A82", "#5A5A62"))
+    fun lit(tone: Tone, dark: Boolean): Tone = if (dark && tone.name == gork.name) gorkNight else tone
     val shapes = listOf("circle" to "Circle", "pebble" to "Pebble", "squircle" to "Squircle", "capsule" to "Capsule", "cloud" to "Cloud", "hexagon" to "Hexagon", "droplet" to "Droplet")
     /** The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can. */
     val faces = listOf("dots" to "Calm", "happy" to "Happy", "wink" to "Wink", "content" to "Content", "cool" to "Cool",
@@ -137,8 +141,14 @@ object Clay {
         else -> drawCircle(brush, 100f, Offset.Zero)
     }
 
+    /** The face is cut out, so it shows the ground behind. On a light ground that's pale on pale for the pastels:
+     *  there it's painted in dark ink instead. */
+    fun ink(tone: Tone, dark: Boolean): Color? = if (!dark && pastels.any { it.hex == tone.hex }) hex("#26262C") else null
+
     /** blink: 1 open … 0 shut. look: -1 … 1, eyes sideways. bob: units up/down. */
-    fun DrawScope.drawClay(tone: Tone, shape: String, marks: List<Mark>, blink: Float = 1f, look: Float = 0f, bob: Float = 0f) {
+    fun DrawScope.drawClay(tone: Tone, shape: String, marks: List<Mark>, ink: Color? = null, blink: Float = 1f, look: Float = 0f, bob: Float = 0f) {
+        val mark = ink ?: Color.Black
+        val blend = if (ink == null) BlendMode.DstOut else BlendMode.SrcOver
         val k = size.minDimension / 224f
         withTransform({ translate(size.width / 2, size.height / 2 + bob * k); scale(k, k, Offset.Zero) }) {
             val brush = Brush.radialGradient(*listOf(0f, 0.32f, 0.72f, 1f).zip(tone.stops.map(::hex)).toTypedArray(), center = Offset(-40f, -50f), radius = 193.75f)
@@ -149,12 +159,12 @@ object Clay {
                     val h = if (m.eye) max(3f, m.h * blink) else m.h
                     translate(if (m.eye) m.x + look * 9 else m.x, m.y) {
                         rotate(m.rot, Offset.Zero) {
-                            drawRoundRect(Color.Black, Offset(-m.w / 2, -h / 2), Size(m.w, h), CornerRadius(min(m.w, h) / 2), blendMode = BlendMode.DstOut)
+                            drawRoundRect(mark, Offset(-m.w / 2, -h / 2), Size(m.w, h), CornerRadius(min(m.w, h) / 2), blendMode = blend)
                         }
                     }
                 }
-                is Mark.Arc -> drawPath(Path().apply { moveTo(m.x0, m.y0); quadraticTo(m.cx, m.cy, m.x1, m.y1) }, Color.Black,
-                    style = Stroke(13f, cap = StrokeCap.Round), blendMode = BlendMode.DstOut)
+                is Mark.Arc -> drawPath(Path().apply { moveTo(m.x0, m.y0); quadraticTo(m.cx, m.cy, m.x1, m.y1) }, mark,
+                    style = Stroke(13f, cap = StrokeCap.Round), blendMode = blend)
                 is Mark.Blush -> {}
             }
             drawContext.canvas.restore()
@@ -167,6 +177,8 @@ object Clay {
 @Composable
 fun ClayAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier) {
     val marks = remember(mood) { Clay.face(mood) }
+    val dark = isSystemInDarkTheme()
+    val ink = Clay.ink(tone, dark)
     var shut by remember { mutableStateOf(false) }
     LaunchedEffect(idle && size.value >= 30f) {
         shut = false
@@ -176,7 +188,7 @@ fun ClayAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: 
     val t = if (working) rememberInfiniteTransition(label = "clay").animateFloat(0f, 3.6f, infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart), label = "t").value else null
     Canvas(modifier.size(size)) {
         with(Clay) {
-            drawClay(tone, shape, marks, if (shut) 0.08f else 1f,
+            drawClay(Clay.lit(tone, dark), shape, marks, ink, if (shut) 0.08f else 1f,
                 look = t?.let { sin(it * 2 * PI / 1.8).toFloat() } ?: 0f, bob = t?.let { sin(it * 2 * PI / 0.9).toFloat() * 7 } ?: 0f)
         }
     }
