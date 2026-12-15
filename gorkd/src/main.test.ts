@@ -132,7 +132,7 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   // Gork routes: every skill it has is covered by a bot, so it gets only delegate and task tools. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget"; // web_search joins them once a Brave key is set
-  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,backups,delegate,schedule_task,list_tasks,cancel_task`; // Gork keeps the Tools skill while no bot has it
+  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,backups,manage_bots,delegate,schedule_task,list_tasks,cancel_task`; // Gork keeps the Tools skill while no bot has it
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
   expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task`]);
 

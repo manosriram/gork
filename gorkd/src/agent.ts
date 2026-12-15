@@ -10,6 +10,7 @@ import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./
 import { approvals, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
 import { backupsTool, runBackups } from "./backups";
+import { botsTool, runBotsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileForModel, hasPhone, PHONE_GUIDE, PHONE_TOOL_NAMES, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
@@ -30,7 +31,8 @@ const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in t
 When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
-Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
+Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
+When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate.
 When the whole message went to one bot, its answer goes to the user as your reply.`;
 
 // Every bot but Gork: the description is the job; skills are the means, not a wider remit.
@@ -177,7 +179,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -309,6 +311,11 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         } else if (call.name === "backups" && bot.is_master) {
           result = await runBackups();
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+        } else if (call.name === "manage_bots" && bot.is_master) {
+          const r = await runBotsTool(db, bot, call, o.conversationId, card);
+          result = r.result;
+          records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
+          if (r.card) shellCards.push({ ...r.card, at });
         } else if (call.name === "server_health" && own("tools")) {
           result = await runHealth();
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
@@ -560,6 +567,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r("Cancelling a task");
     case "backups":
       return r(result ? "Checked the backups" : "Checking the backups");
+    case "manage_bots":
+      return r({ list: result ? "Looked at your bots" : "Looking at your bots", create: `${result ? "Made" : "Making"} ${short(a.name ?? "a bot", 30)}`, delete: result ? "Deleted bots" : "Deleting bots" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
     case "server_health":
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":

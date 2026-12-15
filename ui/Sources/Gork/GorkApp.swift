@@ -182,6 +182,7 @@ final class RootModel: ObservableObject {
             return
         }
         if e.type == "google_changed" { googleTick += 1; return }
+        if e.type == "bots_changed" { Task { await load() }; return }
         if e.type == "approval_done", let id = e.id {
             approvals.removeAll { $0.id == id }
             return

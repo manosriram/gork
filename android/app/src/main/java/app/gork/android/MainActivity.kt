@@ -195,7 +195,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     }
     suspend fun loadBots() {
         runCatching { Api.arr("api/bots").list(Bot::of) }
-            .onSuccess { bots = it; sel = sel ?: it.firstOrNull()?.id; loadError = null }
+            .onSuccess { bots = it; sel = sel?.takeIf { id -> it.any { b -> b.id == id } } ?: it.firstOrNull()?.id; loadError = null }
             .onFailure { loadError = it.message }
     }
     LaunchedEffect(Unit) { while (bots.isEmpty()) { loadBots(); if (bots.isEmpty()) delay(4_000) } }
@@ -207,6 +207,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
             runCatching { Api.stream("api/events").collect { e ->
                 when (e.optString("type")) {
                     "approval", "approval_done" -> refreshApprovals()
+                    "bots_changed" -> loadBots()
                     "task_run" -> {
                         val t = e.getJSONObject("task"); val r = e.getJSONObject("run"); val c = r.optInt("conversation_id")
                         if (c <= 0 || t.optString("action") != "run") return@collect
