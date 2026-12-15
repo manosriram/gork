@@ -56,9 +56,9 @@ struct CardSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Cards").font(.ui(size: 16, weight: .semibold))
+                    Text("Cards").font(.ui(size: TextSize.subhead, weight: .semibold))
                     Text("Cards bots with the Payments skill can pay with in the browser. Every payment asks you first, with Touch ID, even in Auto mode. Bots never see the number; it's stored encrypted and typed straight into the page.")
-                        .font(.ui(size: 13)).foregroundStyle(t.muted)
+                        .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
                 Spacer(minLength: 16)
@@ -70,13 +70,13 @@ struct CardSettings: View {
             ForEach(m.cards) { c in
                 HStack(spacing: 12) {
                     Image(systemName: "creditcard.fill")
-                        .font(.ui(size: 13))
+                        .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
-                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
                         .foregroundStyle(t.accent)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(c.label.lowercased() == c.brand ? "" : "\(c.label) · ")\(c.brand.capitalized) ••\(c.last4)").font(.ui(size: 14, weight: .semibold))
-                        Text("Expires \(c.exp) · bots call it \(c.handle)").font(.ui(size: 12)).foregroundStyle(t.muted)
+                        Text("\(c.label.lowercased() == c.brand ? "" : "\(c.label) · ")\(c.brand.capitalized) ••\(c.last4)").font(.ui(size: TextSize.body, weight: .semibold))
+                        Text("Expires \(c.exp) · bots call it \(c.handle)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
                     .textSelection(.enabled)
                     Spacer()
@@ -84,24 +84,21 @@ struct CardSettings: View {
                         .buttonStyle(IconButton()).help("Remove \(c.label)")
                 }
                 .padding(10)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
             if m.cards.isEmpty && !m.adding {
-                Text("No cards yet.").font(.ui(size: 13)).foregroundStyle(t.muted)
+                Text("No cards yet.").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             if m.adding { form }
             if let e = m.error {
-                Text(e).font(.ui(size: 12)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(t)
         .task { await m.load() }
-        .alert("Remove \(m.removing?.label ?? "this card")?", isPresented: Binding(get: { m.removing != nil }, set: { if !$0 { m.removing = nil } }), presenting: m.removing) { c in
-            Button("Remove", role: .destructive) { Task { await m.remove(c) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Bots won't be able to pay with it. Gork deletes its encrypted copy.")
+        .confirm($m.removing, title: { "Remove \($0.label)?" }, message: { _ in "Bots won't be able to pay with it. Gork deletes its encrypted copy." }, action: "Remove") { c in
+            Task { await m.remove(c) }
         }
     }
 
@@ -125,12 +122,12 @@ struct CardSettings: View {
             }
         }
         .padding(14)
-        .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+        .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
     }
 
     private func field<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+            Text(label).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
             content()
         }
     }

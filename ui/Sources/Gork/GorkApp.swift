@@ -256,15 +256,8 @@ struct Shell: View {
         .environment(\.theme, t)
         .scrollIndicators(.hidden) // macOS shows always-on bars with a mouse attached; pages scroll fine without them
         .ignoresSafeArea()
-        .alert(
-            "Delete \(root.confirmDelete?.name ?? "")?",
-            isPresented: Binding(get: { root.confirmDelete != nil }, set: { if !$0 { root.confirmDelete = nil } }),
-            presenting: root.confirmDelete
-        ) { bot in
-            Button("Delete", role: .destructive) { Task { await root.delete(bot) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Its chats and tasks are deleted too. This can't be undone.")
+        .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
+            Task { await root.delete(bot) }
         }
         .sheet(item: $root.editor) { target in
             BotEditor(bot: target.bot) { saved in
@@ -290,7 +283,7 @@ struct Shell: View {
             if let error = root.error {
                 Unreachable(error: error)
             } else {
-                ProgressView()
+                Spinner(size: 22)
             }
         } else {
             switch root.route {
@@ -328,9 +321,9 @@ private struct Unreachable: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "bolt.horizontal.circle").font(.ui(size: 40)).foregroundStyle(t.muted)
-            Text("Can't reach gorkd").font(.ui(size: 20, weight: .bold))
-            Text(error).font(.ui(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
+            Image(systemName: "bolt.horizontal.circle").font(.ui(size: TextSize.hero)).foregroundStyle(t.muted)
+            Text("Can't reach gorkd").font(.ui(size: TextSize.title, weight: .bold))
+            Text(error).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
                 Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
@@ -353,7 +346,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: collapsed ? .center : .leading, spacing: 0) {
             let toggle = Button { withAnimation(.easeOut(duration: 0.2)) { collapsed.toggle() } } label: {
-                Image(systemName: "sidebar.left").font(.ui(size: 14)).foregroundStyle(t.muted).frame(width: 28, height: 28).contentShape(Rectangle())
+                GlyphView(glyph: .sidebar, size: 17).foregroundStyle(t.muted).frame(width: 28, height: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain).pointerCursor()
             .keyboardShortcut("\\", modifiers: .command)
@@ -365,7 +358,7 @@ private struct Sidebar: View {
                 HStack(spacing: 10) {
                     // Laid out in the nav icons' 36pt column (drawn a little wider), so the mark centres over the icons and the title starts where the labels do.
                     GorkLogo(size: 44).frame(width: 36)
-                    Text("gork").font(.ui(size: 20, weight: .bold)).tracking(-0.3)
+                    Text("gork").font(.ui(size: TextSize.title, weight: .bold)).tracking(-0.3)
                     Spacer(minLength: 0)
                     toggle
                 }
@@ -431,10 +424,10 @@ private struct Sidebar: View {
             Button { withAnimation(.easeOut(duration: 0.2)) { botsHidden.toggle() } } label: {
                 HStack(spacing: 6) {
                     SectionLabel("Your bots")
-                    if botsHidden { Text("\(root.bots.filter { !$0.isMaster }.count)").font(.ui(size: 11, weight: .semibold)).foregroundStyle(t.muted) }
+                    if botsHidden { Text("\(root.bots.filter { !$0.isMaster }.count)").font(.ui(size: TextSize.caption, weight: .semibold)).foregroundStyle(t.muted) }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
-                        .font(.ui(size: 10, weight: .semibold))
+                        .font(.ui(size: TextSize.micro, weight: .semibold))
                         .foregroundStyle(t.muted)
                         .rotationEffect(.degrees(botsHidden ? -90 : 0))
                         .opacity(hover || botsHidden ? 1 : 0)
@@ -484,7 +477,7 @@ private struct Sidebar: View {
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             row(on: on, label: title) {
-                Image(systemName: icon).font(.ui(size: 14)).frame(width: 36)
+                Image(systemName: icon).font(.ui(size: TextSize.body)).frame(width: 36)
                 if !collapsed {
                     Text(title)
                     Spacer(minLength: 0)
@@ -498,13 +491,13 @@ private struct Sidebar: View {
         let inner = content()
         return Hovering { hover in
             HStack(spacing: 10) { inner }
-                .font(.ui(size: 14, weight: on ? .semibold : .medium))
+                .font(.ui(size: TextSize.body, weight: on ? .semibold : .medium))
                 .foregroundStyle(on || hover ? t.ink : t.muted)
                 .padding(.horizontal, collapsed ? 0 : 6)
                 .frame(height: collapsed ? 44 : 36)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
                 .help(collapsed ? label : "")
-                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
                 .contentShape(Rectangle())
                 .pointerCursor()
         }
@@ -517,17 +510,17 @@ private struct Sidebar: View {
             HStack(spacing: 8) {
                 Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
                 Text(!ok ? "Can't reach gorkd" : busy ? "\(root.working.count) bot\(root.working.count == 1 ? "" : "s") working" : "All bots ready")
-                    .font(.ui(size: 13, weight: .semibold))
+                    .font(.ui(size: TextSize.label, weight: .semibold))
             }
             Text("Connected to \(URL(string: serverURL)?.host() ?? serverURL)")
-                .font(.ui(size: 12))
+                .font(.ui(size: TextSize.meta))
                 .foregroundStyle(t.muted)
                 .lineLimit(1)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(t.line))
         .padding(.top, 12)
     }
 }

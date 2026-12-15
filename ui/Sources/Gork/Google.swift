@@ -62,9 +62,9 @@ struct GoogleSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Google").font(.ui(size: 16, weight: .semibold))
+                    Text("Google").font(.ui(size: TextSize.subhead, weight: .semibold))
                     Text("Calendar for your bots. Inviting people or deleting events asks you first, unless Auto mode is on.")
-                        .font(.ui(size: 13)).foregroundStyle(t.muted)
+                        .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
                 Spacer(minLength: 16)
@@ -77,14 +77,14 @@ struct GoogleSettings: View {
             ForEach(m.state?.accounts ?? []) { a in
                 HStack(spacing: 12) {
                     Image(systemName: "calendar")
-                        .font(.ui(size: 13))
+                        .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
-                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
                         .foregroundStyle(t.accent)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(a.email).font(.ui(size: 14, weight: .semibold))
+                        Text(a.email).font(.ui(size: TextSize.body, weight: .semibold))
                         Text(a.needs_reconnect == true ? "Signed out by Google — connect again" : "Google Calendar")
-                            .font(.ui(size: 12))
+                            .font(.ui(size: TextSize.meta))
                             .foregroundStyle(a.needs_reconnect == true ? Theme.attention : t.muted)
                     }
                     Spacer()
@@ -95,29 +95,26 @@ struct GoogleSettings: View {
                         .buttonStyle(IconButton()).help("Disconnect \(a.email)")
                 }
                 .padding(10)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
             if m.state != nil && (m.state?.client_id == nil || m.editingClient) {
                 clientForm
             } else if let id = m.state?.client_id {
                 HStack(spacing: 6) {
-                    Text("OAuth client: \(id.prefix(18))…").font(.ui(size: 12)).foregroundStyle(t.muted)
-                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent).pointerCursor()
+                    Text("OAuth client: \(id.prefix(18))…").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent).pointerCursor()
                 }
             }
             if let e = m.error {
-                Text(e).font(.ui(size: 12)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.attention).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(t)
         .task { await m.load() }
         .onChange(of: root.googleTick) { Task { await m.load() } }
-        .alert("Disconnect \(m.removing ?? "")?", isPresented: Binding(get: { m.removing != nil }, set: { if !$0 { m.removing = nil } }), presenting: m.removing) { email in
-            Button("Disconnect", role: .destructive) { Task { await m.remove(email) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Gork's access to this Google account is revoked. Your calendar isn't changed.")
+        .confirm($m.removing, title: { "Disconnect \($0)?" }, message: { _ in "Gork's access to this Google account is revoked. Your calendar isn't changed." }, action: "Disconnect") { email in
+            Task { await m.remove(email) }
         }
     }
 
@@ -129,7 +126,7 @@ struct GoogleSettings: View {
                     .frame(maxWidth: 260)
             }
             Text("From Google Cloud › Google Auth Platform › Clients (a Desktop app client). Stored in your Keychain.")
-                .font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
             HStack(spacing: 8) {
                 Button("Save") { Task { await m.saveClient() } }
                     .buttonStyle(PrimaryButton(height: 34))
@@ -140,12 +137,12 @@ struct GoogleSettings: View {
             }
         }
         .padding(14)
-        .background(t.soft, in: RoundedRectangle(cornerRadius: 12))
+        .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
     }
 
     private func field<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+            Text(label).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
             content()
         }
     }

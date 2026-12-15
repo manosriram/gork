@@ -18,16 +18,16 @@ struct MarkdownText: View {
     @ViewBuilder private func view(_ b: MarkdownBlock) -> some View {
         switch b {
         case .paragraph(let s):
-            inline(s).font(.ui(size: 14)).lineSpacing(4)
+            inline(s).font(.ui(size: TextSize.body)).lineSpacing(4)
         case .heading(let level, let s):
             inline(s).font(.ui(size: [20, 17, 15.5, 14.5][min(level, 4) - 1], weight: .bold)).padding(.top, 4)
         case .list(let items):
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.marker).font(.ui(size: 14, weight: item.marker == "•" ? .bold : .regular)).foregroundStyle(t.muted)
+                        Text(item.marker).font(.ui(size: TextSize.body, weight: item.marker == "•" ? .bold : .regular)).foregroundStyle(t.muted)
                             .frame(minWidth: 14, alignment: .trailing)
-                        inline(item.text).font(.ui(size: 14)).lineSpacing(4)
+                        inline(item.text).font(.ui(size: TextSize.body)).lineSpacing(4)
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
                 }
@@ -35,7 +35,7 @@ struct MarkdownText: View {
         case .quote(let s):
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(t.line).frame(width: 3)
-                inline(s).font(.ui(size: 14)).foregroundStyle(t.muted).lineSpacing(4)
+                inline(s).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineSpacing(4)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let s):
@@ -43,19 +43,19 @@ struct MarkdownText: View {
                 Text(s).font(.code(size: 12.5)).lineSpacing(3).padding(12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
         case .table(let header, let rows):
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: 13, weight: .semibold)) } }
+                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label, weight: .semibold)) } }
                 Rectangle().fill(t.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: 13)) } }
+                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label)) } }
                 }
             }
             .padding(12)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
         case .rule:
             Rectangle().fill(t.line).frame(height: 1).padding(.vertical, 2)
         }

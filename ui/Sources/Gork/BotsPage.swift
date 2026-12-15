@@ -12,9 +12,9 @@ struct BotsPage: View {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Your bots").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
+                        Text("Your bots").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
                         Text("Gork talks to you and passes work to these helpers. Chat with any of them directly too.")
-                            .font(.ui(size: 15)).foregroundStyle(t.muted)
+                            .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
                     }
                     .textSelection(.enabled)
                     Spacer()
@@ -47,19 +47,19 @@ struct BotsPage: View {
         Button { root.editor = .init(bot: nil) } label: {
             VStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.ui(size: 20, weight: .semibold))
+                    .font(.ui(size: TextSize.title, weight: .semibold))
                     .frame(width: 52, height: 52)
                     .background(t.accent.opacity(0.12), in: Circle())
                     .foregroundStyle(t.accent)
-                Text("Create a bot").font(.ui(size: 15, weight: .semibold)).foregroundStyle(t.ink)
+                Text("Create a bot").font(.ui(size: TextSize.lead, weight: .semibold)).foregroundStyle(t.ink)
                 Text("A travel planner, a bill tracker, a news digest — anything you repeat.")
-                    .font(.ui(size: 13)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
+                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
             }
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(t.card.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
-            .contentShape(RoundedRectangle(cornerRadius: 18))
+            .background(t.card.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.sheet))
+            .overlay(RoundedRectangle(cornerRadius: Radius.sheet).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.sheet))
         }
         .buttonStyle(.plain).pointerCursor()
     }
@@ -88,8 +88,8 @@ private struct BotCard: View {
                     StatusPill(text: waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy || waiting, ready: true, waiting: waiting)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(bot.name).font(.ui(size: 18, weight: .bold)).tracking(-0.2)
-                    Text(summary).font(.ui(size: 14)).foregroundStyle(t.muted).lineLimit(2).lineSpacing(2)
+                    Text(bot.name).font(.ui(size: TextSize.heading, weight: .bold)).tracking(-0.2)
+                    Text(summary).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(2).lineSpacing(2)
                         .frame(minHeight: 38, alignment: .top)
                 }
                 HStack(spacing: 6) {
@@ -103,14 +103,14 @@ private struct BotCard: View {
                 }
                 Rectangle().fill(t.line).frame(height: 1)
                 Text(bot.isMaster ? "Main bot · talks to all helpers" : autonomyLabel)
-                    .font(.ui(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(t.card, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(t.line))
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.sheet))
+            .overlay(RoundedRectangle(cornerRadius: Radius.sheet).strokeBorder(t.line))
             .shadow(color: .black.opacity(t.isDark ? 0 : 0.03), radius: 8, y: 2)
-            .contentShape(RoundedRectangle(cornerRadius: 18))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.sheet))
         }
         .buttonStyle(.plain).pointerCursor()
         .contextMenu {

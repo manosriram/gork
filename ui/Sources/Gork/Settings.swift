@@ -45,9 +45,9 @@ struct SettingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
+                    Text("Settings").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
                     Text("This Mac app. The AI model, accounts and connected services are in Integrations.")
-                        .font(.ui(size: 15)).foregroundStyle(t.muted)
+                        .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
                 look
@@ -68,16 +68,16 @@ struct SettingsPage: View {
     private var look: some View {
         SettingsSection("Appearance", nil) {
             HStack {
-                Text("Theme").font(.ui(size: 14)).foregroundStyle(t.muted)
+                Text("Theme").font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
                 Spacer()
                 HStack(spacing: 0) {
                     ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
                         let on = appearance == id
                         Button { appearance = id } label: {
                             Text(label)
-                                .font(.ui(size: 13, weight: on ? .semibold : .medium))
+                                .font(.ui(size: TextSize.label, weight: on ? .semibold : .medium))
                                 .padding(.horizontal, 14).frame(height: 30)
-                                .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
                                 .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
                                 .contentShape(Rectangle())
                         }
@@ -86,14 +86,14 @@ struct SettingsPage: View {
                     }
                 }
                 .padding(3)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 11))
+                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
             if let gork = root.bots.first(where: \.isMaster) {
                 HStack(spacing: 10) {
-                    Text("Gork").font(.ui(size: 14)).foregroundStyle(t.muted)
+                    Text("Gork").font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
                     Spacer()
                     AvatarView(bot: gork, size: 36)
-                    Text("Black · Circle · Attentive, its own look").font(.ui(size: 13)).foregroundStyle(t.muted)
+                    Text("Black · Circle · Attentive, its own look").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
         }
@@ -135,18 +135,11 @@ struct BrainSettings: View {
                 }
             }
             Text(m.status ?? "Each bot can use a different model in its own settings.")
-                .font(.ui(size: 12)).foregroundStyle(t.muted)
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 .textSelection(.enabled)
         }
-        .alert(
-            "Switch to \(m.pendingModel?.name ?? "")?",
-            isPresented: Binding(get: { m.pendingModel != nil }, set: { if !$0 { m.pendingModel = nil } }),
-            presenting: m.pendingModel
-        ) { model in
-            Button("Switch") { Task { await m.update(["model": model.id], done: "Now using \(model.name)") } }
-            Button("Cancel", role: .cancel) {}
-        } message: { model in
-            Text(modelSwitchWarning(model.name))
+        .confirm($m.pendingModel, title: { "Switch to \($0.name)?" }, message: { modelSwitchWarning($0.name) }, action: "Switch", destructive: false) { model in
+            Task { await m.update(["model": model.id], done: "Now using \(model.name)") }
         }
         .task { await m.load() }
     }
@@ -163,8 +156,8 @@ struct SettingsSection<C: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ui(size: 16, weight: .semibold))
-                if let sub { Text(sub).font(.ui(size: 13)).foregroundStyle(t.muted) }
+                Text(title).font(.ui(size: TextSize.subhead, weight: .semibold))
+                if let sub { Text(sub).font(.ui(size: TextSize.label)).foregroundStyle(t.muted) }
             }
             .textSelection(.enabled) // headings and descriptions can be copied
             content
@@ -182,7 +175,7 @@ struct Labeled<C: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+            Text(label).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
             content
         }
     }
@@ -208,16 +201,16 @@ private struct RemoteStatus: View {
             if let info, info.enabled, let url = info.url {
                 HStack(spacing: 8) {
                     Circle().fill(Color(hex: "#2B8A3E")).frame(width: 8, height: 8)
-                    Text("Your other devices can reach it at ").font(.ui(size: 13)).foregroundStyle(t.muted)
+                    Text("Your other devices can reach it at ").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                         + Text(url).font(.code(size: 13)).foregroundStyle(t.ink)
                 }
                 .textSelection(.enabled)
-                Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: 12)).foregroundStyle(t.muted)
+                Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             } else if info != nil {
                 Text("Only this computer can reach it. Start Tailscale and restart gorkd to use it from your phone.")
-                    .font(.ui(size: 13)).foregroundStyle(t.muted)
+                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
-            Text(versions).font(.ui(size: 12)).foregroundStyle(t.muted).textSelection(.enabled)
+            Text(versions).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
         }
         .task { info = try? await API.get("api/remote"); health = try? await API.get("api/health") }
     }
