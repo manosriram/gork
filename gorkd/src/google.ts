@@ -178,17 +178,49 @@ export function calendarTools(db: Db): Tool[] {
     location: { type: "string" },
     description: { type: "string" },
     guests: { type: "array", items: { type: "string" }, description: "Email addresses to invite" },
+    repeat: { type: "string", description: 'For a repeating event: an RRULE, like "RRULE:FREQ=WEEKLY;BYDAY=MO" or "RRULE:FREQ=MONTHLY;COUNT=6"' },
   };
   const fn = (name: string, description: string, properties: object, required: string[]): Tool => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } });
   return [
     fn("calendar_events", "List events in a time range across all calendars (or one account).", { account, from: when("From"), to: when("To"), query: { type: "string", description: "Only events matching these words" } }, ["from", "to"]),
-    fn("calendar_busy", "Busy times in a range on the primary calendars, to find free slots.", { account, from: when("From"), to: when("To") }, ["from", "to"]),
+    fn("calendar_busy", "Busy times in a range on the primary calendars.", { account, from: when("From"), to: when("To") }, ["from", "to"]),
+    fn("calendar_free_slots", "Free slots of at least a given length between two times, across the primary calendars.", {
+      account, duration_min: { type: "number", description: "How long the slot must be, in minutes" }, from: when("From"), to: when("To"),
+      working_hours: { type: "string", description: 'Only within these hours each day, like "09:00-18:00" (the default)' },
+    }, ["duration_min", "from", "to"]),
+    fn("calendar_respond", "Accept, decline or say maybe to an invitation. The organizer is told.", { account, calendar: { type: "string", description: "Calendar id (default: primary)" }, event_id: { type: "string" }, response: { type: "string", enum: ["accepted", "declined", "tentative"] } }, ["account", "event_id", "response"]),
     fn("calendar_create", "Create an event.", event, ["account", "title", "start", "end"]),
     fn("calendar_update", "Change an event. Only the fields given change; guests replaces the guest list.", { ...event, event_id: { type: "string" } }, ["account", "event_id"]),
     fn("calendar_delete", "Delete an event.", { account, calendar: event.calendar, event_id: { type: "string" } }, ["account", "event_id"]),
   ];
 }
-export const CALENDAR_TOOL_NAMES = new Set(["calendar_events", "calendar_busy", "calendar_create", "calendar_update", "calendar_delete"]);
+export const CALENDAR_TOOL_NAMES = new Set(["calendar_events", "calendar_busy", "calendar_free_slots", "calendar_respond", "calendar_create", "calendar_update", "calendar_delete"]);
+
+/** Free stretches of at least `minutes` between `from` and `to` (ms), inside working hours each day (local time),
+ *  around the busy times. At most 20. */
+export function freeSlots(busy: { start: number; end: number }[], from: number, to: number, minutes: number, hours: [number, number] = [9 * 60, 18 * 60]) {
+  const merged: { start: number; end: number }[] = [];
+  for (const b of [...busy].sort((x, y) => x.start - y.start)) {
+    const last = merged.at(-1);
+    if (last && b.start <= last.end) last.end = Math.max(last.end, b.end);
+    else merged.push({ ...b });
+  }
+  const out: { start: number; end: number }[] = [];
+  const day = new Date(from);
+  day.setHours(0, 0, 0, 0);
+  for (; day.getTime() < to && out.length < 20; day.setDate(day.getDate() + 1)) {
+    const open = Math.max(from, new Date(day).setHours(0, hours[0], 0, 0));
+    const close = Math.min(to, new Date(day).setHours(0, hours[1], 0, 0));
+    let t = open;
+    for (const b of merged) {
+      if (b.end <= t || b.start >= close) continue;
+      if (b.start - t >= minutes * 60_000) out.push({ start: t, end: b.start });
+      t = Math.max(t, b.end);
+    }
+    if (close - t >= minutes * 60_000) out.push({ start: t, end: close });
+  }
+  return out.slice(0, 20);
+}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
@@ -225,10 +257,26 @@ export async function runCalendarTool(db: Db, bot: Bot, call: ToolCall, conversa
   try {
     switch (call.name) {
       case "calendar_events":
-      case "calendar_busy": {
+      case "calendar_busy":
+      case "calendar_free_slots": {
         const from = rfc(a.from), to = rfc(a.to);
         if (!from || !to) return { result: "Error: from and to must be dates like 2026-12-19 or 2026-12-19T09:00" };
         const targets = account ? [account] : accts;
+        if (call.name === "calendar_free_slots") {
+          const minutes = Math.round(Number(a.duration_min));
+          if (!(minutes > 0 && minutes <= 24 * 60)) return { result: "Error: duration_min must be a number of minutes, like 30" };
+          const hm = String(a.working_hours ?? "09:00-18:00").match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+          if (!hm) return { result: 'Error: working_hours must look like "09:00-18:00"' };
+          const hours: [number, number] = [Number(hm[1]) * 60 + Number(hm[2]), Number(hm[3]) * 60 + Number(hm[4])];
+          if (hours[0] >= hours[1]) return { result: "Error: working_hours must start before they end" };
+          const busy = (await Promise.all(targets.map(async (acct) => {
+            const r = await gcal(db, acct, "POST", "/freeBusy", { timeMin: from, timeMax: to, timeZone: tz(), items: [{ id: "primary" }] });
+            return (r.calendars?.primary?.busy ?? []).map((b: any) => ({ start: Date.parse(b.start), end: Date.parse(b.end) }));
+          }))).flat();
+          const slots = freeSlots(busy, Date.parse(from), Date.parse(to), minutes, hours);
+          const at = (ms: number) => fmt({ dateTime: new Date(ms).toISOString() });
+          return { result: slots.length ? `Free for ${minutes} min or more:\n${slots.map((x) => `${at(x.start)} → ${new Date(x.end).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })} (${Math.round((x.end - x.start) / 60_000)} min)`).join("\n")}` : `No free ${minutes}-minute slot in that range${a.working_hours ? " within those hours" : " between 09:00 and 18:00"}.` };
+        }
         if (call.name === "calendar_busy") {
           const out = await Promise.all(targets.map(async (acct) => {
             const r = await gcal(db, acct, "POST", "/freeBusy", { timeMin: from, timeMax: to, timeZone: tz(), items: [{ id: "primary" }] });
@@ -269,11 +317,19 @@ export async function runCalendarTool(db: Db, bot: Bot, call: ToolCall, conversa
         const guests = Array.isArray(a.guests) ? a.guests.map(String).map((s: string) => s.trim()).filter(Boolean) : undefined;
         if (guests?.some((g: string) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g))) return { result: "Error: guests must be email addresses" };
         if (guests) body.attendees = guests.map((email: string) => ({ email }));
+        if (a.repeat !== undefined && a.repeat !== "") {
+          const rule = String(a.repeat).trim().replace(/^(?!RRULE:)/i, "RRULE:");
+          if (!/^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[\w,:+-]+)*$/i.test(rule)) return { result: 'Error: repeat must be an RRULE like "RRULE:FREQ=WEEKLY;BYDAY=MO"' };
+          body.recurrence = [rule.toUpperCase()];
+          // Google needs a time zone on the start and end of a repeating event.
+          for (const k of ["start", "end"] as const) if (body[k]?.dateTime && !body[k].timeZone) body[k].timeZone = tz();
+        }
         if (!create && !a.event_id) return { result: "Error: event_id is required" };
         const summary = [
           `${create ? "New event" : "Change event"}${body.summary ? `: ${body.summary}` : ""}`,
           body.start ? `When: ${fmt(body.start.date ? body.start : { dateTime: a.start })}${body.end ? ` → ${fmt(body.end.date ? body.end : { dateTime: a.end })}` : ""}` : "",
           body.location ? `Where: ${body.location}` : "",
+          body.recurrence ? `Repeats: ${body.recurrence[0].slice(6)}` : "",
           guests?.length ? `Invites: ${guests.join(", ")}` : "",
           `Calendar: ${account}`,
         ].filter(Boolean).join("\n");
@@ -289,6 +345,26 @@ export async function runCalendarTool(db: Db, bot: Bot, call: ToolCall, conversa
         const done: ShellCard = { ...c, status: "done", output: create ? "Added" : "Changed" };
         card(done);
         return { result: `${create ? "Created" : "Updated"}: ${describe(e, account, cal)}`, card: done };
+      }
+      case "calendar_respond": {
+        if (!account || !a.event_id) return { result: "Error: account and event_id are required" };
+        if (!["accepted", "declined", "tentative"].includes(a.response)) return { result: "Error: response must be accepted, declined or tentative" };
+        const path = `/calendars/${encodeURIComponent(cal)}/events/${encodeURIComponent(a.event_id)}`;
+        const e = await gcal(db, account, "GET", path);
+        const attendees: any[] = e.attendees ?? [];
+        const me = attendees.find((x) => x.self) ?? attendees.find((x) => String(x.email).toLowerCase() === account);
+        if (!me) return { result: "Error: you're not a guest of that event, so there's nothing to answer" };
+        const word = ({ accepted: "Accept", declined: "Decline", tentative: "Maybe" } as Record<string, string>)[a.response];
+        const c: ShellCard = { id: call.id, kind: "calendar", command: `${word}: ${e.summary ?? "(no title)"}\nWhen: ${fmt(e.start)} → ${fmt(e.end)}${e.organizer?.email ? `\nOrganizer: ${e.organizer.email}` : ""}\nCalendar: ${account}`, reason: `Answer an invitation (${word.toLowerCase()})`, status: "running" };
+        // The organizer gets an email: ask first unless Auto mode is on.
+        if (!bot.auto_mode) {
+          if (!(await ask(bot, c, conversationId, card))) return { result: "The user did not approve, so the invitation wasn't answered.", card: { ...c, status: "denied" } };
+        } else card(c);
+        me.responseStatus = a.response;
+        await gcal(db, account, "PATCH", `${path}?sendUpdates=all`, { attendees });
+        const done: ShellCard = { ...c, status: "done", output: ({ accepted: "Accepted", declined: "Declined", tentative: "Said maybe" } as Record<string, string>)[a.response] };
+        card(done);
+        return { result: `Answered “${e.summary ?? "(no title)"}”: ${a.response}.`, card: done };
       }
       case "calendar_delete": {
         if (!account || !a.event_id) return { result: "Error: account and event_id are required" };

@@ -72,7 +72,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
 class MainActivity : FragmentActivity() {
-    /** A gork:// link from a widget: gork://chat/<bot>?text=…, gork://tasks, gork://approve/<id>. */
+    /** A gork:// link from a widget or a reply: gork://chat/<bot>?text=…|conversation=<id>, gork://tasks, gork://approve/<id>. */
     private val link = mutableStateOf<Uri?>(null)
 
     override fun onNewIntent(intent: Intent) {
@@ -104,9 +104,16 @@ class MainActivity : FragmentActivity() {
                         2 -> PermissionsScreen { prefs.edit().putBoolean("onboarded", true).apply(); onboarded = true; EventService.start(this@MainActivity) }
                         else -> {
                             Api.base = server
-                            App(onDisconnect = {
-                                prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
-                            }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
+                            // gork:// links in replies (search_chats) are handled here like a widget's, other links open as usual.
+                            val web = androidx.compose.ui.platform.LocalUriHandler.current
+                            val links = remember(web) { object : androidx.compose.ui.platform.UriHandler {
+                                override fun openUri(uri: String) { if (uri.startsWith("gork://")) link.value = Uri.parse(uri) else web.openUri(uri) }
+                            } }
+                            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+                                App(onDisconnect = {
+                                    prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
+                                }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
+                            }
                         }
                     }
                 }
@@ -254,6 +261,13 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                     if (l.getQueryParameter("new") != null && !busy) { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
                     l.getQueryParameter("text")?.let { input = it }
                     focus = l.getQueryParameter("new") != null // Ask, not a tap on a bot
+                    // gork://chat/<bot>?conversation=<id>: one past chat (search_chats links to them).
+                    l.getQueryParameter("conversation")?.toIntOrNull()?.let { c ->
+                        if (!busy) {
+                            conversation = c; title = "Chat"; loaded = true; error = null
+                            runCatching { messagePage(c) }.onSuccess { if (conversation == c) { messages.clear(); messages.addAll(it); hasOlder = it.size == PAGE } }
+                        }
+                    }
                 }
             }
             "approve" -> {

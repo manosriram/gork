@@ -33,6 +33,7 @@ class EventService : Service() {
         nm.createNotificationChannels(listOf(
             NotificationChannel(CH_ALERTS, "Needs you", NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CH_TASKS, "Tasks", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_URGENT, "Urgent from your bots", NotificationManager.IMPORTANCE_HIGH), // heads-up
             NotificationChannel(CH_LINK, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
         ))
         startForeground(ID_LINK, build(CH_LINK, "Gork is on the clock", "Ears up for approvals and finished tasks").setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -71,10 +72,15 @@ class EventService : Service() {
                 nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
             }
             "approval_done" -> nm.cancel(e.optString("id").hashCode())
+            "notify" -> {
+                val urgent = e.optBoolean("urgent")
+                nm.notify(System.nanoTime().toInt(), build(if (urgent) CH_URGENT else CH_TASKS, e.optString("title"), e.optString("body"))
+                    .apply { if (urgent) setCategory(Notification.CATEGORY_REMINDER) }.build())
+            }
             "task_run" -> {
                 val task = e.getJSONObject("task"); val run = e.getJSONObject("run")
                 val status = run.optString("status")
-                if (status == "running") return
+                if (status == "running" || run.optInt("quiet") == 1) return // a watch check with nothing new
                 val bot = bots[task.optString("bot_id")] ?: "Gork"
                 val title = if (status == "error") "${task.optString("title")} failed" else task.optString("title")
                 val body = if (task.optString("action") == "remind") "Reminder" else "$bot: ${run.optString("summary")}"
@@ -92,6 +98,7 @@ class EventService : Service() {
     companion object {
         private const val CH_ALERTS = "alerts"
         private const val CH_TASKS = "tasks"
+        private const val CH_URGENT = "urgent"
         private const val CH_LINK = "link"
         private const val ID_LINK = 1
 

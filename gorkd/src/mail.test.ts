@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openDb, type Bot, type Db } from "./db";
-import { addMailAccount, mailAccounts, mailGuide, mailOps, mailSecrets, mailTools, removeMailAccount, runMailTool, type MailAccount, type Outgoing } from "./mail";
+import { addMailAccount, mailAccounts, mailGuide, mailOps, mailSecrets, mailTools, removeMailAccount, runMailTool, trimQuoted, type MailAccount, type Outgoing } from "./mail";
 import { approvals } from "./shell";
 
 // Fake servers and keychain: no network, no real keychain.
@@ -68,7 +68,7 @@ test("several accounts connect, Gmail and custom IMAP/SMTP; bad input and bad lo
 test("tools and guide appear only once an account exists, listing every account", async () => {
   expect(mailTools(openDb(":memory:", { starters: true }))).toEqual([]);
   const db = await twoAccounts();
-  expect(mailTools(db).map((t) => t.function.name)).toEqual(["email_search", "email_read", "email_draft", "email_send", "email_update"]);
+  expect(mailTools(db).map((t) => t.function.name)).toEqual(["email_search", "email_read", "email_draft", "email_send", "email_update", "email_thread", "email_attachment", "email_forward", "email_mailboxes"]);
   expect(mailGuide(db)).toContain("me@gmail.com (Gmail)");
   expect(mailGuide(db)).toContain("me@work.dev (work.dev)");
 });
@@ -174,4 +174,61 @@ test("attachments: files copied from the phone go along, always ask, and other p
   expect(sent).toHaveLength(1);
   process.env.GORK_DATA = old;
   rmSync(dir, { recursive: true, force: true });
+});
+
+const full = (uid: number, over: object = {}) => ({ account: "me@gmail.com", mailbox: "INBOX", uid, from: "Ann <ann@x.com>", to: "me@gmail.com", cc: "", subject: "Trip", date: `2026-12-1${uid}T10:00:00.000Z`, unread: false, text: `message ${uid}`, attachments: [] as string[], ...over });
+
+test("email_thread reads the conversation oldest first, without the quoted text", async () => {
+  const db = await twoAccounts();
+  (mailOps as any).thread = async () => [
+    full(1, { text: "Shall we go to Goa?" }),
+    full(2, { from: "me@gmail.com", text: "Yes, in March.\n\nOn Mon, 11 Dec 2026 at 10:00, Ann <ann@x.com> wrote:\n> Shall we go to Goa?" }),
+  ];
+  const r = await runMailTool(db, gork(db), call("email_thread", { account: "me@gmail.com", uid: 2 }), 1, () => {});
+  expect(r.result).toContain("2 messages, oldest first");
+  expect(r.result.indexOf("Shall we go to Goa?")).toBeLessThan(r.result.indexOf("Yes, in March."));
+  expect(r.result.match(/Shall we go to Goa\?/g)).toHaveLength(1); // the quote is trimmed
+  expect(trimQuoted("ok\n> old\nthanks")).toBe("ok\nthanks");
+});
+
+test("email_attachment saves the file under the reply and reads text attachments", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const prev = process.env.GORK_DATA;
+  process.env.GORK_DATA = mkdtempSync(join(tmpdir(), "gork-mail-"));
+  try {
+    const db = await twoAccounts();
+    (mailOps as any).attachments = async () => [{ filename: "invoice.csv", type: "text/csv", content: Buffer.from("item,amount\nhosting,1200") }, { filename: "logo.png", type: "image/png", content: Buffer.from("png") }];
+    const r = await runMailTool(db, gork(db), call("email_attachment", { account: "me@gmail.com", uid: 7, name: "invoice" }), 1, () => {});
+    expect(r.files).toHaveLength(1);
+    expect(r.files![0]).toMatchObject({ name: "invoice.csv", url: expect.stringMatching(/^\/api\/files\//) });
+    expect(r.result).toContain("hosting,1200");
+    expect((await runMailTool(db, gork(db), call("email_attachment", { account: "me@gmail.com", uid: 7, name: "contract.pdf" }), 1, () => {})).result).toContain("It has: invoice.csv, logo.png");
+  } finally {
+    rmSync(process.env.GORK_DATA!, { recursive: true, force: true });
+    process.env.GORK_DATA = prev;
+  }
+});
+
+test("email_forward asks like sending does, and carries the attachments", async () => {
+  const db = await twoAccounts();
+  (mailOps as any).read = async () => full(7, { subject: "Tickets", attachments: ["ticket.pdf"] });
+  (mailOps as any).attachments = async () => [{ filename: "ticket.pdf", type: "application/pdf", content: Buffer.from("%PDF") }];
+  const pending = runMailTool(db, gork(db, { auto_mode: true }), call("email_forward", { account: "me@gmail.com", uid: 7, to: ["bob@example.com"], note: "For Friday" }), 1, () => {});
+  while (!approvals.list().length) await Bun.sleep(5); // a known recipient, but attachments always ask
+  approvals.answer(approvals.list()[0].id, true);
+  expect((await pending).result).toBe("Forwarded.");
+  expect(sent[0].m).toMatchObject({ to: ["bob@example.com"], subject: "Fwd: Tickets" });
+  expect(sent[0].m.body).toStartWith("For Friday\n\n---------- Forwarded message ----------");
+  expect(sent[0].m.files![0].filename).toBe("ticket.pdf");
+});
+
+test("email_update moves to another mailbox; email_mailboxes lists them", async () => {
+  const db = await twoAccounts();
+  (mailOps as any).mailboxes = async () => [{ path: "INBOX" }, { path: "Receipts" }, { path: "[Gmail]/Sent Mail", special: "\\Sent" }];
+  expect((await runMailTool(db, gork(db), call("email_mailboxes", { account: "me@gmail.com" }), 1, () => {})).result).toBe("INBOX\nReceipts\n[Gmail]/Sent Mail (Sent)");
+  expect((await runMailTool(db, gork(db), call("email_update", { account: "me@gmail.com", uids: [7], action: "move" }), 1, () => {})).result).toContain("to is required");
+  expect((await runMailTool(db, gork(db), call("email_update", { account: "me@gmail.com", uids: [7, 8], action: "move", to: "Receipts" }), 1, () => {})).result).toBe("Moved 2 message(s) to Receipts.");
+  expect(moved).toEqual(["move:INBOX:7,8"]);
 });

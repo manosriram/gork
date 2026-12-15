@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openDb, type Bot, type Db } from "./db";
-import { calendarTools, finishGoogleSignIn, ghttp, googleAccounts, gsecrets, removeGoogleAccount, runCalendarTool, setGoogleClient, startGoogleSignIn } from "./google";
+import { calendarTools, freeSlots, finishGoogleSignIn, ghttp, googleAccounts, gsecrets, removeGoogleAccount, runCalendarTool, setGoogleClient, startGoogleSignIn } from "./google";
 import { approvals } from "./shell";
 
 // Fake keychain and a fake Google: token endpoint + a few Calendar endpoints.
@@ -84,7 +84,7 @@ test("client is validated; sign-in uses PKCE and offline access, and several acc
 
 test("events from every account come back in time order; local times carry the time zone", async () => {
   const db = await withAccounts();
-  expect(calendarTools(db).map((t) => t.function.name)).toEqual(["calendar_events", "calendar_busy", "calendar_create", "calendar_update", "calendar_delete"]);
+  expect(calendarTools(db).map((t) => t.function.name)).toEqual(["calendar_events", "calendar_busy", "calendar_free_slots", "calendar_respond", "calendar_create", "calendar_update", "calendar_delete"]);
   const r = await runCalendarTool(db, gork(db), call("calendar_events", { from: "2026-12-19", to: "2026-12-20" }), 1, () => {});
   const lines = r.result.split("\n");
   expect(lines[0]).toContain("bob's meeting");
@@ -150,4 +150,58 @@ test("the calendar guide tells bots to use calendar tools first and not swap in 
   const g = calendarGuide(await withAccounts());
   expect(g).toContain("use the calendar_* tools yourself first");
   expect(g).toContain("Don't quietly substitute a reminder");
+});
+
+test("free slots: busy times merged, working hours kept, short gaps skipped", () => {
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  const busy = [
+    { start: at(21, 10), end: at(21, 11) },
+    { start: at(21, 10, 30), end: at(21, 12) }, // overlaps the first
+    { start: at(21, 12, 20), end: at(21, 13) }, // leaves a 20-minute gap: too short for 30
+    { start: at(22, 8), end: at(22, 9, 30) }, // before working hours, partly
+  ];
+  const slots = freeSlots(busy, at(21, 0), at(23, 0), 30, [9 * 60, 18 * 60]).map((x) => [new Date(x.start).toTimeString().slice(0, 5), new Date(x.end).toTimeString().slice(0, 5), new Date(x.start).getDate()]);
+  expect(slots).toEqual([["09:00", "10:00", 21], ["13:00", "18:00", 21], ["09:30", "18:00", 22]]);
+  expect(freeSlots([{ start: at(21, 9), end: at(21, 18) }], at(21, 0), at(22, 0), 30)).toEqual([]);
+});
+
+test("calendar_free_slots asks Google for busy times and lists what's free", async () => {
+  const db = await withAccounts();
+  const inner = ghttp.fetch;
+  ghttp.fetch = async (url: string, init?: RequestInit) =>
+    new URL(url).pathname.endsWith("/freeBusy") ? Response.json({ calendars: { primary: { busy: [{ start: "2026-12-21T04:30:00Z", end: "2026-12-21T05:30:00Z" }] } } }) : inner(url, init);
+  const r = await runCalendarTool(db, gork(db), call("calendar_free_slots", { account: "ann@gmail.com", duration_min: 45, from: "2026-12-21", to: "2026-12-22" }), 1, () => {});
+  expect(r.result).toStartWith("Free for 45 min or more:");
+  expect((await runCalendarTool(db, gork(db), call("calendar_free_slots", { duration_min: 45, from: "2026-12-21", to: "2026-12-22", working_hours: "9-5" }), 1, () => {})).result).toContain("working_hours must look like");
+});
+
+test("answering an invitation asks first (not in Auto mode) and tells the organizer", async () => {
+  const db = await withAccounts();
+  const inner = ghttp.fetch;
+  let patched: any;
+  ghttp.fetch = async (url: string, init: RequestInit = {}) => {
+    if (url.includes("/events/inv1") && (init.method ?? "GET") === "GET")
+      return Response.json({ id: "inv1", summary: "Design review", organizer: { email: "lead@x.com" }, start: { dateTime: "2026-12-22T10:00:00Z" }, end: { dateTime: "2026-12-22T11:00:00Z" }, attendees: [{ email: "lead@x.com" }, { email: "ann@gmail.com", self: true, responseStatus: "needsAction" }] });
+    if (url.includes("/events/inv1") && init.method === "PATCH") return (patched = { url, body: JSON.parse(String(init.body)) }), Response.json({ id: "inv1" });
+    return inner(url, init);
+  };
+  const pending = runCalendarTool(db, gork(db), call("calendar_respond", { account: "ann@gmail.com", event_id: "inv1", response: "declined" }), 1, () => {});
+  while (!approvals.list().length) await Bun.sleep(5);
+  expect(approvals.list()[0].command).toContain("Decline: Design review");
+  approvals.answer(approvals.list()[0].id, true);
+  expect((await pending).result).toBe("Answered “Design review”: declined.");
+  expect(patched.url).toContain("sendUpdates=all");
+  expect(patched.body.attendees.find((x: any) => x.self).responseStatus).toBe("declined");
+  const auto = await runCalendarTool(db, gork(db, { auto_mode: true }), call("calendar_respond", { account: "ann@gmail.com", event_id: "inv1", response: "maybe" }), 1, () => {});
+  expect(auto.result).toContain("response must be");
+});
+
+test("a repeating event carries its rule and a time zone", async () => {
+  const db = await withAccounts();
+  const r = await runCalendarTool(db, gork(db, { auto_mode: true }), call("calendar_create", { account: "ann@gmail.com", title: "Standup", start: "2026-12-21T09:30:00+05:30", end: "2026-12-21T09:45:00+05:30", repeat: "FREQ=WEEKLY;BYDAY=MO,WE,FR" }), 1, () => {});
+  expect(r.result).toContain("Created");
+  const sent = reqs.findLast((x) => x.method === "POST" && x.url.endsWith("/events"))!.body;
+  expect(sent.recurrence).toEqual(["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"]);
+  expect(sent.start.timeZone).toBeTruthy();
+  expect((await runCalendarTool(db, gork(db), call("calendar_create", { account: "ann@gmail.com", title: "x", start: "2026-12-21", end: "2026-12-22", repeat: "every tuesday" }), 1, () => {})).result).toContain("repeat must be an RRULE");
 });

@@ -8,7 +8,8 @@ import { askApproval as ask, type ShellCard } from "./shell";
 import { secrets } from "./secrets";
 import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { filesDir } from "./phone";
+import { filesDir, type FileRef } from "./phone";
+import { newFile, pdfText } from "./filetools";
 
 // ---- Accounts: any number, Gmail or any IMAP/SMTP provider. Passwords live in the OS keychain. ----
 
@@ -81,8 +82,10 @@ export async function removeMailAccount(db: Db, id: string) {
 export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean };
 export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; message_id?: string; references?: string[] };
 export type Search = { mailbox: string; query?: string; from?: string; unread?: boolean; since?: Date; limit: number };
-export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number }; files?: { filename: string; path: string }[] };
-export type Action = "read" | "unread" | "archive" | "trash";
+/** A file to attach: from the files folder (`path`), or the bytes of a forwarded message's attachment (`content`). */
+export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number }; files?: { filename: string; path?: string; content?: Buffer }[] };
+export type Action = "read" | "unread" | "archive" | "trash" | "move";
+export type Attachment = { filename: string; type: string; content: Buffer };
 
 // A logged-in connection costs ~3 s (TLS, login, the first mailbox open); a search on an open one ~0.3 s. So each
 // account keeps one, closed after IDLE_MS without use, dropped and redone if the server closes it.
@@ -246,9 +249,10 @@ export const mailOps = {
       await c.append(drafts, raw, ["\\Draft", "\\Seen"]);
     });
   },
-  async update(a: MailAccount, pass: string, mailbox: string, uids: number[], action: Action) {
+  async update(a: MailAccount, pass: string, mailbox: string, uids: number[], action: Action, to?: string) {
     await withImap(a, pass, async (c) => {
-      const target = action === "trash" ? await special(c, "\\Trash") : action === "archive" ? (await special(c, "\\Archive")) ?? (await special(c, "\\All")) : undefined;
+      if (action === "move" && !(await c.list()).some((b) => b.path === to)) throw new Error(`no mailbox "${to}"; email_mailboxes lists them`);
+      const target = action === "move" ? to : action === "trash" ? await special(c, "\\Trash") : action === "archive" ? (await special(c, "\\Archive")) ?? (await special(c, "\\All")) : undefined;
       if ((action === "trash" || action === "archive") && !target) throw new Error(`this account has no ${action === "trash" ? "Trash" : "Archive"} folder`);
       const lock = await c.getMailboxLock(mailbox);
       try {
@@ -260,6 +264,53 @@ export const mailOps = {
         lock.release();
       }
     });
+  },
+  /** A message's attachments, with their bytes. */
+  async attachments(a: MailAccount, pass: string, mailbox: string, uid: number): Promise<Attachment[]> {
+    return withImap(a, pass, async (c) => {
+      const lock = await c.getMailboxLock(mailbox);
+      try {
+        const m = await c.fetchOne(String(uid), { source: true }, { uid: true });
+        if (!m || !m.source) throw new Error(`no message ${uid} in ${mailbox}`);
+        return (await simpleParser(m.source)).attachments.map((x) => ({ filename: x.filename ?? "attachment", type: x.contentType, content: x.content }));
+      } finally {
+        lock.release();
+      }
+    });
+  },
+  /** Folders and labels, with what each is for (\\Sent, \\Trash…) when the server says. */
+  async mailboxes(a: MailAccount, pass: string): Promise<{ path: string; special?: string }[]> {
+    return withImap(a, pass, async (c) => (await c.list()).filter((b) => !b.flags?.has("\\Noselect")).map((b) => ({ path: b.path, special: b.specialUse || undefined })));
+  },
+  /** Every message of the thread this one is in, oldest first: found by Message-ID and References, in its mailbox and
+   *  Sent (Gmail: All Mail, which holds both). */
+  async thread(a: MailAccount, pass: string, mailbox: string, uid: number): Promise<Full[]> {
+    const first = await mailOps.read(a, pass, mailbox, uid);
+    const ids = [...new Set([...(first.references ?? []), ...(first.message_id ? [first.message_id] : [])])].slice(-20);
+    if (!ids.length) return [first];
+    const places = await withImap(a, pass, async (c) => {
+      const all = await special(c, "\\All");
+      return all ? [all] : [...new Set([mailbox, (await special(c, "\\Sent")) ?? mailbox])];
+    });
+    const found = new Map<string, Full>();
+    for (const box of places) {
+      const uids = await withImap(a, pass, async (c) => {
+        const lock = await c.getMailboxLock(box);
+        try {
+          // Its own ids, and anything that refers to the thread's first message.
+          const q = { or: [...ids.map((id) => ({ header: { "message-id": id } })), { header: { references: ids[0] } }] };
+          return ((await c.search(q, { uid: true })) || []).slice(-30);
+        } finally {
+          lock.release();
+        }
+      });
+      for (const u of uids) {
+        const m = await mailOps.read(a, pass, box, u);
+        found.set(m.message_id ?? `${box}/${u}`, m);
+      }
+    }
+    if (!found.size) found.set(first.message_id ?? "first", first);
+    return [...found.values()].sort((x, y) => x.date.localeCompare(y.date));
   },
   /** Whether this account has sent mail to `address` before (searches Sent). */
   async sentTo(a: MailAccount, pass: string, address: string) {
@@ -285,6 +336,7 @@ export function mailGuide(db: Db) {
   if (!list.length) return "No email accounts are connected yet. If the user asks for email, tell them to add one in Integrations › Email on the Mac (Settings › Email on Android).";
   return `Email accounts you can use (pass the id as "account"):\n${list.map((a) => `- ${a.id} (${a.label})`).join("\n")}
 Search before reading; read a message before replying to it. Prefer drafting when the user hasn't clearly asked to send.
+After sending or forwarding, check it's in the Sent mailbox (email_search with that mailbox; email_mailboxes names it) before telling the user it went.
 Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.
 To attach a file, pass its /api/files/… link in attachments: from a file the user attached in chat, or one phone_file_get copied over. Mail with attachments always waits for the user's OK.`;
 }
@@ -332,22 +384,41 @@ export function mailTools(db: Db): Tool[] {
     fn("email_read", "Read one message in full.", { account: acctProp(db), uid: { type: "number" }, mailbox: { type: "string", description: "Default INBOX" } }, ["account", "uid"]),
     fn("email_draft", "Save a draft in the account's Drafts folder for the user to review and send.", outgoing(db), ["account", "to", "body"]),
     fn("email_send", "Send an email as the user.", outgoing(db), ["account", "to", "body"]),
-    fn("email_update", "Mark messages read or unread, archive them, or move them to the Trash.", {
+    fn("email_update", "Mark messages read or unread, archive them, move them to another mailbox, or move them to the Trash.", {
       account: acctProp(db),
       uids: { type: "array", items: { type: "number" } },
-      action: { type: "string", enum: ["read", "unread", "archive", "trash"] },
+      action: { type: "string", enum: ["read", "unread", "archive", "trash", "move"] },
       mailbox: { type: "string", description: "Default INBOX" },
+      to: { type: "string", description: "For move: the target mailbox, as email_mailboxes lists it" },
     }, ["account", "uids", "action"]),
+    fn("email_thread", "Read a message's whole conversation, oldest first, with quoted text trimmed.", { account: acctProp(db), uid: { type: "number" }, mailbox: { type: "string", description: "Default INBOX" } }, ["account", "uid"]),
+    fn("email_attachment", "Save a message's attachment to the chat as a file link (and its text, for small PDFs and text files), to read it, forward it or run it through pdf_tool.", {
+      account: acctProp(db), uid: { type: "number" }, mailbox: { type: "string", description: "Default INBOX" },
+      name: { type: "string", description: "The attachment's file name, as email_read lists it (default: the first)" },
+    }, ["account", "uid"]),
+    fn("email_forward", "Forward a message, with its attachments, adding a note on top.", {
+      account: acctProp(db), uid: { type: "number" }, mailbox: { type: "string", description: "Default INBOX" },
+      to: { type: "array", items: { type: "string" } }, note: { type: "string", description: "Your text above the forwarded message" },
+    }, ["account", "uid", "to"]),
+    fn("email_mailboxes", "List an account's folders and labels.", { account: acctProp(db) }, ["account"]),
   ];
 }
-export const MAIL_TOOL_NAMES = new Set(["email_search", "email_read", "email_draft", "email_send", "email_update"]);
+export const MAIL_TOOL_NAMES = new Set(["email_search", "email_read", "email_draft", "email_send", "email_update", "email_thread", "email_attachment", "email_forward", "email_mailboxes"]);
 
 const TEXT_CAP = 8000;
+
+/** A reply without what it quotes: lines from "On … wrote:" (or an "Original Message" line) on, and "> " lines, go. */
+export function trimQuoted(text: string): string {
+  const lines = text.split("\n");
+  const cut = lines.findIndex((l) => /^On .{4,200} wrote:\s*$/.test(l.trim()) || /^-{2,}\s*Original Message\s*-{2,}$/i.test(l.trim()));
+  return (cut >= 0 ? lines.slice(0, cut) : lines).filter((l) => !/^\s*>/.test(l)).join("\n").trim();
+}
+const ATTACH_TEXT = 8000; // how much of an attachment's text comes back with its link
 const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? [v] : []).map(String).map((s) => s.trim()).filter(Boolean);
 const isAddr = (s: string) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s);
 
 /** Runs one email tool call. Sends and trashing go through the approval card (as `card`). */
-export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
+export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard; files?: FileRef[] }> {
   let a: Record<string, any>;
   try {
     a = JSON.parse(call.arguments || "{}");
@@ -421,8 +492,14 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
         const uids = (Array.isArray(a.uids) ? a.uids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
         const action = a.action as Action;
         if (!uids.length) return { result: "Error: uids is required" };
-        if (!["read", "unread", "archive", "trash"].includes(action)) return { result: "Error: action must be read, unread, archive or trash" };
+        if (!["read", "unread", "archive", "trash", "move"].includes(action)) return { result: "Error: action must be read, unread, archive, trash or move" };
         const p = await pass(acct);
+        if (action === "move") {
+          const to = typeof a.to === "string" ? a.to.trim() : "";
+          if (!to) return { result: "Error: to is required for move: the target mailbox, as email_mailboxes lists it" };
+          await mailOps.update(acct, p, mailbox, uids, "move", to);
+          return { result: `Moved ${uids.length} message(s) to ${to}.` };
+        }
         if (action === "trash") {
           const c: ShellCard = { id: call.id, kind: "email", command: `Move ${uids.length} message${uids.length > 1 ? "s" : ""} in ${acct.email} / ${mailbox} to the Trash (uid ${uids.join(", ")})`, reason: "Move email to the Trash", status: "running" };
           if (!bot.auto_mode && !(await ask(bot, c, conversationId, card))) return { result: "The user did not approve, so nothing was moved.", card: { ...c, status: "denied" } };
@@ -433,6 +510,70 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
         }
         await mailOps.update(acct, p, mailbox, uids, action);
         return { result: `Done: ${action} ${uids.length} message(s).` };
+      }
+      case "email_mailboxes": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const boxes = await mailOps.mailboxes(acct, await pass(acct));
+        return { result: boxes.map((b) => `${b.path}${b.special ? ` (${b.special.replace("\\", "")})` : ""}`).join("\n") || "No mailboxes." };
+      }
+      case "email_thread": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const msgs = await mailOps.thread(acct, await pass(acct), mailbox, Number(a.uid));
+        // Newest messages matter most: when it's long, the oldest are shortened first.
+        const parts = msgs.map((m) => `--- ${m.date.slice(0, 16).replace("T", " ")} · From: ${m.from}${m.attachments.length ? ` · Attachments: ${m.attachments.join(", ")}` : ""}\n${trimQuoted(m.text) || "(no text)"}`);
+        let total = parts.reduce((n, p) => n + p.length, 0);
+        for (let i = 0; i < parts.length - 1 && total > TEXT_CAP * 2; i++) {
+          const short = parts[i].slice(0, 400) + (parts[i].length > 400 ? "…" : "");
+          total -= parts[i].length - short.length;
+          parts[i] = short;
+        }
+        return { result: `Subject: ${msgs[0]?.subject ?? ""}\n${msgs.length} message${msgs.length === 1 ? "" : "s"}, oldest first:\n\n${parts.join("\n\n")}` };
+      }
+      case "email_attachment": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const all = await mailOps.attachments(acct, await pass(acct), mailbox, Number(a.uid));
+        if (!all.length) return { result: "Error: that message has no attachments" };
+        const want = typeof a.name === "string" ? a.name.trim().toLowerCase() : "";
+        const att = want ? all.find((x) => x.filename.toLowerCase() === want) ?? all.find((x) => x.filename.toLowerCase().includes(want)) : all[0];
+        if (!att) return { result: `Error: no attachment "${a.name}". It has: ${all.map((x) => x.filename).join(", ")}` };
+        if (att.content.length > MAX_ATTACH) return { result: "Error: that attachment is over 20 MB" };
+        const out = newFile(att.filename);
+        await Bun.write(out.path, att.content);
+        const ref: FileRef = out.ref();
+        // Small PDFs and text files come back with their text, so the bot can read them straight away.
+        let text = "";
+        if (/pdf/.test(att.type) && att.content.length < 5 * 1024 * 1024) text = await pdfText(out.path, 10).catch(() => "");
+        else if (/^text\/|json|csv|xml/.test(att.type)) text = att.content.toString("utf8");
+        const body = text ? `\n\n${text.slice(0, ATTACH_TEXT)}${text.length > ATTACH_TEXT ? "\n… (cut off)" : ""}` : "";
+        return { result: `Saved [${ref.name}](${ref.url}) (${Math.ceil(ref.size / 1024)} KB). The user sees it under your reply; attach it with that link.${body}`, files: [ref] };
+      }
+      case "email_forward": {
+        const acct = pick(a.account);
+        if (!acct) return { result: `Error: unknown account ${a.account}` };
+        const to = list(a.to);
+        if (!to.length) return { result: "Error: to is required" };
+        const bad = to.find((x) => !isAddr(x));
+        if (bad) return { result: `Error: ${bad} is not an email address` };
+        const p = await pass(acct);
+        const orig = await mailOps.read(acct, p, mailbox, Number(a.uid));
+        const files = orig.attachments.length ? (await mailOps.attachments(acct, p, mailbox, Number(a.uid))).map((x) => ({ filename: x.filename, content: x.content })) : [];
+        const note = typeof a.note === "string" ? a.note.trim() : "";
+        const subject = /^fwd?:/i.test(orig.subject) ? orig.subject : `Fwd: ${orig.subject}`;
+        const body = `${note ? note + "\n\n" : ""}---------- Forwarded message ----------\nFrom: ${orig.from}\nDate: ${orig.date}\nSubject: ${orig.subject}\nTo: ${orig.to}\n\n${orig.text}`;
+        const m: Outgoing = { to, cc: [], subject, body, files };
+        const c: ShellCard = { id: call.id, kind: "email", command: `From: ${acct.email}\nTo: ${to.join(", ")}\nSubject: ${subject}${files.length ? `\nAttached: ${files.map((f) => f.filename).join(", ")}` : ""}\n\n${note || "(no note)"}`, reason: `Forward email to ${to.join(", ")}`, status: "running" };
+        // The same rule as sending: Auto mode forwards to people you've written to before, without attachments; else it asks.
+        const known = bot.auto_mode && !files.length && (await Promise.all(to.map((x) => mailOps.sentTo(acct, p, x)))).every(Boolean);
+        if (!known) {
+          if (!(await ask(bot, c, conversationId, card))) return { result: "The user did not approve forwarding this email, so it wasn't sent. Don't retry; ask them what to do.", card: { ...c, status: "denied" } };
+        } else card(c);
+        await mailOps.send(acct, p, m);
+        const done: ShellCard = { ...c, status: "done", output: "Forwarded" };
+        card(done);
+        return { result: "Forwarded.", card: done };
       }
     }
     return { result: `Error: unknown tool ${call.name}` };

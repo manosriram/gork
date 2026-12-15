@@ -189,6 +189,24 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("task_runs", "message_id", "INTEGER"); // where a run starts in its chat
   addColumn("conversations", "summary", "TEXT"); // running summary of messages up to summary_upto
   addColumn("conversations", "summary_upto", "INTEGER NOT NULL DEFAULT 0");
+  // Full-text index over what was said and what tools found (search_chats). Kept in step by triggers;
+  // filled from the messages already there the first time it's made.
+  const fresh = !db.query("SELECT 1 FROM sqlite_master WHERE name = 'messages_fts'").get();
+  db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(body, tokenize = 'porter unicode61')`);
+  const body = (m: string) =>
+    `${m}.content || coalesce(' ' || (SELECT group_concat(substr(json_extract(value, '$.result'), 1, 1500), ' ') FROM json_each(${m}.meta, '$.calls')), '')` +
+    ` || coalesce(' ' || (SELECT group_concat(substr(json_extract(value, '$.result'), 1, 1500), ' ') FROM json_each(${m}.meta, '$.delegations')), '')`;
+  db.run(`CREATE TRIGGER IF NOT EXISTS messages_fts_add AFTER INSERT ON messages BEGIN INSERT INTO messages_fts (rowid, body) VALUES (NEW.id, ${body("NEW")}); END`);
+  db.run(`CREATE TRIGGER IF NOT EXISTS messages_fts_drop AFTER DELETE ON messages BEGIN DELETE FROM messages_fts WHERE rowid = OLD.id; END`);
+  if (fresh) db.run(`INSERT INTO messages_fts (rowid, body) SELECT id, ${body("messages")} FROM messages`);
+  // The saved-facts block this chat's prompt uses, frozen until summary_upto moves (memory_upto), so the cache holds.
+  addColumn("conversations", "memory", "TEXT");
+  addColumn("conversations", "memory_upto", "INTEGER NOT NULL DEFAULT -1");
+  // Watch tasks: a run task with a condition, the last check's outcome, and an optional end.
+  addColumn("tasks", "condition", "TEXT");
+  addColumn("tasks", "until_at", "INTEGER");
+  addColumn("tasks", "last_result", "TEXT");
+  addColumn("task_runs", "quiet", "INTEGER NOT NULL DEFAULT 0"); // a watch check that found nothing new: no notification
 
   db.run(
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",
@@ -260,6 +278,14 @@ export function openDb(path: string, { starters = false } = {}) {
       db.query("INSERT INTO conversations (bot_id, title) VALUES (?, ?) RETURNING *").get(botId, title) as Conversation,
     setContext: (messageId: number, context: string) =>
       db.run("UPDATE messages SET meta = json_set(coalesce(meta, '{}'), '$.context', ?) WHERE id = ?", [context, messageId]),
+    frozenMemory: (id: number, build: () => string) => {
+      const c = db.query("SELECT memory, memory_upto, summary_upto FROM conversations WHERE id = ?").get(id) as { memory: string | null; memory_upto: number; summary_upto: number } | null;
+      if (!c) return build();
+      if (c.memory !== null && c.memory_upto === c.summary_upto) return c.memory;
+      const m = build();
+      db.run("UPDATE conversations SET memory = ?, memory_upto = ? WHERE id = ?", [m, c.summary_upto, id]);
+      return m;
+    },
     setSummary: (id: number, summary: string, upto: number) =>
       db.run("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?", [summary, upto, id]),
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),

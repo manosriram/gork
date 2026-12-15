@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { openDb } from "./db";
-import { htmlToText, memoryGuide, runMemoryTool, runWebTool, webHttp, webSecrets, webTools } from "./web";
+import { htmlToText, manyMemories, memoryGuide, runMemoryTool, runWebTool, webHttp, webSecrets, webTools } from "./web";
 
 const realFetch = webHttp.fetch, realGet = webSecrets.get;
 afterEach(() => {
@@ -56,6 +56,40 @@ test("memory: remember, see it in every chat, forget; no secrets", () => {
   expect(runMemoryTool(db, call("forget", { id: 1 }))).toBe("Forgotten.");
   expect(runMemoryTool(db, call("forget", { id: 1 }))).toContain("no saved fact");
   expect(memoryGuide(db)).toContain("don't know any saved facts");
+});
+
+test("memory: facts change in place; past 60 the prompt keeps the 40 most used and recall finds the rest", () => {
+  const db = openDb(":memory:", { starters: true });
+  runMemoryTool(db, call("remember", { fact: "Lives in Indiranagar" }));
+  expect(runMemoryTool(db, call("update_memory", { id: 1, fact: "Lives in Koramangala" }))).toBe("Updated #1.");
+  expect(runMemoryTool(db, call("update_memory", { id: 1, fact: "Password is hunter2" }))).toContain("don't save");
+  expect(runMemoryTool(db, call("update_memory", { id: 9, fact: "x" }))).toContain("no saved fact #9");
+  expect(memoryGuide(db)).toContain("#1: Lives in Koramangala");
+
+  for (let i = 2; i <= 70; i++) runMemoryTool(db, call("remember", { fact: `Fact number ${i}` }));
+  runMemoryTool(db, call("remember", { fact: "Sister Priya's birthday is 4 March" }));
+  expect(manyMemories(db)).toBe(true);
+  // Equal timestamps sort by recency of use: make #1 old so it drops out of the prompt.
+  db.setSetting("memories", JSON.stringify(JSON.parse(db.getSetting("memories")!).map((m: any) => (m.id === 1 ? { ...m, at: 1, used: undefined } : m))));
+  const g = memoryGuide(db);
+  expect(g.match(/^#\d+:/gm)).toHaveLength(40);
+  expect(g).not.toContain("Koramangala");
+  expect(g).toContain("31 more saved facts: search them with recall");
+  expect(runMemoryTool(db, call("recall", { query: "where do I live" }))).toBe("#1: Lives in Koramangala");
+  expect(memoryGuide(db)).toContain("Koramangala"); // recalled, so it's back among the most used
+  expect(runMemoryTool(db, call("recall", { query: "dentist" }))).toContain("No saved fact");
+});
+
+test("a chat's memory block stays put until its summary moves, so the prompt cache holds", () => {
+  const db = openDb(":memory:", { starters: true });
+  const c = db.createConversation("gork");
+  runMemoryTool(db, call("remember", { fact: "Likes window seats" }));
+  const first = memoryGuide(db, c.id);
+  runMemoryTool(db, call("remember", { fact: "Vegetarian" }));
+  expect(memoryGuide(db, c.id)).toBe(first); // the tool result already told the model
+  expect(memoryGuide(db)).toContain("Vegetarian");
+  db.setSummary(c.id, "earlier stuff", 5);
+  expect(memoryGuide(db, c.id)).toContain("Vegetarian");
 });
 
 test("web_fetch keeps the article and drops the menus, header, footer and sidebars", async () => {

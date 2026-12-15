@@ -3,7 +3,7 @@ import { runTurn } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn } from "./llm";
 import { createServer } from "./main";
-import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
+import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
 
 const inAnHour = () => {
   const d = new Date(Date.now() + 3_600_000);
@@ -237,4 +237,66 @@ test("an app that connects mid-run gets the run and its progress so far, and the
     finish();
     srv.stop(true);
   }
+});
+
+const tool = (name: string, args: object) => ({ id: "t" + Math.random(), name, arguments: JSON.stringify(args) });
+
+test("a watch tells the user only when its condition comes true or what it finds changes, and stops at its end", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const gork = db.bot("gork")!;
+  expect(runTaskTool(db, gork, tool("schedule_task", { title: "Disk", action: "watch", details: "Check / on the homelab", at: inAnHour() })).result).toContain("needs a condition");
+  expect(runTaskTool(db, gork, tool("schedule_task", { title: "Disk", action: "watch", details: "Check / on the homelab", condition: "over 90% full", at: inAnHour() })).result).toContain("a watch task repeats");
+  const made = runTaskTool(db, gork, tool("schedule_task", { title: "Disk", action: "watch", details: "Check / on the homelab", condition: "over 90% full", cron: "*/30 * * * *", bot: "homelab" }));
+  expect(made.result).toContain("watching for: over 90% full");
+  const id = made.card!.id;
+  expect(store.task(id)).toMatchObject({ action: "run", condition: "over 90% full" });
+
+  const answers = ["Disk is at 71%.\nWATCH: no — 71% used", "WATCH: yes — 93% used", "WATCH: yes — 93% used", "**WATCH: yes** — 95% used"];
+  const prompts: string[] = [];
+  const sched = createScheduler(db, async (_bot, convId) => (prompts.push(db.messages(convId)[0].content), { text: answers[prompts.length - 1] }));
+  const seen: any[] = [];
+  const off = events.on((e) => e.type === "task_run" && e.run.status !== "running" && seen.push(e.run));
+  for (let i = 0; i < 4; i++) {
+    store.update(id, { next_run_at: Date.now() - 1 });
+    await sched.tick();
+  }
+  off();
+  expect(seen.map((r) => [r.quiet, r.summary])).toEqual([[1, "Not yet: 71% used"], [0, "Yes: 93% used"], [1, "Yes: 93% used"], [0, "Yes: 95% used"]]);
+  expect(seen[0].conversation_id).toBeNull(); // a quiet check's chat is gone
+  expect(seen[1].conversation_id).toBeGreaterThan(0);
+  expect(prompts[0]).toContain("This is the first check.");
+  expect(prompts[1]).toContain("not yet. Found: 71% used");
+  expect(prompts[2]).toContain("it was true. Found: 93% used");
+  expect(runTaskTool(db, gork, tool("task_history", { id })).result).toContain("ok, nothing new · Yes: 93% used");
+
+  // Past its end it stops instead of running.
+  store.update(id, { until_at: Date.now() - 1, next_run_at: Date.now() - 1 });
+  await sched.tick();
+  expect(prompts).toHaveLength(4);
+  expect(store.task(id)).toMatchObject({ enabled: 0, next_run_at: null });
+  expect(watchVerdict("no verdict here")).toBeNull();
+});
+
+test("tasks are changed, paused, resumed and run now in place, not cancelled and made again", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const gork = db.bot("gork")!;
+  const id = runTaskTool(db, gork, tool("schedule_task", { title: "Digest", action: "run", details: "Sum up my inbox", cron: "0 8 * * *", bot: "mail" })).card!.id;
+  expect(runTaskTool(db, gork, tool("update_task", { id, cron: "30 9 * * 1-5", title: "Weekday digest" })).result).toContain('Updated #1 "Weekday digest": Weekdays · 9:30 AM');
+  expect(runTaskTool(db, gork, tool("update_task", { id, condition: "x" })).result).toContain("only a watch task");
+  expect(runTaskTool(db, gork, tool("update_task", { id })).result).toContain("nothing to change");
+  expect(runTaskTool(db, db.bot("homelab")!, tool("pause_task", { id })).result).toContain("only change your own");
+  expect(runTaskTool(db, gork, tool("pause_task", { id })).result).toBe('Paused #1 "Weekday digest".');
+  expect(store.task(id)).toMatchObject({ enabled: 0, next_run_at: null });
+  expect(runTaskTool(db, gork, tool("resume_task", { id })).result).toContain("Resumed #1");
+  expect(store.task(id)!.next_run_at).toBeGreaterThan(Date.now());
+  expect(runTaskTool(db, gork, tool("task_history", { id })).result).toContain("hasn't run yet");
+
+  const ran: number[] = [];
+  createScheduler(db, async (_b, convId) => (ran.push(convId), { text: "3 new mails" }));
+  expect(runTaskTool(db, gork, tool("run_task_now", { id })).result).toContain("Started #1");
+  while (!store.lastRun(id) || store.lastRun(id)!.status === "running") await Bun.sleep(5);
+  expect(ran).toHaveLength(1);
+  expect(runTaskTool(db, gork, tool("task_history", { id })).result).toContain("ok · 3 new mails");
 });

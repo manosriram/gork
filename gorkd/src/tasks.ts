@@ -14,6 +14,11 @@ export type Task = {
   enabled: number;
   created_at: number;
   conversation_id?: number | null; // the chat it was made in: a reminder opens there
+  // A watch task: a run whose bot checks `condition` each time; it notifies only when that turns true or what it
+  // finds changes (`last_result` keeps the last check), and stops after `until_at`.
+  condition?: string | null;
+  until_at?: number | null;
+  last_result?: string | null;
 };
 export type TaskRun = {
   id: number;
@@ -24,6 +29,7 @@ export type TaskRun = {
   summary: string;
   conversation_id: number | null;
   message_id?: number | null; // where in that chat it starts: the app scrolls there
+  quiet?: number; // 1: a watch check with nothing new; the apps don't notify
 };
 
 // ---- Events: the app listens on /api/events to refresh and to show notifications ----
@@ -36,7 +42,9 @@ export type GorkEvent =
   | { type: "approval"; approval: Approval }
   | { type: "approval_done"; id: string; approved: boolean }
   | { type: "google_changed" }
-  | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> };
+  | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> }
+  // A bot telling the user something now (notify tool); urgent: a heads-up / time-sensitive notification.
+  | { type: "notify"; title: string; body: string; urgent: boolean; bot_id: string; conversation_id: number };
 const listeners = new Set<(e: GorkEvent) => void>();
 export const events = {
   emit: (e: GorkEvent) => listeners.forEach((l) => l(e)),
@@ -158,15 +166,22 @@ export function taskStore(db: Db) {
     view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), running: running.has(t.id) }),
     create: (t: Omit<Task, "id" | "enabled" | "created_at">) => {
       const row = q
-        .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
-        .get(t.bot_id, t.title, t.prompt, t.action, t.cron, t.run_at, t.next_run_at, Date.now(), t.conversation_id ?? null) as Task;
+        .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at, conversation_id, condition, until_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
+        .get(t.bot_id, t.title, t.prompt, t.action, t.cron, t.run_at, t.next_run_at, Date.now(), t.conversation_id ?? null, t.condition ?? null, t.until_at ?? null) as Task;
       events.emit({ type: "tasks_changed" });
       return row;
     },
-    update: (id: number, fields: Partial<Pick<Task, "title" | "prompt" | "cron" | "run_at" | "next_run_at" | "enabled">>) => {
+    update: (id: number, fields: Partial<Pick<Task, "title" | "prompt" | "cron" | "run_at" | "next_run_at" | "enabled" | "bot_id" | "condition" | "until_at" | "last_result">>) => {
       for (const [k, v] of Object.entries(fields)) q.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, [v as any, id]); // keys are fixed by the type
       events.emit({ type: "tasks_changed" });
       return task(id)!;
+    },
+    /** Pausing clears the next run; resuming a repeating task picks the next time from now. */
+    setEnabled: (t: Task, on: boolean) => {
+      const next = !on ? null : t.cron ? nextCron(t.cron) : t.run_at && t.run_at > Date.now() ? t.run_at : null;
+      for (const [k, v] of [["enabled", on ? 1 : 0], ["next_run_at", next]] as const) q.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, [v, t.id]);
+      events.emit({ type: "tasks_changed" });
+      return task(t.id)!;
     },
     remove: (id: number) => {
       const gone = q.run("DELETE FROM tasks WHERE id = ?", [id]).changes > 0;
@@ -182,8 +197,8 @@ export function taskStore(db: Db) {
 // ---- Tools bots use to schedule things ----
 
 export const TASKS_GUIDE = `When the user wants something later or on repeat ("remind me…", "every Monday…", "tomorrow at 9…"), use schedule_task.
-Use action "remind" for a plain reminder and "run" when a bot should actually do work at that time. Times are the user's local time.
-To change a task, cancel it and schedule a new one. After scheduling, confirm in one short sentence.`;
+Use action "remind" for a plain reminder, "run" when a bot should actually do work at that time, and "watch" to keep checking something and tell the user only when it comes true or changes ("tell me when tickets open", "ping me if the disk goes over 90%"): give the condition, a repeating cron, and until when it makes sense. Times are the user's local time.
+To change a task use update_task; pause_task, resume_task and run_task_now do what they say, and task_history shows how its runs went. After scheduling, confirm in one short sentence.`;
 
 export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
   const botIds = bot.is_master ? bots.map((b) => b.id) : [bot.id];
@@ -197,8 +212,10 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
           type: "object",
           properties: {
             title: { type: "string", description: 'Short name, e.g. "Pay rent" or "Morning inbox digest"' },
-            action: { type: "string", enum: ["remind", "run"], description: "remind: notify the user with `details`. run: a bot does `details` and reports back." },
+            action: { type: "string", enum: ["remind", "run", "watch"], description: "remind: notify the user with `details`. run: a bot does `details` and reports back. watch: a bot checks `details` each time and notifies only when `condition` comes true or what it finds changes." },
             details: { type: "string", description: "The reminder text, or full instructions for the bot (it won't see this chat)" },
+            condition: { type: "string", description: 'For watch: what to look out for, e.g. "tickets for the Coldplay Mumbai show are on sale"' },
+            until: { type: "string", description: 'For watch: stop checking after this local date-time, like "2026-12-31T23:59"' },
             cron: { type: "string", description: 'For repeating: 5-field cron in local time, e.g. "0 9 1 * *" = 9:00 on the 1st of every month' },
             at: { type: "string", description: 'For one time: local date-time like "2026-12-19T09:00"' },
             bot: { type: "string", enum: botIds, description: `Which bot runs it (default: ${bot.id})` },
@@ -219,10 +236,55 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
         parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] },
       },
     },
+    {
+      type: "function",
+      function: {
+        name: "update_task",
+        description: "Change a task: only the fields given change. A new cron or at reschedules it.",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "number" }, title: { type: "string" }, details: { type: "string" }, condition: { type: "string", description: "For a watch task" },
+            cron: { type: "string" }, at: { type: "string" }, until: { type: "string", description: 'For a watch task; "" removes it' },
+            bot: { type: "string", enum: botIds },
+          },
+          required: ["id"],
+        },
+      },
+    },
+    { type: "function", function: { name: "pause_task", description: "Pause a task until it's resumed.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
+    { type: "function", function: { name: "resume_task", description: "Resume a paused task from its next scheduled time.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
+    { type: "function", function: { name: "run_task_now", description: "Run a task now, outside its schedule.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
+    {
+      type: "function",
+      function: {
+        name: "task_history",
+        description: "A task's last runs: when, whether they worked, and what they found.",
+        parameters: { type: "object", properties: { id: { type: "number" }, limit: { type: "number", description: "Default 10, max 30" } }, required: ["id"] },
+      },
+    },
   ];
 }
 
-export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task"]);
+export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task", "update_task", "pause_task", "resume_task", "run_task_now", "task_history"]);
+
+/** Starts a task's run now; set by the scheduler (none in tests without one). */
+let runNow: ((t: Task) => void) | undefined;
+
+/** How a watch check came out: the bot ends its reply with "WATCH: yes — …" or "WATCH: no — …". */
+export function watchVerdict(text: string): { met: boolean; found: string } | null {
+  const m = [...text.matchAll(/^\**WATCH:?\**\s*(yes|no)\b\**[\s—–:-]*(.*)$/gim)].at(-1);
+  return m ? { met: m[1].toLowerCase() === "yes", found: m[2].trim().slice(0, 300) } : null;
+}
+const watchPrompt = (t: Task) => {
+  const last = t.last_result ? (JSON.parse(t.last_result) as { met: boolean; found: string; at: number }) : null;
+  return [
+    `Watch task "${t.title}": ${t.prompt}`,
+    `Check whether this is true now: ${t.condition}`,
+    last ? `Last check (${fmtTime(last.at)}): ${last.met ? "it was true" : "not yet"}. Found: ${last.found}` : "This is the first check.",
+    `Do the check, then end your reply with one line: "WATCH: yes — <what you found, in one line>" if it's true now, or "WATCH: no — <what you found>" if not. Say what you found the same way each time, so a change shows.`,
+  ].join("\n");
+};
 
 /** Runs a task tool call. Returns the text the model sees and, for new tasks, a card for the chat. */
 export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: number): { result: string; card?: TaskCard } {
@@ -238,7 +300,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
     if (!all.length) return { result: "No tasks scheduled." };
     return {
       result: all
-        .map((t) => `#${t.id} "${t.title}" (${t.action}, ${t.bot_id}) · ${describe(t)}${t.enabled ? "" : " · paused"}${t.next_run_at ? ` · next ${fmtTime(t.next_run_at)}` : " · done"}`)
+        .map((t) => `#${t.id} "${t.title}" (${t.condition ? "watch" : t.action}, ${t.bot_id}) · ${describe(t)}${t.condition ? ` · watching for: ${t.condition}${t.until_at ? ` until ${fmtTime(t.until_at)}` : ""}` : ""}${t.enabled ? "" : " · paused"}${t.next_run_at ? ` · next ${fmtTime(t.next_run_at)}` : " · done"}`)
         .join("\n"),
     };
   }
@@ -248,20 +310,83 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
     store.remove(t.id);
     return { result: `Cancelled #${t.id} "${t.title}".` };
   }
+  if (["update_task", "pause_task", "resume_task", "run_task_now", "task_history"].includes(call.name)) {
+    const t = store.task(Number(args.id));
+    if (!t) return { result: `Error: no task #${args.id}; list_tasks shows them` };
+    if (!bot.is_master && t.bot_id !== bot.id) return { result: "Error: you can only change your own tasks" };
+    switch (call.name) {
+      case "pause_task":
+        if (!t.enabled) return { result: `#${t.id} "${t.title}" is already paused.` };
+        store.setEnabled(t, false);
+        return { result: `Paused #${t.id} "${t.title}".` };
+      case "resume_task": {
+        if (t.enabled) return { result: `#${t.id} "${t.title}" isn't paused.` };
+        const on = store.setEnabled(t, true);
+        return { result: on.next_run_at ? `Resumed #${t.id} "${t.title}". Next: ${fmtTime(on.next_run_at)}.` : `Resumed #${t.id}, but its one time has passed; give it a new time with update_task.` };
+      }
+      case "run_task_now":
+        if (!runNow) return { result: "Error: the scheduler isn't running here, so tasks can't run now" };
+        if (!t.cron) store.update(t.id, { next_run_at: null }); // a one-time task counts as done after this
+        runNow(t);
+        return { result: `Started #${t.id} "${t.title}". ${t.action === "remind" ? "The reminder goes out now." : "It runs in its own chat; the user is told when it's done."}` };
+      case "task_history": {
+        const runs = store.runs(t.id, Math.min(30, Math.max(1, Number(args.limit) || 10)));
+        if (!runs.length) return { result: `#${t.id} "${t.title}" hasn't run yet.${t.next_run_at ? ` Next: ${fmtTime(t.next_run_at)}.` : ""}` };
+        return { result: [`#${t.id} "${t.title}", newest first:`, ...runs.map((r) => `${fmtTime(r.started_at)} · ${r.status === "ok" ? (r.quiet ? "ok, nothing new" : "ok") : r.status}${r.summary ? ` · ${r.summary.replace(/\s+/g, " ").slice(0, 200)}` : ""}`)].join("\n") };
+      }
+    }
+    // update_task
+    const fields: Parameters<typeof store.update>[1] = {};
+    for (const [k, col] of [["title", "title"], ["details", "prompt"], ["condition", "condition"]] as const)
+      if (typeof args[k] === "string" && (args[k] as string).trim()) fields[col] = (args[k] as string).trim().slice(0, k === "title" ? 80 : 4000);
+    if (fields.condition && !t.condition) return { result: "Error: only a watch task has a condition; schedule a new watch task instead" };
+    if (args.cron !== undefined || args.at !== undefined) {
+      const sched = checkSchedule(args);
+      if (typeof sched === "string") return { result: `Error: ${sched}` };
+      Object.assign(fields, sched, { enabled: 1 });
+    }
+    if (args.until !== undefined) {
+      if (args.until === "") fields.until_at = null;
+      else {
+        const u = parseAt(String(args.until));
+        if (typeof u === "string") return { result: `Error: until: ${u}` };
+        fields.until_at = u;
+      }
+    }
+    if (args.bot !== undefined) {
+      if (!bot.is_master && args.bot !== bot.id) return { result: "Error: you can only schedule tasks for yourself" };
+      if (!db.bot(String(args.bot))) return { result: `Error: no bot "${args.bot}"` };
+      fields.bot_id = String(args.bot);
+    }
+    if (!Object.keys(fields).length) return { result: "Error: nothing to change; give title, details, condition, cron, at, until or bot" };
+    const u = store.update(t.id, fields);
+    return { result: `Updated #${u.id} "${u.title}": ${describe(u)}${u.next_run_at ? `. Next: ${fmtTime(u.next_run_at)}` : ""}.`, card: { id: u.id, title: u.title, action: u.action, when: describe(u) } };
+  }
   // schedule_task
   const title = typeof args.title === "string" ? args.title.trim().slice(0, 80) : "";
   const details = typeof args.details === "string" ? args.details.trim() : "";
   if (!title || !details) return { result: "Error: title and details are required" };
-  if (args.action !== "remind" && args.action !== "run") return { result: 'Error: action must be "remind" or "run"' };
+  if (args.action !== "remind" && args.action !== "run" && args.action !== "watch") return { result: 'Error: action must be "remind", "run" or "watch"' };
+  const watch = args.action === "watch";
+  const condition = typeof args.condition === "string" ? args.condition.trim().slice(0, 1000) : "";
+  if (watch && !condition) return { result: "Error: a watch task needs a condition: what to look out for" };
+  if (watch && typeof args.cron !== "string") return { result: 'Error: a watch task repeats: give a cron, like "*/30 * * * *" for every half hour' };
+  let until_at: number | null = null;
+  if (watch && typeof args.until === "string" && args.until.trim()) {
+    const u = parseAt(args.until.trim());
+    if (typeof u === "string") return { result: `Error: until: ${u}` };
+    until_at = u;
+  }
   const owner = args.bot === undefined ? bot.id : String(args.bot);
   if (!bot.is_master && owner !== bot.id) return { result: "Error: you can only schedule tasks for yourself" };
   if (!db.bot(owner)) return { result: `Error: no bot "${owner}"` };
   const sched = checkSchedule(args);
   if (typeof sched === "string") return { result: `Error: ${sched}` };
-  const t = store.create({ bot_id: owner, title, prompt: details, action: args.action, ...sched, conversation_id: conversationId ?? null });
+  // A watch is a run with a condition.
+  const t = store.create({ bot_id: owner, title, prompt: details, action: watch ? "run" : (args.action as Task["action"]), ...sched, conversation_id: conversationId ?? null, condition: watch ? condition : null, until_at });
   const when = describe(t);
   return {
-    result: `Scheduled #${t.id} "${t.title}": ${when}. Next: ${fmtTime(t.next_run_at!)}.`,
+    result: `Scheduled #${t.id} "${t.title}": ${when}${watch ? `, watching for: ${condition}${until_at ? ` until ${fmtTime(until_at)}` : ""}` : ""}. Next: ${fmtTime(t.next_run_at!)}.`,
     card: { id: t.id, title: t.title, action: t.action, when },
   };
 }
@@ -290,8 +415,9 @@ export function createScheduler(db: Db, runBot: RunBot) {
     let messageId: number | null = null;
     if (t.action === "run" && bot) {
       conversationId = db.createConversation(bot.id, t.title).id;
-      messageId = db.addMessage(conversationId, "user", `Scheduled task "${t.title}":\n${t.prompt}`).id;
+      messageId = db.addMessage(conversationId, "user", t.condition ? watchPrompt(t) : `Scheduled task "${t.title}":\n${t.prompt}`).id;
     }
+    let quiet = 0;
     let run = q
       .query("INSERT INTO task_runs (task_id, started_at, status, conversation_id, message_id) VALUES (?, ?, 'running', ?, ?) RETURNING *")
       .get(t.id, Date.now(), conversationId, messageId) as TaskRun;
@@ -302,6 +428,20 @@ export function createScheduler(db: Db, runBot: RunBot) {
         const out = await runBot(bot, conversationId!);
         summary = out.text || out.error || "Finished without a reply.";
         if (out.error) status = "error";
+        // A watch tells the user only when its condition comes true, or what it finds changes while it's true.
+        const v = t.condition && !out.error ? watchVerdict(out.text) : null;
+        if (v) {
+          const last = t.last_result ? (JSON.parse(t.last_result) as { met: boolean; found: string }) : null;
+          const news = v.met && (!last?.met || last.found !== v.found);
+          store.update(t.id, { last_result: JSON.stringify({ ...v, at: Date.now() }) });
+          summary = `${v.met ? "Yes" : "Not yet"}: ${v.found}`;
+          if (!news) {
+            // Nothing to tell: no notification, and its chat goes (the run keeps what it found).
+            quiet = 1;
+            db.raw.run("DELETE FROM conversations WHERE id = ?", [conversationId]);
+            conversationId = messageId = null;
+          }
+        }
       }
     } catch (e) {
       status = "error";
@@ -310,8 +450,8 @@ export function createScheduler(db: Db, runBot: RunBot) {
       running.delete(t.id);
     }
     run = q
-      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ? WHERE id = ? RETURNING *")
-      .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, run.id) as TaskRun;
+      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ? WHERE id = ? RETURNING *")
+      .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, run.id) as TaskRun;
     if (status === "error") scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });
@@ -334,6 +474,11 @@ export function createScheduler(db: Db, runBot: RunBot) {
     const runs: Promise<unknown>[] = [];
     for (const t of due) {
       if (running.has(t.id)) continue;
+      // A watch past its end stops instead of running.
+      if (t.until_at && now > t.until_at) {
+        store.update(t.id, { enabled: 0, next_run_at: null });
+        continue;
+      }
       let next: number | null = null;
       if (t.cron) {
         try {
@@ -356,6 +501,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     }
   }
 
+  runNow = (t) => void execute(t);
   let timer: ReturnType<typeof setInterval> | undefined;
   return {
     tick,
