@@ -81,6 +81,7 @@ struct Message: Codable, Identifiable, Hashable {
     var steps: [Step]? = nil
     var stopped: Bool? = nil
     var files: [FileRef]? = nil
+    var plan: [PlanStep]? = nil
     var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
 
     /// When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise.
@@ -117,6 +118,12 @@ struct Step: Codable, Hashable, Identifiable {
     let label: String
     let status: String // running | done | error
     var detail: String? = nil
+}
+
+/// One line of a bot's checklist for a long job (update_plan).
+struct PlanStep: Codable, Hashable {
+    let title: String
+    let status: String // pending | doing | done
 }
 
 /// A command a bot ran or wants to run. `approval` is set while it waits for a yes.
@@ -242,6 +249,8 @@ struct StreamEvent: Decodable {
     let shell: ShellCard?
     let step: Step?
     let browser: BrowserLive?
+    /// A bot's checklist, whole, each time it changes.
+    let plan: [PlanStep]?
 
     struct DelegateDelta: Decodable {
         let id: String

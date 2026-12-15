@@ -103,6 +103,11 @@ data class Step(val id: String, val label: String, val status: String, val detai
     }
 }
 
+/** One line of a bot's checklist for a long job (update_plan): pending, doing or done. */
+data class PlanStep(val title: String, val status: String) {
+    companion object { fun of(j: JSONObject) = PlanStep(j.optString("title"), j.optString("status", "pending")) }
+}
+
 /** A file attached to a chat message, stored on gorkd at [url] (/api/files/…). */
 data class FileRef(val name: String, val url: String, val size: Long) {
     fun json() = JSONObject().put("name", name).put("url", url).put("size", size)
@@ -115,14 +120,14 @@ data class Delegation(val id: String, val bot: String, val task: String, val con
 }
 
 data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null,
-               val delegations: List<Delegation> = emptyList()) {
+               val delegations: List<Delegation> = emptyList(), val plan: List<PlanStep> = emptyList()) {
     /** When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise. */
     fun time(c: android.content.Context): String? = at?.let {
         if (android.text.format.DateUtils.isToday(it)) android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(it))
         else android.text.format.DateUtils.formatDateTime(c, it, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
     }
     companion object {
-        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of))
+        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of), j.optJSONArray("plan").list(PlanStep::of))
         // gorkd stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53".
         private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
     }
