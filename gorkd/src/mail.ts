@@ -282,7 +282,7 @@ export const hasEmail = (bot: Bot) => !!bot.is_master || bot.skills.includes("em
 
 export function mailGuide(db: Db) {
   const list = mailAccounts(db);
-  if (!list.length) return "No email accounts are connected yet. If the user asks for email, tell them to add one in Settings › Email.";
+  if (!list.length) return "No email accounts are connected yet. If the user asks for email, tell them to add one in Integrations › Email on the Mac (Settings › Email on Android).";
   return `Email accounts you can use (pass the id as "account"):\n${list.map((a) => `- ${a.id} (${a.label})`).join("\n")}
 Search before reading; read a message before replying to it. Prefer drafting when the user hasn't clearly asked to send.
 Sending, and moving mail to the Trash, may wait for the user's OK. Never send to anyone the user didn't ask you to write to.
@@ -358,7 +358,7 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
   const pick = (id: unknown) => accounts.find((x) => x.id === String(id ?? "").toLowerCase());
   const pass = async (acct: MailAccount) => {
     const p = await mailSecrets.get(acct.id);
-    if (!p) throw new Error(`no password stored for ${acct.id}; reconnect it in Settings › Email`);
+    if (!p) throw new Error(`no password stored for ${acct.id}; reconnect it in Integrations › Email on the Mac`);
     return p;
   };
   const mailbox = typeof a.mailbox === "string" && a.mailbox.trim() ? a.mailbox.trim() : "INBOX";

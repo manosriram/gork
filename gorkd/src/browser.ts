@@ -210,7 +210,7 @@ export async function runBrowserTool(
       case "browser_pay": {
         if (!db || !hasPayments(bot)) return { result: "Error: this bot can't make payments (it needs the Payments skill)" };
         const saved = cardByHandle(db, String(a.card ?? ""));
-        if (!saved) return { result: `Error: no card "${a.card}". Saved cards: ${db.cards().map(handle).join(", ") || "none (the user adds them in Settings › Cards)"}` };
+        if (!saved) return { result: `Error: no card "${a.card}". Saved cards: ${db.cards().map(handle).join(", ") || "none (the user adds them in Integrations › Payment cards)"}` };
         const missing = ["number_ref", "cvc_ref", "pay_ref"].filter((k) => !a[k]);
         if (missing.length || !(a.expiry_ref || (a.month_ref && a.year_ref))) return { result: `Error: give the refs of the card form's fields: ${[...missing, ...(a.expiry_ref || (a.month_ref && a.year_ref) ? [] : ["expiry_ref (or month_ref and year_ref)"])].join(", ")}` };
         const refs = ["number_ref", "cvc_ref", "pay_ref", "expiry_ref", "month_ref", "year_ref", "name_ref"].filter((k) => a[k]);

@@ -1,7 +1,7 @@
 import LocalAuthentication
 import SwiftUI
 
-// MARK: - Payment cards (Settings › Cards)
+// MARK: - Payment cards (Integrations › Payment cards)
 // gorkd seals the number, code and expiry (AES-256-GCM); the app only ever gets back the label, brand, last 4 and expiry.
 
 struct PaymentCard: Codable, Identifiable { let id: Int; let label: String; let brand: String; let last4: String; let exp: String; let handle: String }

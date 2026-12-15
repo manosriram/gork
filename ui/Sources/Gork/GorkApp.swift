@@ -34,7 +34,7 @@ struct GorkApp: App {
 // with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, bots, tasks, chat(String), settings }
+    enum Route: Hashable { case home, bots, tasks, integrations, chat(String), settings }
 
     @Published var bots: [Bot] = []
     @Published var route: Route = .home
@@ -83,6 +83,7 @@ final class RootModel: ObservableObject {
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
         case "tasks": route = .tasks
+        case "integrations": route = .integrations
         case "settings": route = .settings
         case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
@@ -272,6 +273,8 @@ struct Shell: View {
                 }
             case .tasks:
                 TasksPage()
+            case .integrations:
+                IntegrationsPage()
             case .chat(let id):
                 if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
             case .bots:
@@ -339,6 +342,7 @@ private struct Sidebar: View {
                 navRow("Home", icon: "house", on: root.route == .home) { root.route = .home }
                 navRow("Bots", icon: "square.grid.2x2", on: root.route == .bots) { root.route = .bots }
                 navRow("Tasks", icon: "checklist", on: root.route == .tasks) { root.route = .tasks }
+                navRow("Integrations", icon: "puzzlepiece.extension", on: root.route == .integrations) { root.route = .integrations }
                 navRow("Settings", icon: "gearshape", on: root.route == .settings) { root.route = .settings }
             }
 

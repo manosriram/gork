@@ -112,7 +112,7 @@ async function accessToken(db: Db, email: string): Promise<string> {
   if (c && c.until > Date.now()) return c.token;
   const client = await googleClient();
   const refresh = await gsecrets.get(`google:${email}`);
-  if (!client || !refresh) throw new Error(`${email} isn't connected; connect it in Settings › Google`);
+  if (!client || !refresh) throw new Error(`${email} isn't connected; connect it in Integrations › Google on the Mac`);
   const res = await ghttp.fetch(TOKEN, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -123,7 +123,7 @@ async function accessToken(db: Db, email: string): Promise<string> {
     if (t.error === "invalid_grant") {
       saveAccounts(db, googleAccounts(db).map((a) => (a.email === email ? { ...a, needs_reconnect: true } : a)));
       events.emit({ type: "google_changed" });
-      throw new Error(`Google signed ${email} out; the user needs to reconnect it in Settings › Google`);
+      throw new Error(`Google signed ${email} out; the user needs to reconnect it in Integrations › Google on the Mac`);
     }
     throw new Error(t.error_description ?? t.error ?? `Google said ${res.status}`);
   }
@@ -142,7 +142,7 @@ async function gcal(db: Db, email: string, method: string, path: string, body?: 
   if (res.status === 403 && /insufficient.*scope/i.test(j.error?.message ?? "")) {
     saveAccounts(db, googleAccounts(db).map((a) => (a.email === email ? { ...a, needs_reconnect: true } : a)));
     events.emit({ type: "google_changed" });
-    throw new Error(`${email} didn't allow calendar access. The user needs to click Reconnect in Settings › Google and tick the calendar box.`);
+    throw new Error(`${email} didn't allow calendar access. The user needs to click Reconnect in Integrations › Google on the Mac and tick the calendar box.`);
   }
   if (!res.ok) throw new Error(j.error?.message ?? `Google Calendar said ${res.status}`);
   return j;
@@ -155,7 +155,7 @@ const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function calendarGuide(db: Db) {
   const list = googleAccounts(db);
-  if (!list.length) return "No calendar is connected yet. If the user asks about their calendar, tell them to connect Google in Settings › Google.";
+  if (!list.length) return "No calendar is connected yet. If the user asks about their calendar, tell them to connect Google in Integrations › Google on the Mac.";
   return `Google Calendar accounts (pass the email as "account"): ${list.map((a) => a.email).join(", ")}.
 "Calendar" (or "calender") always means the user's Google Calendar, never the macOS Calendar app or any other.
 Whenever the user mentions their calendar, events, meetings, appointments or schedule, use the calendar_* tools yourself first: not reminders (schedule_task), not the shell, and don't hand it to another bot.
