@@ -117,7 +117,7 @@ test("Gork is told to use the bots that have the skill, and only the bots that e
   db.addMessage(convo.id, "user", "hi");
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
   expect(system).toContain("delegate to that bot right away");
-  expect(system).toContain("never invent, create or suggest new bots");
+  expect(system).toContain("don't create or suggest new bots unless the user asks");
 });
 
 test("auto mode runs changing commands without asking, but key files still need a yes", async () => {

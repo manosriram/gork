@@ -933,7 +933,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: Reply.gap) {
-                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone"][card.kind ?? ""] ?? "terminal")
+                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone", "bots": "person.2"][card.kind ?? ""] ?? "terminal")
                     .font(.ui(size: 13, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
