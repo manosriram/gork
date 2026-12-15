@@ -29,6 +29,8 @@ final class ChatModel: ObservableObject {
     /// The bot's browser tab, shown beside the chat while it's in use.
     @Published var page: BrowserLive?
     @Published var pageImage: NSImage?
+    /// The chat the page showed up in: a helper's page has the helper's conversation id, but belongs here.
+    var pageChat: Int?
     @Published var sending = false
     @Published var input = ""
     @Published var error: String?
@@ -205,9 +207,11 @@ final class ChatModel: ObservableObject {
 
     private func showPage(_ b: BrowserLive) {
         page = b
+        pageChat = current
         Task {
             guard let data = try? await API.data("api/browser/\(b.conversation_id)"), let img = NSImage(data: data), page?.v == b.v else { return }
             pageImage = img
+            BrowserViewer.shared.show(b, img) // keeps the big window live too
         }
     }
 
@@ -339,7 +343,7 @@ struct ChatView: View {
             .frame(maxWidth: 820)
             .frame(maxWidth: .infinity)
         }
-            if let page = model.page, page.conversation_id == model.current {
+            if let page = model.page, model.pageChat == model.current {
                 Rectangle().fill(t.line).frame(width: 1)
                 BrowserPanel(page: page, image: model.pageImage, working: model.sending) { model.page = nil }
             }
@@ -1017,9 +1021,59 @@ private struct ActivityLine: View {
     }
 }
 
+/// What the big browser window shows: the latest page from whichever chat last updated it.
+@MainActor
+final class BrowserViewer: ObservableObject {
+    static let shared = BrowserViewer()
+    @Published var page: BrowserLive?
+    @Published var image: NSImage?
+    func show(_ p: BrowserLive, _ i: NSImage) { page = p; image = i }
+}
+
+/// The big browser window: the live screenshot edge to edge, a hairline border, a close button on hover. Esc closes.
+struct BrowserWindow: View {
+    @EnvironmentObject private var v: BrowserViewer
+    @Environment(\.dismissWindow) private var dismiss
+    @State private var hover = false
+
+    var body: some View {
+        Group {
+            if let image = v.image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                ProgressView().frame(width: 400, height: 280)
+            }
+        }
+        .frame(minWidth: 480, minHeight: 320)
+        .background(.black)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+        .overlay(alignment: .topTrailing) {
+            if hover {
+                Button { dismiss(id: "browser") } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24)
+                        .background(.black.opacity(0.6), in: Circle()).foregroundStyle(.white)
+                }
+                .buttonStyle(.plain).padding(10).help("Close")
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if hover, let p = v.page {
+                Text(p.url).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white).padding(10)
+            }
+        }
+        .onHover { hover = $0 }
+        .onKeyPress(.escape) { dismiss(id: "browser"); return .handled }
+        .focusable().focusEffectDisabled()
+    }
+}
+
 /// The bot's browser tab, beside the chat: the latest screenshot and where it is.
 private struct BrowserPanel: View {
     @Environment(\.theme) private var t
+    @Environment(\.openWindow) private var openWindow
     let page: BrowserLive
     let image: NSImage?
     let working: Bool
@@ -1044,6 +1098,12 @@ private struct BrowserPanel: View {
             Group {
                 if let image {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                        .onTapGesture {
+                            BrowserViewer.shared.show(page, image)
+                            openWindow(id: "browser")
+                        }
+                        .pointerCursor()
+                        .help("Open big")
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }

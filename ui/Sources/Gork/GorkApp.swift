@@ -24,6 +24,15 @@ struct GorkApp: App {
                 Button("Settings…") { root.route = .settings }.keyboardShortcut(",")
             }
         }
+        // The bot's browser, big: opened by clicking the browser view in a chat. Just the page, a hairline round it.
+        Window("Browser", id: "browser") {
+            BrowserWindow().environmentObject(BrowserViewer.shared)
+        }
+        .windowStyle(.plain)
+        .windowBackgroundDragBehavior(.enabled)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1280, height: 860)
+        .defaultWindowPlacement { _, ctx in WindowPlacement(.center, size: CGSize(width: min(1280, ctx.defaultDisplay.visibleRect.width * 0.85), height: min(860, ctx.defaultDisplay.visibleRect.height * 0.85))) }
     }
 
     private func applyAppearance() {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserConfig, browserShot, closeBrowser, runBrowserTool } from "./browser";
+import { browserConfig, browserShot, closeBrowser, runBrowserTool, BOT_WALL } from "./browser";
 import type { Bot } from "./db";
 import { approvals, type ShellCard } from "./shell";
 
@@ -62,3 +62,9 @@ test("bad refs and urls come back as errors", async () => {
   expect((await run(bot(), "browser_click", { element: "x" })).result).toBe("Error: ref is required");
   expect((await run(bot(), "browser_open", { url: "file:///etc/passwd" })).result).toBe("Error: only http(s) pages can be opened");
 }, 60_000);
+
+test("bot checks are spotted so the model hands over instead of retrying", () => {
+  for (const s of ["Just a moment...", "Verify you are human", "Press & Hold to confirm you are a human", "Our systems have detected unusual traffic", "Please complete the CAPTCHA"])
+    expect(BOT_WALL.test(s)).toBe(true);
+  for (const s of ["Book a table for two", "Search flights", "Your order is confirmed"]) expect(BOT_WALL.test(s)).toBe(false);
+});

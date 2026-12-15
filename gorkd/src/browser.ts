@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import type { Subprocess } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
@@ -11,10 +12,33 @@ import type { Db } from "./db";
 // One Chrome with its own profile (logins stick between runs), one tab per conversation.
 export const browserConfig = {
   profile: process.env.GORK_BROWSER_PROFILE ?? join(process.env.GORK_DATA ?? join(homedir(), ".gork"), "chrome"),
-  // Headless when asked, or on a Linux machine with no screen (a VM or homelab box).
-  headless: process.env.GORK_BROWSER_HEADLESS === "1" || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
+  // Headless only when asked, or on a Linux box with no screen and no Xvfb to make one. Headless is the loudest bot signal.
+  headless: process.env.GORK_BROWSER_HEADLESS === "1",
+  noScreen: process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY,
+  // Language and time zone the browser reports: they should fit the connection's country. Default: this machine's.
+  locale: process.env.GORK_BROWSER_LOCALE ?? (process.env.LANG?.match(/^([a-z]{2})_([A-Z]{2})/)?.slice(1).join("-") || undefined),
+  timezoneId: process.env.GORK_BROWSER_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   idleMs: 15 * 60_000,
 };
+
+// A screenless Linux box (homelab): run Chrome headed on a virtual screen, and share that screen over VNC on
+// localhost, so the user can step in (a captcha, a login) through an ssh tunnel.
+const DISPLAY_NUM = ":99";
+let xvfb: Subprocess | undefined, vnc: Subprocess | undefined;
+export let virtualScreen = false;
+async function screen(): Promise<string | undefined> {
+  if (!browserConfig.noScreen || browserConfig.headless || !Bun.which("Xvfb")) return undefined;
+  if (!xvfb || xvfb.exitCode !== null) {
+    xvfb = Bun.spawn(["Xvfb", DISPLAY_NUM, "-screen", "0", "1280x900x24", "-nolisten", "tcp"], { stdout: "ignore", stderr: "ignore" });
+    // Up in well under a second; one already running on :99 (an earlier gorkd) is fine too.
+    for (let i = 0; i < 30 && !existsSync(`/tmp/.X11-unix/X${DISPLAY_NUM.slice(1)}`); i++) await Bun.sleep(100);
+    if (Bun.which("x11vnc") && (!vnc || vnc.exitCode !== null))
+      vnc = Bun.spawn(["x11vnc", "-display", DISPLAY_NUM, "-localhost", "-nopw", "-forever", "-shared", "-quiet"], { stdout: "ignore", stderr: "ignore" });
+  }
+  virtualScreen = true;
+  return DISPLAY_NUM;
+}
+process.on("exit", () => { vnc?.kill(); xvfb?.kill(); });
 
 // Installed browsers to try after Chrome, in order: Helium, Brave, then a system Chromium (Linux).
 const BROWSERS = ["/Applications/Helium.app/Contents/MacOS/Helium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
@@ -27,7 +51,17 @@ const shots = new Map<number, { jpeg: Buffer; live: BrowserLive }>();
 
 function context(): Promise<BrowserContext> {
   ctx ??= (async () => {
-    const opts = { headless: browserConfig.headless, viewport: { width: 1280, height: 860 }, args: ["--no-first-run", "--no-default-browser-check"] };
+    const display = await screen();
+    const opts = {
+      headless: browserConfig.headless || (browserConfig.noScreen && !display),
+      viewport: { width: 1280, height: 860 },
+      // Playwright's --enable-automation tells every page a script drives it (navigator.webdriver): leave it off.
+      ignoreDefaultArgs: ["--enable-automation"],
+      args: ["--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled"],
+      locale: browserConfig.locale,
+      timezoneId: browserConfig.timezoneId,
+      ...(display ? { env: { ...process.env, DISPLAY: display } } : {}),
+    };
     // A real browser (fewer bot walls): GORK_BROWSER_PATH, else Chrome, else Brave or system Chromium, else Playwright's own.
     const tries = [
       ...(process.env.GORK_BROWSER_PATH ? [{ executablePath: process.env.GORK_BROWSER_PATH }] : []),
@@ -79,6 +113,17 @@ async function pageFor(conversationId: number): Promise<Page> {
 }
 
 export const browserShot = (conversationId: number) => shots.get(conversationId);
+
+// Actions at machine speed get flagged: leave a short, uneven pause between steps on the same tab.
+const lastStep = new WeakMap<Page, number>();
+async function pace(page: Page) {
+  const wait = (lastStep.get(page) ?? 0) + 500 + Math.random() * 900 - Date.now();
+  if (wait > 0) await Bun.sleep(wait);
+  lastStep.set(page, Date.now());
+}
+
+/** A bot check or block page: the model should hand over to the user, not retry. */
+export const BOT_WALL = /captcha|verify (that )?you('| a)re (a )?human|are you a robot|unusual traffic|you have been blocked|access denied|press (and|&) hold|just a moment\.\.\.|checking your browser|attention required|security check/i;
 
 async function settle(page: Page) {
   await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
@@ -204,8 +249,13 @@ export async function runBrowserTool(
       await settle(page);
       await capture(conversationId, page, live);
       if (shown) card((shown = { ...shown, status: "done", output: "Done" }));
-      return { result: `${result}\n\n${await snapshot(page)}`, card: shown };
+      const snap = await snapshot(page);
+      const wall = BOT_WALL.test(snap.slice(0, 3000))
+        ? "\n\nThis looks like a bot check or block page. Don't retry, reload or work around it: call browser_ask_user now so the user can pass it, then read the page again."
+        : "";
+      return { result: `${result}${wall}\n\n${snap}`, card: shown };
     };
+    if (call.name !== "browser_read" && call.name !== "browser_ask_user") await pace(page);
     switch (call.name) {
       case "browser_pay": {
         if (!db || !hasPayments(bot)) return { result: "Error: this bot can't make payments (it needs the Payments skill)" };
@@ -282,7 +332,7 @@ export async function runBrowserTool(
       case "browser_ask_user": {
         if (signal?.aborted) return { result: "Stopped." };
         await page.bringToFront().catch(() => {});
-        const c: ShellCard = { id: call.id, kind: "handoff", command: `${String(a.reason ?? "Your turn in the browser")}\nOn: ${page.url()}`, reason: "Your turn in the Gork Chrome window", status: "running" };
+        const c: ShellCard = { id: call.id, kind: "handoff", command: `${String(a.reason ?? "Your turn in the browser")}\nOn: ${page.url()}`, reason: virtualScreen ? "Your turn in the Gork browser: it's on the server's virtual screen. Run ssh -L 5901:localhost:5900 <server>, then open vnc://localhost:5901" : "Your turn in the Gork Chrome window", status: "running" };
         const ok = await ask(bot, c, conversationId, card);
         if (!ok) return { result: "The user cancelled. Stop and tell them what's left to do.", card: { ...c, status: "denied" } };
         shown = c;

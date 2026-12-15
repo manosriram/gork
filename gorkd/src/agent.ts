@@ -426,6 +426,8 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     conversationId: convo.id,
     send: (e: any) => {
       if (e.delta) o.send({ delegateDelta: { id: d.id, delta: e.delta } });
+      // Its browser shows in Gork's chat too: the page is the helper's, the screenshot is fetched by its conversation id.
+      if (e.browser) o.send({ browser: e.browser });
       // The helper's steps go out tagged with the handoff, for its own chat's live view; Gork's chat shows only the handoff card.
       if (e.step) o.send({ step: { ...e.step, id: `${d.id}/${e.step.id}`, label: `${target.name}: ${e.step.label}` } });
     },
