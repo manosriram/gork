@@ -1,6 +1,10 @@
 import type { Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { secrets } from "./secrets";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pdfText } from "./filetools";
 
 // ---- Web search (Brave Search API) and plain page reads ----
 
@@ -16,18 +20,26 @@ export const webHttp = { fetch: (url: string, init?: RequestInit) => fetch(url, 
 const PAGE_CAP = 15_000;
 const BYTES_CAP = 3_000_000;
 
-/** Visible text of an HTML page: scripts, styles and hidden bits dropped, whitespace squeezed. */
+/** Visible text of an HTML page: scripts, styles and hidden bits dropped, whitespace squeezed. The page's main content
+ *  only: inside its <article> or <main> when it has one, and never its nav, header, footer or aside. */
 export async function htmlToText(html: string): Promise<{ title: string; text: string }> {
   let title = "";
   const parts: string[] = [];
   let skip = 0;
-  const SKIP = "script,style,noscript,svg,template,iframe,head,title";
+  // With an <article> or <main>, text outside it is menus and links; without one, everything (but the chrome) counts.
+  const focus = /<(article|main)[\s>]/i.test(html);
+  let inside = 0;
+  const SKIP = "script,style,noscript,svg,template,iframe,head,title,nav,header,footer,aside";
   const BLOCK = "p,div,li,tr,h1,h2,h3,h4,h5,h6,br,section,article,header,footer,td,th,blockquote,pre";
+  const count = (e: { onEndTag(f: () => void): void }, dec: () => void) => {
+    try { e.onEndTag(dec); } catch { dec(); } // a void or self-closed tag has no end
+  };
   await new HTMLRewriter()
     .on("title", { text: (t) => void (title += t.text) })
-    .on(SKIP, { element: (e) => { skip++; e.onEndTag(() => void skip--); } })
+    .on("article,main", { element: (e) => { inside++; count(e, () => void inside--); } })
+    .on(SKIP, { element: (e) => { skip++; count(e, () => void skip--); } })
     .on(BLOCK, { element: () => void parts.push("\n") })
-    .onDocument({ text: (t) => void (skip || parts.push(t.text)) })
+    .onDocument({ text: (t) => void (skip || (focus && !inside) || parts.push(t.text)) })
     .transform(new Response(html))
     .text();
   const decode = (s: string) => s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n));
@@ -55,6 +67,9 @@ export const webTools = (hasKey: boolean): Tool[] => [
               query: { type: "string" },
               country: { type: "string", description: "Two-letter country code to localise results, like IN or US" },
               freshness: { type: "string", enum: ["day", "week", "month", "year"], description: "Only results from this recent period" },
+              type: { type: "string", enum: ["web", "news"], description: "news: news articles, each with its date" },
+              count: { type: "number", description: "How many results (default 8, max 20)" },
+              offset: { type: "number", description: "Skip this many pages of results, for more" },
             },
             required: ["query"],
           },
@@ -66,7 +81,7 @@ export const webTools = (hasKey: boolean): Tool[] => [
     function: {
       name: "web_fetch",
       description: "Read a web page as plain text (no browser, fast). Use it to read a search result. For pages that need clicks, logins or JavaScript, use the browser.",
-      parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+      parameters: { type: "object", properties: { url: { type: "string" }, offset: { type: "number", description: "Start reading at this character, to read past where the page was cut off" } }, required: ["url"] },
     },
   },
 ];
@@ -74,10 +89,49 @@ export const WEB_TOOL_NAMES = new Set(["web_search", "web_fetch"]);
 
 export const WEB_GUIDE = (hasKey: boolean) =>
   hasKey
-    ? "For facts, news, prices, showtimes or anything current, use web_search first, then web_fetch a result if the snippet isn't enough. Open the browser only to act on a site (book, fill a form) or when a page needs JavaScript. Say which site each fact came from."
+    ? "For facts, news, prices, showtimes or anything current, use web_search first (type news for news), then web_fetch a result if the snippet isn't enough. When a page can't be read, answer from the search snippets. Open the browser only to act on a site (book, fill a form) or when a page needs JavaScript. Say which site each fact came from."
     : "web_search isn't set up (the user can add a Brave Search key in Settings). Use web_fetch for pages you know.";
 
-export async function runWebTool(call: ToolCall): Promise<string> {
+/** One page read, kept for the turn: reading on (offset) or reading it again doesn't fetch it twice. */
+type Page = { url: string; title: string; text: string; html?: boolean };
+export type WebCache = Map<string, Promise<Page | string>>;
+const LANG = (process.env.LANG?.match(/^([a-z]{2})_([A-Z]{2})/)?.slice(1).join("-") ?? "en-US") + ",en;q=0.9";
+
+/** Fetches a page and turns it into text: HTML (its main content), PDF, pretty JSON or plain text. A string is an error. */
+async function readPage(url: URL, browser: boolean): Promise<Page | string> {
+  const elsewhere = browser ? "try another source or the browser" : "answer from the search snippets or try another source";
+  // An honest user agent; the language a browser on this machine would ask for.
+  const r = await webHttp.fetch(url.href, { headers: { "user-agent": "Gork/0.1 (personal assistant)", accept: "text/html,text/plain,application/json;q=0.9,application/pdf;q=0.8,*/*;q=0.5", "accept-language": LANG }, redirect: "follow" });
+  if (r.status === 403 || r.status === 429 || r.status === 503) return `Error: the site refused (${r.status}). Don't work around it; ${elsewhere}.`;
+  if (!r.ok) return `Error: ${r.status} ${r.statusText}`;
+  const type = r.headers.get("content-type") ?? "";
+  if (/pdf/.test(type) || /\.pdf$/i.test(new URL(r.url || url.href).pathname)) {
+    const dir = mkdtempSync(join(tmpdir(), "gork-web-"));
+    try {
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (bytes.length > BYTES_CAP * 5) return "Error: that PDF is over 15 MB; use download to save it instead";
+      writeFileSync(join(dir, "page.pdf"), bytes);
+      const text = await pdfText(join(dir, "page.pdf"));
+      return { url: r.url, title: "", text: text || "(a PDF with no text in it: probably a scan)" };
+    } catch (e) {
+      return `Error: couldn't read the PDF: ${(e as Error).message}`;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  if (!/text|json|xml/.test(type)) return `Error: not a text page (${type || "unknown type"})`;
+  const raw = (await r.text()).slice(0, BYTES_CAP);
+  if (/json/.test(type)) {
+    try {
+      return { url: r.url, title: "", text: JSON.stringify(JSON.parse(raw), null, 2) };
+    } catch {}
+  }
+  const { title, text } = /html/.test(type) ? await htmlToText(raw) : { title: "", text: raw };
+  return { url: r.url, title, text, html: /html/.test(type) };
+}
+
+/** Runs web_search or web_fetch. `browser`: the bot can open pages in the browser; `cache`: pages read this turn. */
+export async function runWebTool(call: ToolCall, opts: { browser?: boolean; cache?: WebCache } = {}): Promise<string> {
   let a: Record<string, any>;
   try {
     a = JSON.parse(call.arguments || "{}");
@@ -90,19 +144,23 @@ export async function runWebTool(call: ToolCall): Promise<string> {
       if (!key) return "Error: web search isn't set up. Ask the user to add a Brave Search key in Settings.";
       const q = String(a.query ?? "").trim();
       if (!q) return "Error: query is required";
-      const p = new URLSearchParams({ q, count: "8" });
+      const news = a.type === "news";
+      const p = new URLSearchParams({ q, count: String(Math.min(20, Math.max(1, Math.floor(Number(a.count) || 8)))) });
+      if (Number(a.offset) > 0) p.set("offset", String(Math.min(9, Math.floor(Number(a.offset)))));
       if (typeof a.country === "string" && /^[a-z]{2}$/i.test(a.country)) p.set("country", a.country.toUpperCase());
       const fresh = ({ day: "pd", week: "pw", month: "pm", year: "py" } as Record<string, string>)[a.freshness];
       if (fresh) p.set("freshness", fresh);
-      const r = await webHttp.fetch(`https://api.search.brave.com/res/v1/web/search?${p}`, { headers: { accept: "application/json", "x-subscription-token": key } });
+      const r = await webHttp.fetch(`https://api.search.brave.com/res/v1/${news ? "news" : "web"}/search?${p}`, { headers: { accept: "application/json", "x-subscription-token": key } });
       if (r.status === 401 || r.status === 403) return "Error: the Brave Search key was refused. Ask the user to check it in Settings.";
-      if (r.status === 429) return "Error: Brave Search rate limit reached. Wait a bit or use the browser.";
+      if (r.status === 429) return `Error: Brave Search rate limit reached. Wait a bit${opts.browser ? " or use the browser" : ""}.`;
       if (!r.ok) return `Error: search failed (${r.status})`;
       const j: any = await r.json();
-      const results = (j.web?.results ?? []) as any[];
+      const results = ((news ? j.results : j.web?.results) ?? []) as any[];
       if (!results.length) return "No results.";
       const strip = (s: string) => String(s ?? "").replace(/<[^>]+>/g, "");
-      return results.map((x, i) => `${i + 1}. ${strip(x.title)}\n${x.url}${x.age ? ` · ${x.age}` : ""}\n${strip(x.description)}`).join("\n\n");
+      // News: each result's date, so "latest" means latest.
+      const when = (x: any) => (news && x.page_age ? ` · ${String(x.page_age).slice(0, 10)}${x.age ? ` (${x.age})` : ""}` : x.age ? ` · ${x.age}` : "");
+      return results.map((x, i) => `${i + 1}. ${strip(x.title)}\n${x.url}${when(x)}${x.meta_url?.hostname && news ? ` · ${x.meta_url.hostname}` : ""}\n${strip(x.description)}`).join("\n\n");
     }
     if (call.name === "web_fetch") {
       let url: URL;
@@ -113,15 +171,19 @@ export async function runWebTool(call: ToolCall): Promise<string> {
       }
       if (!/^https?:$/.test(url.protocol)) return "Error: only http(s) pages can be read";
       if (PRIVATE.test(url.hostname)) return "Error: pages on this machine or the local network can't be read with web_fetch";
-      const r = await webHttp.fetch(url.href, { headers: { "user-agent": "Gork/0.1 (personal assistant)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" }, redirect: "follow" });
-      if (r.status === 403 || r.status === 429 || r.status === 503) return `Error: the site refused (${r.status}). Don't work around it; try another source or the browser.`;
-      if (!r.ok) return `Error: ${r.status} ${r.statusText}`;
-      const type = r.headers.get("content-type") ?? "";
-      if (!/text|json|xml/.test(type)) return `Error: not a text page (${type || "unknown type"})`;
-      const raw = (await r.text()).slice(0, BYTES_CAP);
-      const { title, text } = /html/.test(type) ? await htmlToText(raw) : { title: "", text: raw };
-      const body = text.length > PAGE_CAP ? text.slice(0, PAGE_CAP) + "\n… (cut off)" : text;
-      return `URL: ${r.url}\n${title ? `Title: ${title}\n` : ""}\n${body || "(no readable text; the page probably needs JavaScript, so try the browser)"}`;
+      const cache = opts.cache ?? new Map();
+      let page = cache.get(url.href);
+      if (!page) cache.set(url.href, (page = readPage(url, !!opts.browser)));
+      const got = await page;
+      if (typeof got === "string") return got;
+      // Next to nothing: the page is built by JavaScript.
+      if (got.html && got.text.replace(/\s+/g, "").length < 200)
+        return `URL: ${got.url}\n${got.title ? `Title: ${got.title}\n` : ""}\n${got.text || "(no text)"}\n\nThis page has almost no text without JavaScript. ${opts.browser ? "Open it with browser_open to read it." : "Answer from the search snippets instead, and say the page couldn't be read."}`;
+      const from = Math.max(0, Math.floor(Number(a.offset) || 0));
+      if (from && from >= got.text.length) return `Error: the page is only ${got.text.length} characters long`;
+      const part = got.text.slice(from, from + PAGE_CAP);
+      const more = from + PAGE_CAP < got.text.length ? `\n… (cut off: ${got.text.length - from - PAGE_CAP} more characters; web_fetch with offset ${from + PAGE_CAP} reads on)` : "";
+      return `URL: ${got.url}\n${got.title ? `Title: ${got.title}\n` : ""}${from ? `From character ${from} of ${got.text.length}\n` : ""}\n${part}${more}`;
     }
     return `Error: unknown tool ${call.name}`;
   } catch (e) {
