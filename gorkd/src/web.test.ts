@@ -47,7 +47,7 @@ test("web_fetch reads text, refuses local addresses and doesn't fight blocks", a
 });
 
 test("memory: remember, see it in every chat, forget; no secrets", () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   expect(runMemoryTool(db, call("remember", { fact: "Usual cinema is PVR Forum South" }))).toBe("Saved as #1.");
   expect(runMemoryTool(db, call("remember", { fact: "usual cinema is pvr forum south" }))).toBe("Saved as #1."); // no duplicates
   expect(memoryGuide(db)).toContain("#1: Usual cinema is PVR Forum South");

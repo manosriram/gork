@@ -80,13 +80,13 @@ const cfgFor = async () => ({ baseUrl: "", apiKey: "", model: "" });
 
 /** A fresh db with one helper bot that has the Shell skill. */
 const withShellBot = (extra: Record<string, unknown> = {}) => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const bot = db.createBot({ name: "Box", persona: "You run commands.", tone: "#A6F0D6", shape: "egg", mood: "starry", character: "none", skills: ["machines"], autonomy: "balanced", auto_mode: false, model: null, ...extra } as any);
   return { db, bot };
 };
 
 test("no bots are created behind the user's back; Shell-skill bots get the shell tool, Gork routes to them and others don't get it", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   expect(db.bots().map((b) => b.id).sort()).toEqual(["android", "concierge", "gork", "homelab", "mail"]);
   const tools: Record<string, string[]> = {};
   const chat: ChatFn = async function* (_c, _m, t) {
@@ -107,7 +107,7 @@ test("no bots are created behind the user's back; Shell-skill bots get the shell
 });
 
 test("Gork is told to use the bots that have the skill, and only the bots that exist", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   let system = "";
   const chat: ChatFn = async function* (_c, messages) {
     system = String(messages[0].content);
@@ -242,7 +242,7 @@ test("su is refused without asking; sudo asks like any changing command, and aut
 
 test("approval API: answer once, then 404", async () => {
   const { createServer } = await import("./main");
-  const srv = createServer(openDb(":memory:"), { hostname: "127.0.0.1", port: 0, chat: shellModel("x"), scheduler: false });
+  const srv = createServer(openDb(":memory:", { starters: true }), { hostname: "127.0.0.1", port: 0, chat: shellModel("x"), scheduler: false });
   const { approval, answer } = approvals.request({ bot_id: "homelab", bot_name: "Homelab", command: "brew upgrade", reason: "Update", conversation_id: 1 });
   try {
     const url = `http://127.0.0.1:${srv.port}/api/approvals`;
@@ -258,7 +258,7 @@ test("approval API: answer once, then 404", async () => {
 });
 
 test("helper bots are told to stay in their role; Gork isn't", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const system: Record<string, string> = {};
   for (const id of ["gork", "homelab"]) {
     const chat: ChatFn = async function* (_c, messages) {
@@ -274,7 +274,7 @@ test("helper bots are told to stay in their role; Gork isn't", async () => {
 });
 
 test("the Tools skill: Gork has the utilities until a bot takes the skill, then hands them over", async () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   let seen: string[] = [];
   const chat: ChatFn = async function* (_c, _m, t) {
     seen = (t ?? []).map((x) => x.function.name);

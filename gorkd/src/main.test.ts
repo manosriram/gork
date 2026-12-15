@@ -93,7 +93,7 @@ const fakeChat: ChatFn = async function* (cfg, messages, tools) {
 
 let server: ReturnType<typeof createServer>;
 let base = "";
-const db = openDb(":memory:");
+const db = openDb(":memory:", { starters: true });
 beforeAll(() => {
   process.env.GORK_API_KEY = "test";
   server = createServer(db, { hostname: "127.0.0.1", port: 0, chat: fakeChat });
@@ -194,7 +194,7 @@ test("streamChat retries 503s, then streams; doesn't retry a bad key", async () 
 });
 
 const turn = async (chat: ChatFn, botId = "gork") => {
-  const tdb = openDb(":memory:");
+  const tdb = openDb(":memory:", { starters: true });
   const convo = tdb.createConversation(botId);
   tdb.addMessage(convo.id, "user", "do the thing");
   const events: any[] = [];
@@ -247,7 +247,7 @@ test("an empty reply gets one nudge instead of an empty answer", async () => {
 });
 
 test("the bot keeps working and saves its reply after the app disconnects", async () => {
-  const tdb = openDb(":memory:");
+  const tdb = openDb(":memory:", { starters: true });
   const slow: ChatFn = async function* () {
     await Bun.sleep(150);
     yield { text: "Finished anyway." };
@@ -320,7 +320,7 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
     },
   });
   try {
-    const tdb = openDb(":memory:");
+    const tdb = openDb(":memory:", { starters: true });
     const run = async (convId: number) => {
       tdb.addMessage(convId, "user", "hi");
       await runTurn({ db: tdb, chat: streamChat, cfgFor: async () => ({ baseUrl: srv.url.href, apiKey: "k", model: "m" }), bot: tdb.bot("mail")!, conversationId: convId, send: () => {} });
@@ -340,19 +340,19 @@ test("each conversation sends its own stable x-opencode-session and a gork user 
 
 test("bots move onto block characters once, and keep later changes", () => {
   const path = `${tmpdir()}/gork-aura-${Date.now()}.db`;
-  const first = openDb(path);
+  const first = openDb(path, { starters: true });
   expect(first.bot("gork")!.character).toBe("block_screen");
   expect(first.bot("mail")!.character).toBe("block_cube");
   first.updateBot("mail", { character: "block_moon" });
-  expect(openDb(path).bot("mail")!.character).toBe("block_moon"); // reopening doesn't redo it
+  expect(openDb(path, { starters: true }).bot("mail")!.character).toBe("block_moon"); // reopening doesn't redo it
 });
 
 test("a bot wearing Gork's new character swaps to Gork's old one", () => {
   const path = `${tmpdir()}/gork-swap-${Date.now()}.db`;
-  const first = openDb(path);
+  const first = openDb(path, { starters: true });
   first.raw.run("UPDATE bots SET character = 'block_obsidian' WHERE id = 'gork'");
   first.raw.run("UPDATE bots SET character = 'block_screen' WHERE id = 'homelab'");
-  const db = openDb(path);
+  const db = openDb(path, { starters: true });
   expect(db.bot("gork")!.character).toBe("block_screen");
   expect(db.bot("homelab")!.character).toBe("block_obsidian");
 });
@@ -376,7 +376,7 @@ test("files attached in chat are saved, linked on the message, and read by the m
 });
 
 test("messages come in pages, newest page first, for scrolling back", () => {
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const c = db.createConversation("gork");
   for (let i = 1; i <= 5; i++) db.addMessage(c.id, "user", `m${i}`);
   const last = db.messagePage(c.id, 2);
@@ -387,7 +387,7 @@ test("messages come in pages, newest page first, for scrolling back", () => {
 
 test("Gork's glass-core avatar is Gork's alone", async () => {
   const { createServer } = await import("./main");
-  const db = openDb(":memory:");
+  const db = openDb(":memory:", { starters: true });
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   const put = (id: string, body: object) => fetch(`${server.url}api/bots/${id}`, { method: "PUT", body: JSON.stringify(body) });
   try {
@@ -417,4 +417,12 @@ test("the editor's wand writes a description from the bot's name, and saves noth
   expect(db.bots().length).toBe(before);
   const empty = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: " " }) });
   expect(empty.status).toBe(400);
+});
+
+test("gorkd never adds starter bots: a deleted one stays deleted, and a new database has only Gork", () => {
+  const path = `${tmpdir()}/gork-nostart-${Date.now()}.db`;
+  expect(openDb(path).bots().map((b) => b.id)).toEqual(["gork"]);
+  const seeded = `${tmpdir()}/gork-seeded-${Date.now()}.db`;
+  openDb(seeded, { starters: true }).raw.run("DELETE FROM bots WHERE id = 'concierge'");
+  expect(openDb(seeded).bot("concierge")).toBeFalsy();
 });
