@@ -25,23 +25,29 @@ enum Blocks {
         "mint": Mat(hi: rgb("#bdeed3"), lo: rgb("#2c7653"), eye: Color(hex: "#0e2a1c")),
         "butter": Mat(hi: rgb("#ffe7a3"), lo: rgb("#9c7420"), eye: Color(hex: "#3a2a08")),
         "lilac": Mat(hi: rgb("#d8ccff"), lo: rgb("#5a489c"), eye: Color(hex: "#1e1638")),
+        "blush": Mat(hi: rgb("#ffd0e0"), lo: rgb("#a3476b"), eye: Color(hex: "#3a0f22")),
+        "peach": Mat(hi: rgb("#ffd8b8"), lo: rgb("#b0612a"), eye: Color(hex: "#3a1c08")),
+        "pist": Mat(hi: rgb("#e2f5b8"), lo: rgb("#6a8a22"), eye: Color(hex: "#222c08")),
+        "aqua": Mat(hi: rgb("#bdf0f0"), lo: rgb("#2a7f86"), eye: Color(hex: "#0b2a2d")),
+        "orchid": Mat(hi: rgb("#f3c9f2"), lo: rgb("#8e3f8c"), eye: Color(hex: "#2e0c2d")),
+        "ink": Mat(hi: rgb("#3a3a42"), lo: rgb("#101014"), eye: .white, glow: true),
+        "red": Mat(hi: rgb("#ff8a8a"), lo: rgb("#9a1a1a"), eye: Color(hex: "#3a0808")),
+        "choc": Mat(hi: rgb("#c08a68"), lo: rgb("#4a2a18"), eye: .white),
     ]
-    /// Colours a bot can wear, picked in its editor and saved as its tone. Any other tone keeps the character's own colours.
-    static let tints: [(name: String, hex: String, mat: Mat)] = [
-        ("Blush", "#FFD0E0", Mat(hi: rgb("#ffd0e0"), lo: rgb("#a3476b"), eye: Color(hex: "#3a0f22"))),
-        ("Peach", "#FFD8B8", Mat(hi: rgb("#ffd8b8"), lo: rgb("#b0612a"), eye: Color(hex: "#3a1c08"))),
-        ("Pistachio", "#E2F5B8", Mat(hi: rgb("#e2f5b8"), lo: rgb("#6a8a22"), eye: Color(hex: "#222c08"))),
-        ("Aqua", "#BDF0F0", Mat(hi: rgb("#bdf0f0"), lo: rgb("#2a7f86"), eye: Color(hex: "#0b2a2d"))),
-        ("Orchid", "#F3C9F2", Mat(hi: rgb("#f3c9f2"), lo: rgb("#8e3f8c"), eye: Color(hex: "#2e0c2d"))),
-    ]
-    static func tint(_ tone: String) -> Mat? { tints.first { $0.hex.caseInsensitiveCompare(tone) == .orderedSame }?.mat }
-    /// The dark, glowing characters stay dark: their white eyes would vanish on a pastel body.
-    static func tintable(_ ch: Char) -> Bool { !(mats[ch.parts[ch.main].m]?.glow ?? true) }
-    /// A character's own body colour, as a tone ("Original" in the editor).
-    static func ownTone(_ ch: Char) -> String {
-        let v = mats[ch.parts[ch.main].m]!.hi * 255
+    /// Colours a bot can wear, picked in its editor and saved as its tone. Each paints the whole cube.
+    static let tints: [(name: String, hex: String, mat: Mat)] = [("Sky", "sky"), ("Mint", "mint"), ("Butter", "butter"), ("Coral", "coral"), ("Lilac", "lilac"), ("Blush", "blush")]
+        .map { name, k in (name, ownHex(mats[k]!), mats[k]!) }
+    /// Pastels offered before; bots that wear one keep it.
+    private static let oldTints = ["peach", "pist", "aqua", "orchid"].map { (ownHex(mats[$0]!), mats[$0]!) }
+    static func tint(_ tone: String) -> Mat? {
+        (tints.map { ($0.hex, $0.mat) } + oldTints).first { $0.0.caseInsensitiveCompare(tone) == .orderedSame }?.1
+    }
+    private static func ownHex(_ m: Mat) -> String {
+        let v = m.hi * 255
         return String(format: "#%02X%02X%02X", Int(v.x.rounded()), Int(v.y.rounded()), Int(v.z.rounded()))
     }
+    /// The dark, glowing characters stay dark: their white eyes would vanish on a pastel body.
+    static func tintable(_ ch: Char) -> Bool { !(mats[ch.parts[ch.main].m]?.glow ?? true) }
 
     static let light = simd_normalize(V(-0.45, 0.75, 0.85))
     static func shade(_ m: Mat, _ n: V) -> Color {
@@ -64,88 +70,17 @@ enum Blocks {
         ]
         return f.map { $0.map { $0 + o } }
     }
-    /// Revolve a (radius, y) profile, bottom to top, around the y axis.
-    static func revolve(_ profile: [(Double, Double)], _ n: Int = 28) -> [[V]] {
-        let rings = profile.map { r, y in (0..<n).map { i -> V in let a = Double(i) / Double(n) * 2 * .pi; return V(r * sin(a), y, r * cos(a)) } }
-        var F: [[V]] = []
-        for k in 0..<(rings.count - 1) {
-            for i in 0..<n {
-                let j = (i + 1) % n
-                var f: [V] = []
-                for p in [rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]] where f.last.map({ simd_distance($0, p) > 1e-6 }) ?? true { f.append(p) }
-                if f.count >= 3 { F.append(f) }
-            }
-        }
-        if profile.last!.0 > 1e-3 { F.append(rings.last!) }
-        if profile.first!.0 > 1e-3 { F.append(rings.first!.reversed()) }
-        return F
-    }
-    static func cyl(_ r: Double, _ h: Double, y0: Double = 0) -> [[V]] { revolve([(r, y0), (r, y0 + h)]) }
-    static func sphere(_ r: Double, cy: Double, _ k: Int = 12) -> [[V]] {
-        var p = (0...k).map { i -> (Double, Double) in let a = -Double.pi / 2 + Double(i) / Double(k) * .pi; return (r * cos(a), cy + r * sin(a)) }
-        p[0].0 = 0; p[k].0 = 0
-        return revolve(p, 24)
-    }
-    static func capsule(_ r: Double, _ h: Double, y0: Double = 0, _ k: Int = 7) -> [[V]] {
-        var p: [(Double, Double)] = []
-        for i in 0...k { let a = -Double.pi / 2 + Double(i) / Double(k) * .pi / 2; p.append((r * cos(a) + 1e-4, y0 + r + r * sin(a))) }
-        for i in 0...k { let a = Double(i) / Double(k) * .pi / 2; p.append((r * cos(a) + 1e-4, y0 + h - r + r * sin(a))) }
-        p[0].0 = 0; p[p.count - 1].0 = 0
-        return revolve(p)
-    }
-    /// Extrude a counter-clockwise (a, y) polygon along z, or along x.
-    static func extrude(_ poly: [(Double, Double)], _ depth: Double, alongX: Bool = false) -> [[V]] {
-        let h = depth / 2
-        func P(_ a: Double, _ y: Double, _ s: Double) -> V { alongX ? V(s, y, -a) : V(a, y, s) }
-        var F: [[V]] = [poly.map { P($0.0, $0.1, h) }, poly.map { P($0.0, $0.1, -h) }.reversed()]
-        for i in poly.indices {
-            let j = (i + 1) % poly.count
-            F.append([P(poly[j].0, poly[j].1, h), P(poly[i].0, poly[i].1, h), P(poly[i].0, poly[i].1, -h), P(poly[j].0, poly[j].1, -h)])
-        }
-        return F
+    /// A square-based pyramid standing at `o` (ears, hats, crown points).
+    static func pyramid(_ s: Double, _ h: Double, at o: V) -> [[V]] {
+        let x = s / 2, b = [V(-x, 0, x), V(x, 0, x), V(x, 0, -x), V(-x, 0, -x)].map { $0 + o }, t = o + V(0, h, 0)
+        return (0..<4).map { [b[$0], b[($0 + 1) % 4], t] }
     }
 
     // MARK: decal surfaces: (u, v) -> point, v grows downward
 
     struct Surf { let at: (Double, Double) -> V; let n: (Double, Double) -> V }
-    /// Curved surfaces turn their decals this far, so the face looks at the camera at rest.
-    static let face = 0.62
     static func front(_ z: Double) -> Surf { Surf(at: { V($0, -$1, z) }, n: { _, _ in V(0, 0, 1) }) }
     static func top(_ y: Double) -> Surf { Surf(at: { V($0, y, $1) }, n: { _, _ in V(0, 1, 0) }) }
-    static func cylY(_ r: Double) -> Surf {
-        Surf(at: { u, v in let a = u / r + face; return V(r * sin(a), -v, r * cos(a)) }, n: { u, _ in let a = u / r + face; return V(sin(a), 0, cos(a)) })
-    }
-    static func sph(_ R: Double, cy: Double) -> Surf {
-        Surf(at: { u, v in let a = u / R + face, lat = (-v - cy) / R; return V(R * cos(lat) * sin(a), cy + R * sin(lat), R * cos(lat) * cos(a)) },
-             n: { u, v in let a = u / R + face, lat = (-v - cy) / R; return V(cos(lat) * sin(a), sin(lat), cos(lat) * cos(a)) })
-    }
-    static func cylX(_ r: Double, cy: Double) -> Surf {
-        Surf(at: { u, v in let a = (-v - cy) / r; return V(u, cy + r * sin(a), r * cos(a)) }, n: { _, v in let a = (-v - cy) / r; return V(0, sin(a), cos(a)) })
-    }
-    static func cone(_ r0: Double, _ h: Double) -> Surf {
-        Surf(at: { u, v in let y = -v, r = r0 * (1 - y / h), a = u / 0.45 + face; return V(r * sin(a), y, r * cos(a)) },
-             n: { u, _ in let a = u / 0.45 + face; return simd_normalize(V(sin(a), 0.45, cos(a))) })
-    }
-
-    // MARK: eye shapes in (u, v)
-
-    static func ellipse(_ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double, _ n: Int = 16) -> [UV] {
-        (0..<n).map { i in let a = Double(i) / Double(n) * 2 * .pi; return UV(cx + rx * cos(a), cy + ry * sin(a)) }
-    }
-    static func rrect(_ cx: Double, _ cy: Double, _ w: Double, _ h: Double, _ r0: Double, _ n: Int = 5) -> [UV] {
-        let r = min(r0, w / 2, h / 2)
-        let cs: [(Double, Double, Double)] = [(cx + w / 2 - r, cy - h / 2 + r, -.pi / 2), (cx + w / 2 - r, cy + h / 2 - r, 0), (cx - w / 2 + r, cy + h / 2 - r, .pi / 2), (cx - w / 2 + r, cy - h / 2 + r, .pi)]
-        return cs.flatMap { x, y, a0 in (0...n).map { i in let a = a0 + Double(i) / Double(n) * .pi / 2; return UV(x + r * cos(a), y + r * sin(a)) } }
-    }
-    static func arc(_ cx: Double, _ cy: Double, _ w: Double, up: Bool, _ n: Int = 10) -> [UV] {
-        (0...n).map { i in let t = Double(i) / Double(n) * 2 - 1; return UV(cx + t * w, cy + (up ? -1 : 1) * (1 - t * t) * w * 0.8) }
-    }
-    static func tri(_ cx: Double, _ cy: Double, _ s: Double) -> [UV] { [UV(cx, cy - s / 2), UV(cx + s * 0.55, cy + s / 2), UV(cx - s * 0.55, cy + s / 2)] }
-    static func almond(_ cx: Double, _ cy: Double, _ w: Double, _ h: Double, _ n: Int = 10) -> [UV] {
-        var P: [UV] = (0...n).map { i in let t = Double(i) / Double(n) * 2 - 1; return UV(cx + t * w, cy - (1 - t * t) * h) }
-        for i in stride(from: n - 1, to: 0, by: -1) { let t = Double(i) / Double(n) * 2 - 1; P.append(UV(cx + t * w, cy + (1 - t * t) * h)) }
-        return P
-    }
 
     struct Decal {
         let s: Surf; let pts: [UV]
@@ -173,98 +108,43 @@ enum Blocks {
         }
     }
 
-    static func eyes(_ kind: String, _ s: Surf, _ cy: Double, _ gap: Double, _ size: Double, _ m: Mat, look: UV = .zero) -> [Decal] {
-        let col = m.eye, glow = m.glow
-        var out: [Decal] = []
-        for x in [-gap / 2, gap / 2] {
-            switch kind {
-            case "squircle":
-                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.8, size, size * 0.3), fill: col, glow: glow, blink: cy, eye: true))
-                if !glow { out.append(Decal(s: s, pts: ellipse(x + size * 0.16 + look.x, cy - size * 0.2 + look.y, size * 0.11, size * 0.11, 8), fill: .white, blink: cy)) }
-            case "pill":
-                out.append(Decal(s: s, pts: rrect(x, cy, size * 0.42, size, size * 0.21), fill: col, glow: glow, blink: cy, eye: true))
-            case "round", "dot":
-                out.append(Decal(s: s, pts: ellipse(x, cy, kind == "dot" ? size / 2 : size * 0.42, size / 2), fill: col, glow: glow, blink: cy, eye: true))
-                if !glow { out.append(Decal(s: s, pts: ellipse(x + size * 0.14, cy - size * 0.16, size * 0.13, size * 0.13, 8), fill: .white, blink: cy)) }
-            case "happy":
-                out.append(Decal(s: s, pts: arc(x, cy + size * 0.15, size * 0.5, up: true), stroke: col, width: size * 0.24, glow: glow, blink: cy, eye: true))
-            case "sleepy":
-                out.append(Decal(s: s, pts: arc(x, cy - size * 0.1, size * 0.5, up: false), stroke: col, width: size * 0.22, glow: glow, blink: cy, eye: true))
-            case "tri":
-                out.append(Decal(s: s, pts: tri(x, cy, size), fill: col, glow: glow, blink: cy, eye: true))
-            case "almond":
-                out.append(Decal(s: s, pts: almond(x, cy, size * 0.6, size * 0.42), fill: col, blink: cy, eye: true))
-                out.append(Decal(s: s, pts: ellipse(x, cy, size * 0.07, size * 0.3, 8), fill: Color(hex: "#e9d27a"), blink: cy))
-            default: break
-            }
-        }
-        return out
-    }
-    static func blush(_ s: Surf, _ cy: Double, _ gap: Double, _ r: Double) -> [Decal] {
-        [-gap / 2, gap / 2].map { Decal(s: s, pts: ellipse($0, cy, r, r * 0.55), fill: Color(red: 1, green: 0.55, blue: 0.55).opacity(0.35), soft: true) }
-    }
-
     // MARK: the characters
 
-    static let chars: [Char] = {
-        let M = mats
-        func m(_ k: String) -> Mat { M[k]! }
-        let glowWhite = Mat(hi: .zero, lo: .zero, eye: .white, glow: true)
-        let ear = revolve([(0.17, 0), (0.001, 0.34)], 4)
-        func moved(_ F: [[V]], _ d: V) -> [[V]] { F.map { $0.map { $0 + d } } }
-        let loaf = capsule(0.42, 1.7, y0: -0.85).map { $0.map { p in V(-p.y, p.x + 0.42, p.z) } }
-        var C: [Char] = []
-        func def(_ name: String, _ note: String, _ parts: [Part], _ decals: [Decal], main: Int = 0) {
-            C.append(Char(id: "block_" + name.lowercased(), name: name, note: note, parts: parts, decals: decals, main: main))
+    /// Every character is a cube, read from BlockCubes.swift (made by assets/cubes.py, shared with Android).
+    static let chars: [Char] = cubeData.map { row in
+        let j = try! JSONSerialization.jsonObject(with: Data(row.utf8)) as! [String: Any]
+        let parts = (j["parts"] as! [[Any]]).map { p -> Part in
+            let n = p.compactMap { ($0 as? NSNumber)?.doubleValue }, at = V(n[n.count - 4], n[n.count - 3], n[n.count - 2])
+            let F = p[0] as! String == "box" ? box(n[0], n[1], n[2], y0: n[3], at: at) : pyramid(n[0], n[1], at: at)
+            return Part(F: F, m: p[p.count - 2] as! String, glow: n.last! == 1)
         }
-        def("Cube", "Square eyes for a square body.", [Part(F: box(1, 1, 1), m: "sky")], eyes("squircle", front(0.5), -0.6, 0.34, 0.24, m("sky"), look: UV(0.02, -0.01)))
-        def("Pillar", "Tall and quiet. One slit, near the top.", [Part(F: box(0.6, 1.85, 0.6), m: "obs")], [Decal(s: front(0.3), pts: rrect(0, -1.48, 0.36, 0.08, 0.04), fill: .white, glow: true, blink: -1.48)])
-        def("Slab", "Low, wide, half asleep.", [Part(F: box(1.3, 0.55, 1.3), m: "bone")], eyes("sleepy", front(0.65), -0.33, 0.46, 0.16, m("bone")) + blush(front(0.65), -0.2, 0.62, 0.09))
-        def("Can", "Round eyes that wrap the curve.", [Part(F: cyl(0.52, 1.05), m: "lilac")], eyes("round", cylY(0.52), -0.64, 0.34, 0.22, m("lilac")))
-        def("Stack", "Head on a body. Looks up at you.", [Part(F: box(1.15, 0.6, 1.15), m: "grey"), Part(F: box(0.68, 0.62, 0.68, y0: 0.6), m: "sand")], eyes("dot", front(0.34), -0.95, 0.24, 0.12, m("sand"), look: UV(0.01, -0.02)), main: 1)
-        def("Obsidian", "Black cube, glowing eyes.", [Part(F: box(1, 1, 1), m: "obs")], eyes("pill", front(0.5), -0.6, 0.32, 0.3, m("obs")))
-        def("Beacon", "Antenna up, always listening.", [Part(F: box(0.95, 0.95, 0.95), m: "slate"), Part(F: cyl(0.03, 0.42, y0: 0.95), m: "slate"), Part(F: sphere(0.1, cy: 1.43), m: "obs", glow: true)], eyes("dot", front(0.475), -0.58, 0.3, 0.13, m("slate")))
-        def("Capsule", "A pill with a visor. Focused.", [Part(F: capsule(0.46, 1.75), m: "coral")], [
-            Decal(s: cylY(0.46), pts: rrect(0, -1.15, 0.7, 0.3, 0.15), fill: Color(hex: "#1c1c20")),
-            Decal(s: cylY(0.46), pts: rrect(-0.12, -1.15, 0.13, 0.08, 0.04), fill: .white, glow: true, blink: -1.15),
-            Decal(s: cylY(0.46), pts: rrect(0.12, -1.15, 0.13, 0.08, 0.04), fill: .white, glow: true, blink: -1.15),
-        ])
-        def("Totem", "Two drums. The top one thinks.", [Part(F: cyl(0.55, 0.6), m: "lilac"), Part(F: cyl(0.4, 0.55, y0: 0.6), m: "lilac")], eyes("round", cylY(0.4), -0.9, 0.26, 0.17, m("lilac")), main: 1)
-        def("Tent", "A prism. Its eyes point too.", [Part(F: extrude([(-0.65, 0), (0.65, 0), (0, 1.1)], 1.25), m: "sand")], eyes("tri", front(0.625), -0.32, 0.36, 0.17, m("sand")))
-        def("Lens", "Looks up. One wide eye.", [Part(F: cyl(0.62, 0.4), m: "obs")], [
-            Decal(s: top(0.401), pts: ellipse(0, 0, 0.36, 0.36, 28), fill: Color(hex: "#050506")),
-            Decal(s: top(0.402), pts: ellipse(0, 0, 0.12, 0.12, 20), fill: .white, glow: true, blink: 0),
-        ])
-        def("Cat", "Ears up, slit eyes.", [Part(F: box(0.95, 0.95, 0.95), m: "butter"), Part(F: moved(ear, V(-0.3, 0.95, 0.05)), m: "butter"), Part(F: moved(ear, V(0.3, 0.95, 0.05)), m: "butter")], eyes("almond", front(0.475), -0.55, 0.36, 0.2, m("butter")))
-        def("Walker", "A box that walks.", [Part(F: box(0.85, 0.8, 0.85, y0: 0.42), m: "mint"), Part(F: box(0.14, 0.45, 0.14, at: V(-0.2, 0, 0.1)), m: "mint"), Part(F: box(0.14, 0.45, 0.14, at: V(0.2, 0, 0.1)), m: "mint")], eyes("squircle", front(0.425), -0.85, 0.3, 0.2, m("mint"), look: UV(0.03, 0)))
-        def("Jar", "Wide jar, lid on. Content.", [Part(F: cyl(0.62, 0.72), m: "mint"), Part(F: cyl(0.5, 0.08, y0: 0.72), m: "mint"), Part(F: sphere(0.09, cy: 0.84), m: "mint")], eyes("happy", cylY(0.62), -0.42, 0.36, 0.14, m("mint")) + blush(cylY(0.62), -0.27, 0.52, 0.08))
-        def("Tall", "Tall and a bit serious.", [Part(F: box(0.72, 1.55, 0.72), m: "butter")], eyes("dot", front(0.36), -1.12, 0.26, 0.12, m("butter")) + [
-            Decal(s: front(0.36), pts: [UV(-0.2, -1.27), UV(-0.07, -1.3)], stroke: Color(hex: "#3a332b"), width: 0.04),
-            Decal(s: front(0.36), pts: [UV(0.07, -1.3), UV(0.2, -1.27)], stroke: Color(hex: "#3a332b"), width: 0.04),
-        ])
-        def("Moon", "Dark sphere, smiling eyes.", [Part(F: sphere(0.62, cy: 0.62), m: "obs")], eyes("happy", sph(0.62, cy: 0.62), -0.8, 0.34, 0.14, m("obs")))
-        def("Cone", "Pointy hat, pointy eyes.", [Part(F: revolve([(0.58, 0), (0.001, 1.3)]), m: "sand"), Part(F: sphere(0.09, cy: 1.34), m: "bone")], eyes("tri", cone(0.58, 1.3), -0.42, 0.26, 0.15, m("sand")))
-        def("Bell", "Dome on a rim. Surprised.", [Part(F: revolve([(0.001, 0), (0.62, 0), (0.62, 0.07), (0.45, 0.1), (0.45, 0.55), (0.4, 0.82), (0.28, 1.0), (0.12, 1.08), (0.001, 1.1)]), m: "coral")],
-            eyes("round", cylY(0.45), -0.55, 0.26, 0.15, m("slate")) + [Decal(s: cylY(0.45), pts: ellipse(0, -0.33, 0.04, 0.05, 10), fill: Color(hex: "#161b24"))])
-        def("Pilot", "Helmet visor, eyes behind glass.", [Part(F: box(1, 1, 1), m: "grey")], [Decal(s: front(0.5), pts: rrect(0, -0.58, 0.82, 0.38, 0.14), fill: Color(hex: "#1c1c20"))] + eyes("squircle", front(0.501), -0.58, 0.3, 0.13, glowWhite))
-        def("Screen", "Its face is a screen.", [Part(F: box(1.05, 0.95, 1.05), m: "sky")], [
-            Decal(s: front(0.525), pts: rrect(0, -0.5, 0.86, 0.68, 0.08), fill: Color(hex: "#141418")),
-            Decal(s: front(0.526), pts: rrect(-0.18, -0.58, 0.1, 0.18, 0), fill: .white, glow: true, blink: -0.58),
-            Decal(s: front(0.526), pts: rrect(0.18, -0.58, 0.1, 0.18, 0), fill: .white, glow: true, blink: -0.58),
-            Decal(s: front(0.526), pts: rrect(0, -0.32, 0.24, 0.06, 0), fill: .white, glow: true),
-        ])
-        def("Ramp", "A wedge. Leans in.", [Part(F: extrude([(-0.6, 0), (0.6, 0), (0.6, 1.15), (-0.6, 0.5)], 1.1, alongX: true), m: "sage")], eyes("round", front(0.6), -0.3, 0.34, 0.14, m("sage")))
-        def("Loaf", "Long and comfy. Small eyes.", [Part(F: loaf, m: "sand")], eyes("dot", cylX(0.42, cy: 0.42), -0.5, 0.3, 0.1, m("sand")) + [Decal(s: cylX(0.42, cy: 0.42), pts: arc(0, -0.38, 0.06, up: false, 6), stroke: Color(hex: "#2e1d13"), width: 0.025)])
-        return C
-    }()
+        let decals = (j["decals"] as! [[String: Any]]).map { d -> Decal in
+            let at = (d["at"] as! NSNumber).doubleValue, p = (d["p"] as! [NSNumber]).map(\.doubleValue)
+            let alpha = (d["a"] as? NSNumber)?.doubleValue ?? 1
+            return Decal(s: d["s"] as! String == "t" ? top(at) : front(at), pts: stride(from: 0, to: p.count, by: 2).map { UV(p[$0], p[$0 + 1]) },
+                         fill: (d["f"] as? String).map { Color(hex: $0).opacity(alpha) }, stroke: (d["k"] as? String).map { Color(hex: $0) },
+                         width: (d["w"] as? NSNumber)?.doubleValue ?? 0, glow: d["g"] != nil, blink: (d["b"] as? NSNumber)?.doubleValue,
+                         soft: d["a"] != nil, eye: d["e"] != nil)
+        }
+        return Char(id: j["id"] as! String, name: j["name"] as! String, note: j["note"] as! String, parts: parts, decals: decals)
+    }
 
     static func char(_ id: String) -> Char { chars.first { $0.id == id } ?? chars[0] }
     /// Gork's own character.
     static let gork = "block_screen"
     static func isBlock(_ character: String) -> Bool { character.hasPrefix("block_") }
+    /// Avatars no other bot wears, Gork's left out. Once every one is taken, all of them.
+    static func free(taken: Set<String>) -> [String] {
+        let all = chars.map(\.id).filter { $0 != gork }, open = all.filter { !taken.contains($0) }
+        return open.isEmpty ? all : open
+    }
+    /// The same name always suggests the same avatar and colour.
+    static func nameSeed(_ s: String) -> Int {
+        s.lowercased().unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0x7FFFFFFF }
+    }
     /// The character a bot wears: its own pick, or (for bots made before blocks) one chosen from its old look.
     static func resolve(_ character: String, tone: String) -> String {
-        if isBlock(character) { return character }
+        if chars.contains(where: { $0.id == character }) { return character }
         if character == "aura_gork" { return gork }
         let seed = (tone + character).unicodeScalars.reduce(UInt32(7)) { $0 &* 31 &+ $1.value }
         let pool = chars.filter { $0.id != gork }
@@ -301,7 +181,7 @@ enum Blocks {
 
     /// The next blink of an idle avatar at or after time `t`: when its lids start and stop moving. Between blinks the
     /// rest pose doesn't change, so a still avatar is drawn once and animates only for these ~0.2 s.
-    static func nextBlink(after t: Double, seed: Int) -> (start: Double, end: Double) {
+    static func nextBlink(after t: Double, seed: Int) -> (start: Double, end: Double, shut: [Double]) {
         let u = (t + idleOffset(seed)).truncatingRemainder(dividingBy: idleLoop), base = t - u
         // Merge blinks whose windows overlap or nearly touch (6.2 and 6.45 are a double blink).
         var windows: [(Double, Double)] = []
@@ -310,7 +190,9 @@ enum Blocks {
             if let last = windows.last, w.0 <= last.1 + 0.1 { windows[windows.count - 1].1 = w.1 } else { windows.append(w) }
         }
         let w = windows.first { $0.1 > u } ?? (windows[0].0 + idleLoop, windows[0].1 + idleLoop)
-        return (base + max(w.0, u), base + w.1)
+        // The moments the eyes are fully shut in this window (two for a double blink), in the same clock as t.
+        let shut = (blinks + blinks.map { $0 + idleLoop }).filter { $0 >= w.0 && $0 <= w.1 }.map { base + $0 }
+        return (base + max(w.0, u), base + w.1, shut)
     }
     /// Idle: blink, look around, breathe, hop (or spin, every other loop). Working: spin up, split into three
     /// typing copies of the main part, merge back, land.
@@ -354,7 +236,7 @@ enum Blocks {
                 if n.z <= 0.0001 { continue }
                 let pts = f.map { project($0, o) }
                 list.append(Item(z: pts.reduce(0) { $0 + $1.z } / Double(pts.count), pts: pts.map { CGPoint(x: $0.x, y: $0.y) },
-                                 fill: part.glow ? .white : shade(m, n), stroke: nil, width: 0, glow: part.glow, soft: false, edge: part.m == "obs"))
+                                 fill: part.glow ? .white : shade(m, n), stroke: nil, width: 0, glow: part.glow, soft: false, edge: mats[part.m]?.glow ?? false))
             }
         }
         list.sort { $0.z < $1.z }
@@ -468,14 +350,17 @@ struct BlockAvatar: View {
         // Idle: sleep until the next blink, step through it a frame at a time, and repeat.
         .task(id: idleLoop) {
             guard idleLoop else { blinkT = nil; return }
+            // Each blink is two redraws (shut, open), not a frame-by-frame close: every redraw re-lays out the window.
             while !Task.isCancelled {
                 let now = Date().timeIntervalSinceReferenceDate, b = Blocks.nextBlink(after: now, seed: seed)
-                try? await Task.sleep(for: .seconds(b.start - now))
-                while !Task.isCancelled, case let t = Date().timeIntervalSinceReferenceDate, t < b.end {
-                    blinkT = t
-                    try? await Task.sleep(for: .seconds(1.0 / 12))
+                for c in b.shut {
+                    try? await Task.sleep(for: .seconds(max(0, c - Blocks.blinkHalf / 2 - Date().timeIntervalSinceReferenceDate)))
+                    if Task.isCancelled { break }
+                    blinkT = c
+                    try? await Task.sleep(for: .seconds(Blocks.blinkHalf * 1.3))
+                    blinkT = nil
                 }
-                blinkT = nil
+                try? await Task.sleep(for: .seconds(max(0.05, b.end - Date().timeIntervalSinceReferenceDate)))
             }
         }
         .frame(width: size, height: size)

@@ -343,8 +343,19 @@ test("bots move onto block characters once, and keep later changes", () => {
   const first = openDb(path, { starters: true });
   expect(first.bot("gork")!.character).toBe("block_screen");
   expect(first.bot("mail")!.character).toBe("block_cube");
-  first.updateBot("mail", { character: "block_moon" });
-  expect(openDb(path, { starters: true }).bot("mail")!.character).toBe("block_moon"); // reopening doesn't redo it
+  first.updateBot("mail", { character: "block_wink" });
+  expect(openDb(path, { starters: true }).bot("mail")!.character).toBe("block_wink"); // reopening doesn't redo it
+});
+
+test("bots on retired shapes move onto cubes once; cubes stay", () => {
+  const path = `${tmpdir()}/gork-cubes-${Date.now()}.db`;
+  const first = openDb(path, { starters: true });
+  first.raw.run("UPDATE bots SET character = 'block_moon' WHERE id = 'homelab'");
+  first.raw.run("UPDATE bots SET character = 'block_wink' WHERE id = 'mail'");
+  first.raw.run("UPDATE settings SET value = 'block' WHERE key = 'avatar_style'");
+  const db = openDb(path, { starters: true });
+  expect(db.bot("homelab")!.character).toBe("block_beacon");
+  expect(db.bot("mail")!.character).toBe("block_wink");
 });
 
 test("a bot wearing Gork's new character swaps to Gork's old one", () => {
@@ -394,7 +405,7 @@ test("Gork's glass-core avatar is Gork's alone", async () => {
     const made = await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Copycat", persona: "x", character: "block_screen" }) });
     expect(made.status).toBe(400);
     expect((await put("mail", { character: "block_screen" })).status).toBe(400);
-    expect((await put("gork", { character: "block_moon", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
+    expect((await put("gork", { character: "block_wink", tone: "#A6B8FF", name: "Gork" })).status).toBe(200);
     expect(db.bot("gork")!.character).toBe("block_screen"); // Gork keeps its own
   } finally {
     server.stop(true);

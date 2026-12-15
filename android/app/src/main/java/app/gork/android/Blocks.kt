@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Dp
+import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -67,20 +68,24 @@ object Blocks {
         "mint" to Mat(rgb("#bdeed3"), rgb("#2c7653"), hex("#0e2a1c")),
         "butter" to Mat(rgb("#ffe7a3"), rgb("#9c7420"), hex("#3a2a08")),
         "lilac" to Mat(rgb("#d8ccff"), rgb("#5a489c"), hex("#1e1638")),
+        "blush" to Mat(rgb("#ffd0e0"), rgb("#a3476b"), hex("#3a0f22")),
+        "peach" to Mat(rgb("#ffd8b8"), rgb("#b0612a"), hex("#3a1c08")),
+        "pist" to Mat(rgb("#e2f5b8"), rgb("#6a8a22"), hex("#222c08")),
+        "aqua" to Mat(rgb("#bdf0f0"), rgb("#2a7f86"), hex("#0b2a2d")),
+        "orchid" to Mat(rgb("#f3c9f2"), rgb("#8e3f8c"), hex("#2e0c2d")),
+        "ink" to Mat(rgb("#3a3a42"), rgb("#101014"), Color.White, true),
+        "red" to Mat(rgb("#ff8a8a"), rgb("#9a1a1a"), hex("#3a0808")),
+        "choc" to Mat(rgb("#c08a68"), rgb("#4a2a18"), Color.White),
     )
-    /** Colours a bot can wear, picked in its editor and saved as its tone. Any other tone keeps the character's own colours. Same list as the Mac's. */
-    val tints = listOf(
-        Triple("Blush", "#FFD0E0", Mat(rgb("#ffd0e0"), rgb("#a3476b"), hex("#3a0f22"))),
-        Triple("Peach", "#FFD8B8", Mat(rgb("#ffd8b8"), rgb("#b0612a"), hex("#3a1c08"))),
-        Triple("Pistachio", "#E2F5B8", Mat(rgb("#e2f5b8"), rgb("#6a8a22"), hex("#222c08"))),
-        Triple("Aqua", "#BDF0F0", Mat(rgb("#bdf0f0"), rgb("#2a7f86"), hex("#0b2a2d"))),
-        Triple("Orchid", "#F3C9F2", Mat(rgb("#f3c9f2"), rgb("#8e3f8c"), hex("#2e0c2d"))),
-    )
-    fun tint(tone: String): Mat? = tints.firstOrNull { it.second.equals(tone, ignoreCase = true) }?.third
+    /** Colours a bot can wear, picked in its editor and saved as its tone. Each paints the whole cube. Same list as the Mac's. */
+    val tints = listOf("Sky" to "sky", "Mint" to "mint", "Butter" to "butter", "Coral" to "coral", "Lilac" to "lilac", "Blush" to "blush")
+        .map { (name, k) -> Triple(name, ownHex(mats.getValue(k)), mats.getValue(k)) }
+    /** Pastels offered before; bots that wear one keep it. */
+    private val oldTints = listOf("peach", "pist", "aqua", "orchid").map { ownHex(mats.getValue(it)) to mats.getValue(it) }
+    fun tint(tone: String): Mat? = (tints.map { it.second to it.third } + oldTints).firstOrNull { it.first.equals(tone, ignoreCase = true) }?.second
+    private fun ownHex(m: Mat) = "#%02X%02X%02X".format(Math.round(m.hi.x * 255), Math.round(m.hi.y * 255), Math.round(m.hi.z * 255))
     /** The dark, glowing characters stay dark: their white eyes would vanish on a pastel body. */
     fun tintable(ch: Char) = mats[ch.parts[ch.main].m]?.glow == false
-    /** A character's own body colour, as a tone ("Original" in the editor). */
-    fun ownTone(ch: Char): String = mats.getValue(ch.parts[ch.main].m).hi.let { "#%02X%02X%02X".format(Math.round(it.x * 255), Math.round(it.y * 255), Math.round(it.z * 255)) }
 
     private val light = V3(-0.45, 0.75, 0.85).norm()
     private fun shade(m: Mat, n: V3): Color {
@@ -102,75 +107,16 @@ object Blocks {
             listOf(P(-x, y0, -z), P(-x, y0, z), P(-x, y1, z), P(-x, y1, -z)),
         )
     }
-    private fun revolve(profile: List<UV>, n: Int = 28): List<Face> {
-        val rings = profile.map { (r, y) -> List(n) { i -> val a = i.toDouble() / n * 2 * PI; V3(r * sin(a), y, r * cos(a)) } }
-        val F = mutableListOf<Face>()
-        for (k in 0 until rings.size - 1) for (i in 0 until n) {
-            val j = (i + 1) % n
-            val f = mutableListOf<V3>()
-            for (p in listOf(rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])) {
-                val last = f.lastOrNull()
-                if (last == null || sqrt((p - last) dot (p - last)) > 1e-6) f.add(p)
-            }
-            if (f.size >= 3) F.add(f)
-        }
-        if (profile.last().first > 1e-3) F.add(rings.last())
-        if (profile.first().first > 1e-3) F.add(rings.first().reversed())
-        return F
+    /** A square-based pyramid standing at `o` (ears, hats, crown points). */
+    private fun pyramid(s: Double, h: Double, o: V3): List<Face> {
+        val x = s / 2; val b = listOf(V3(-x, 0.0, x), V3(x, 0.0, x), V3(x, 0.0, -x), V3(-x, 0.0, -x)).map { it + o }; val t = o + V3(0.0, h, 0.0)
+        return (0 until 4).map { listOf(b[it], b[(it + 1) % 4], t) }
     }
-    private fun cyl(r: Double, h: Double, y0: Double = 0.0) = revolve(listOf(r to y0, r to y0 + h))
-    private fun sphere(r: Double, cy: Double, k: Int = 12): List<Face> {
-        val p = MutableList(k + 1) { i -> val a = -PI / 2 + i.toDouble() / k * PI; (r * cos(a)) to (cy + r * sin(a)) }
-        p[0] = 0.0 to p[0].second; p[k] = 0.0 to p[k].second
-        return revolve(p, 24)
-    }
-    private fun capsule(r: Double, h: Double, y0: Double = 0.0, k: Int = 7): List<Face> {
-        val p = mutableListOf<UV>()
-        for (i in 0..k) { val a = -PI / 2 + i.toDouble() / k * PI / 2; p.add((r * cos(a) + 1e-4) to (y0 + r + r * sin(a))) }
-        for (i in 0..k) { val a = i.toDouble() / k * PI / 2; p.add((r * cos(a) + 1e-4) to (y0 + h - r + r * sin(a))) }
-        p[0] = 0.0 to p[0].second; p[p.size - 1] = 0.0 to p[p.size - 1].second
-        return revolve(p)
-    }
-    private fun extrude(poly: List<UV>, depth: Double, alongX: Boolean = false): List<Face> {
-        val h = depth / 2
-        fun P(a: Double, y: Double, s: Double) = if (alongX) V3(s, y, -a) else V3(a, y, s)
-        val F = mutableListOf(poly.map { P(it.first, it.second, h) }, poly.map { P(it.first, it.second, -h) }.reversed())
-        for (i in poly.indices) {
-            val j = (i + 1) % poly.size
-            F.add(listOf(P(poly[j].first, poly[j].second, h), P(poly[i].first, poly[i].second, h), P(poly[i].first, poly[i].second, -h), P(poly[j].first, poly[j].second, -h)))
-        }
-        return F
-    }
-    private fun List<Face>.moved(d: V3) = map { f -> f.map { it + d } }
 
     // ---- decal surfaces: (u, v) -> point, v grows downward ----
     class Surf(val at: (Double, Double) -> V3, val n: (Double, Double) -> V3)
-    private const val FACE = 0.62
     private fun front(z: Double) = Surf({ u, v -> V3(u, -v, z) }, { _, _ -> V3(0.0, 0.0, 1.0) })
     private fun top(y: Double) = Surf({ u, v -> V3(u, y, v) }, { _, _ -> V3(0.0, 1.0, 0.0) })
-    private fun cylY(r: Double) = Surf({ u, v -> val a = u / r + FACE; V3(r * sin(a), -v, r * cos(a)) }, { u, _ -> val a = u / r + FACE; V3(sin(a), 0.0, cos(a)) })
-    private fun sph(R: Double, cy: Double) = Surf(
-        { u, v -> val a = u / R + FACE; val lat = (-v - cy) / R; V3(R * cos(lat) * sin(a), cy + R * sin(lat), R * cos(lat) * cos(a)) },
-        { u, v -> val a = u / R + FACE; val lat = (-v - cy) / R; V3(cos(lat) * sin(a), sin(lat), cos(lat) * cos(a)) })
-    private fun cylX(r: Double, cy: Double) = Surf({ u, v -> val a = (-v - cy) / r; V3(u, cy + r * sin(a), r * cos(a)) }, { _, v -> val a = (-v - cy) / r; V3(0.0, sin(a), cos(a)) })
-    private fun cone(r0: Double, h: Double) = Surf(
-        { u, v -> val y = -v; val r = r0 * (1 - y / h); val a = u / 0.45 + FACE; V3(r * sin(a), y, r * cos(a)) },
-        { u, _ -> val a = u / 0.45 + FACE; V3(sin(a), 0.45, cos(a)).norm() })
-
-    // ---- eye shapes in (u, v) ----
-    private fun ellipse(cx: Double, cy: Double, rx: Double, ry: Double, n: Int = 16) = List(n) { i -> val a = i.toDouble() / n * 2 * PI; (cx + rx * cos(a)) to (cy + ry * sin(a)) }
-    private fun rrect(cx: Double, cy: Double, w: Double, h: Double, r0: Double, n: Int = 5): List<UV> {
-        val r = minOf(r0, w / 2, h / 2)
-        val cs = listOf(Triple(cx + w / 2 - r, cy - h / 2 + r, -PI / 2), Triple(cx + w / 2 - r, cy + h / 2 - r, 0.0), Triple(cx - w / 2 + r, cy + h / 2 - r, PI / 2), Triple(cx - w / 2 + r, cy - h / 2 + r, PI))
-        return cs.flatMap { (x, y, a0) -> (0..n).map { i -> val a = a0 + i.toDouble() / n * PI / 2; (x + r * cos(a)) to (y + r * sin(a)) } }
-    }
-    private fun arc(cx: Double, cy: Double, w: Double, up: Boolean, n: Int = 10) = (0..n).map { i -> val t = i.toDouble() / n * 2 - 1; (cx + t * w) to (cy + (if (up) -1 else 1) * (1 - t * t) * w * 0.8) }
-    private fun tri(cx: Double, cy: Double, s: Double) = listOf(cx to cy - s / 2, (cx + s * 0.55) to (cy + s / 2), (cx - s * 0.55) to (cy + s / 2))
-    private fun almond(cx: Double, cy: Double, w: Double, h: Double, n: Int = 10): List<UV> {
-        val P = (0..n).map { i -> val t = i.toDouble() / n * 2 - 1; (cx + t * w) to (cy - (1 - t * t) * h) }.toMutableList()
-        for (i in n - 1 downTo 1) { val t = i.toDouble() / n * 2 - 1; P.add((cx + t * w) to (cy + (1 - t * t) * h)) }
-        return P
-    }
 
     /** eye: drawn in the body's eye colour, so it follows a tint. */
     class Decal(val s: Surf, val pts: List<UV>, val fill: Color? = null, val stroke: Color? = null, val width: Double = 0.0,
@@ -186,81 +132,40 @@ object Blocks {
         }
     }
 
-    private fun eyes(kind: String, s: Surf, cy: Double, gap: Double, size: Double, m: Mat, look: UV = 0.0 to 0.0): List<Decal> {
-        val col = m.eye; val glow = m.glow; val out = mutableListOf<Decal>()
-        for (x in listOf(-gap / 2, gap / 2)) when (kind) {
-            "squircle" -> {
-                out.add(Decal(s, rrect(x, cy, size * 0.8, size, size * 0.3), col, glow = glow, blink = cy, eye = true))
-                if (!glow) out.add(Decal(s, ellipse(x + size * 0.16 + look.first, cy - size * 0.2 + look.second, size * 0.11, size * 0.11, 8), Color.White, blink = cy))
-            }
-            "pill" -> out.add(Decal(s, rrect(x, cy, size * 0.42, size, size * 0.21), col, glow = glow, blink = cy, eye = true))
-            "round", "dot" -> {
-                out.add(Decal(s, ellipse(x, cy, if (kind == "dot") size / 2 else size * 0.42, size / 2), col, glow = glow, blink = cy, eye = true))
-                if (!glow) out.add(Decal(s, ellipse(x + size * 0.14, cy - size * 0.16, size * 0.13, size * 0.13, 8), Color.White, blink = cy))
-            }
-            "happy" -> out.add(Decal(s, arc(x, cy + size * 0.15, size * 0.5, true), stroke = col, width = size * 0.24, glow = glow, blink = cy, eye = true))
-            "sleepy" -> out.add(Decal(s, arc(x, cy - size * 0.1, size * 0.5, false), stroke = col, width = size * 0.22, glow = glow, blink = cy, eye = true))
-            "tri" -> out.add(Decal(s, tri(x, cy, size), col, glow = glow, blink = cy, eye = true))
-            "almond" -> {
-                out.add(Decal(s, almond(x, cy, size * 0.6, size * 0.42), col, blink = cy, eye = true))
-                out.add(Decal(s, ellipse(x, cy, size * 0.07, size * 0.3, 8), hex("#e9d27a"), blink = cy))
-            }
-        }
-        return out
-    }
-    private fun blush(s: Surf, cy: Double, gap: Double, r: Double) = listOf(-gap / 2, gap / 2).map { Decal(s, ellipse(it, cy, r, r * 0.55), Color(1f, 0.55f, 0.55f, 0.3f), soft = true) }
-
+    /** Every character is a cube, read from BlockCubes.kt (made by assets/cubes.py, shared with the Mac). */
     val chars: List<Char> by lazy {
-        fun m(k: String) = mats.getValue(k)
-        val glowWhite = Mat(V3(0.0, 0.0, 0.0), V3(0.0, 0.0, 0.0), Color.White, true)
-        val ear = revolve(listOf(0.17 to 0.0, 0.001 to 0.34), 4)
-        val loaf = capsule(0.42, 1.7, -0.85).map { f -> f.map { p -> V3(-p.y, p.x + 0.42, p.z) } }
-        val C = mutableListOf<Char>()
-        fun def(name: String, note: String, parts: List<Part>, decals: List<Decal>, main: Int = 0) = C.add(Char("block_" + name.lowercase(), name, note, parts, decals, main))
-        val dark = hex("#1c1c20")
-        def("Cube", "Square eyes for a square body.", listOf(Part(box(1.0, 1.0, 1.0), "sky")), eyes("squircle", front(0.5), -0.6, 0.34, 0.24, m("sky"), 0.02 to -0.01))
-        def("Pillar", "Tall and quiet. One slit, near the top.", listOf(Part(box(0.6, 1.85, 0.6), "obs")), listOf(Decal(front(0.3), rrect(0.0, -1.48, 0.36, 0.08, 0.04), Color.White, glow = true, blink = -1.48)))
-        def("Slab", "Low, wide, half asleep.", listOf(Part(box(1.3, 0.55, 1.3), "bone")), eyes("sleepy", front(0.65), -0.33, 0.46, 0.16, m("bone")) + blush(front(0.65), -0.2, 0.62, 0.09))
-        def("Can", "Round eyes that wrap the curve.", listOf(Part(cyl(0.52, 1.05), "lilac")), eyes("round", cylY(0.52), -0.64, 0.34, 0.22, m("lilac")))
-        def("Stack", "Head on a body. Looks up at you.", listOf(Part(box(1.15, 0.6, 1.15), "grey"), Part(box(0.68, 0.62, 0.68, 0.6), "sand")), eyes("dot", front(0.34), -0.95, 0.24, 0.12, m("sand"), 0.01 to -0.02), main = 1)
-        def("Obsidian", "Black cube, glowing eyes.", listOf(Part(box(1.0, 1.0, 1.0), "obs")), eyes("pill", front(0.5), -0.6, 0.32, 0.3, m("obs")))
-        def("Beacon", "Antenna up, always listening.", listOf(Part(box(0.95, 0.95, 0.95), "slate"), Part(cyl(0.03, 0.42, 0.95), "slate"), Part(sphere(0.1, 1.43), "obs", glow = true)), eyes("dot", front(0.475), -0.58, 0.3, 0.13, m("slate")))
-        def("Capsule", "A pill with a visor. Focused.", listOf(Part(capsule(0.46, 1.75), "coral")), listOf(
-            Decal(cylY(0.46), rrect(0.0, -1.15, 0.7, 0.3, 0.15), dark),
-            Decal(cylY(0.46), rrect(-0.12, -1.15, 0.13, 0.08, 0.04), Color.White, glow = true, blink = -1.15),
-            Decal(cylY(0.46), rrect(0.12, -1.15, 0.13, 0.08, 0.04), Color.White, glow = true, blink = -1.15)))
-        def("Totem", "Two drums. The top one thinks.", listOf(Part(cyl(0.55, 0.6), "lilac"), Part(cyl(0.4, 0.55, 0.6), "lilac")), eyes("round", cylY(0.4), -0.9, 0.26, 0.17, m("lilac")), main = 1)
-        def("Tent", "A prism. Its eyes point too.", listOf(Part(extrude(listOf(-0.65 to 0.0, 0.65 to 0.0, 0.0 to 1.1), 1.25), "sand")), eyes("tri", front(0.625), -0.32, 0.36, 0.17, m("sand")))
-        def("Lens", "Looks up. One wide eye.", listOf(Part(cyl(0.62, 0.4), "obs")), listOf(
-            Decal(top(0.401), ellipse(0.0, 0.0, 0.36, 0.36, 28), hex("#050506")),
-            Decal(top(0.402), ellipse(0.0, 0.0, 0.12, 0.12, 20), Color.White, glow = true, blink = 0.0)))
-        def("Cat", "Ears up, slit eyes.", listOf(Part(box(0.95, 0.95, 0.95), "butter"), Part(ear.moved(V3(-0.3, 0.95, 0.05)), "butter"), Part(ear.moved(V3(0.3, 0.95, 0.05)), "butter")), eyes("almond", front(0.475), -0.55, 0.36, 0.2, m("butter")))
-        def("Walker", "A box that walks.", listOf(Part(box(0.85, 0.8, 0.85, 0.42), "mint"), Part(box(0.14, 0.45, 0.14, o = V3(-0.2, 0.0, 0.1)), "mint"), Part(box(0.14, 0.45, 0.14, o = V3(0.2, 0.0, 0.1)), "mint")), eyes("squircle", front(0.425), -0.85, 0.3, 0.2, m("mint"), 0.03 to 0.0))
-        def("Jar", "Wide jar, lid on. Content.", listOf(Part(cyl(0.62, 0.72), "mint"), Part(cyl(0.5, 0.08, 0.72), "mint"), Part(sphere(0.09, 0.84), "mint")), eyes("happy", cylY(0.62), -0.42, 0.36, 0.14, m("mint")) + blush(cylY(0.62), -0.27, 0.52, 0.08))
-        def("Tall", "Tall and a bit serious.", listOf(Part(box(0.72, 1.55, 0.72), "butter")), eyes("dot", front(0.36), -1.12, 0.26, 0.12, m("butter")) + listOf(
-            Decal(front(0.36), listOf(-0.2 to -1.27, -0.07 to -1.3), stroke = hex("#3a332b"), width = 0.04),
-            Decal(front(0.36), listOf(0.07 to -1.3, 0.2 to -1.27), stroke = hex("#3a332b"), width = 0.04)))
-        def("Moon", "Dark sphere, smiling eyes.", listOf(Part(sphere(0.62, 0.62), "obs")), eyes("happy", sph(0.62, 0.62), -0.8, 0.34, 0.14, m("obs")))
-        def("Cone", "Pointy hat, pointy eyes.", listOf(Part(revolve(listOf(0.58 to 0.0, 0.001 to 1.3)), "sand"), Part(sphere(0.09, 1.34), "bone")), eyes("tri", cone(0.58, 1.3), -0.42, 0.26, 0.15, m("sand")))
-        def("Bell", "Dome on a rim. Surprised.", listOf(Part(revolve(listOf(0.001 to 0.0, 0.62 to 0.0, 0.62 to 0.07, 0.45 to 0.1, 0.45 to 0.55, 0.4 to 0.82, 0.28 to 1.0, 0.12 to 1.08, 0.001 to 1.1)), "coral")),
-            eyes("round", cylY(0.45), -0.55, 0.26, 0.15, m("slate")) + Decal(cylY(0.45), ellipse(0.0, -0.33, 0.04, 0.05, 10), hex("#161b24")))
-        def("Pilot", "Helmet visor, eyes behind glass.", listOf(Part(box(1.0, 1.0, 1.0), "grey")), listOf(Decal(front(0.5), rrect(0.0, -0.58, 0.82, 0.38, 0.14), dark)) + eyes("squircle", front(0.501), -0.58, 0.3, 0.13, glowWhite))
-        def("Screen", "Its face is a screen.", listOf(Part(box(1.05, 0.95, 1.05), "sky")), listOf(
-            Decal(front(0.525), rrect(0.0, -0.5, 0.86, 0.68, 0.08), hex("#141418")),
-            Decal(front(0.526), rrect(-0.18, -0.58, 0.1, 0.18, 0.0), Color.White, glow = true, blink = -0.58),
-            Decal(front(0.526), rrect(0.18, -0.58, 0.1, 0.18, 0.0), Color.White, glow = true, blink = -0.58),
-            Decal(front(0.526), rrect(0.0, -0.32, 0.24, 0.06, 0.0), Color.White, glow = true)))
-        def("Ramp", "A wedge. Leans in.", listOf(Part(extrude(listOf(-0.6 to 0.0, 0.6 to 0.0, 0.6 to 1.15, -0.6 to 0.5), 1.1, alongX = true), "sage")), eyes("round", front(0.6), -0.3, 0.34, 0.14, m("sage")))
-        def("Loaf", "Long and comfy. Small eyes.", listOf(Part(loaf, "sand")), eyes("dot", cylX(0.42, 0.42), -0.5, 0.3, 0.1, m("sand")) + Decal(cylX(0.42, 0.42), arc(0.0, -0.38, 0.06, false, 6), stroke = hex("#2e1d13"), width = 0.025))
-        C
+        CUBE_DATA.map { row ->
+            val j = JSONObject(row)
+            val parts = j.getJSONArray("parts").let { a -> (0 until a.length()).map { i ->
+                val p = a.getJSONArray(i); val k = p.length()
+                val at = V3(p.getDouble(k - 5), p.getDouble(k - 4), p.getDouble(k - 3))
+                val F = if (p.getString(0) == "box") box(p.getDouble(1), p.getDouble(2), p.getDouble(3), p.getDouble(4), at) else pyramid(p.getDouble(1), p.getDouble(2), at)
+                Part(F, p.getString(k - 2), p.getInt(k - 1) == 1)
+            } }
+            val decals = j.getJSONArray("decals").let { a -> (0 until a.length()).map { i ->
+                val d = a.getJSONObject(i); val p = d.getJSONArray("p"); val at = d.getDouble("at")
+                Decal(if (d.getString("s") == "t") top(at) else front(at), (0 until p.length() step 2).map { p.getDouble(it) to p.getDouble(it + 1) },
+                    d.optString("f").takeIf { it.isNotEmpty() }?.let { hex(it).copy(alpha = d.optDouble("a", 1.0).toFloat()) },
+                    d.optString("k").takeIf { it.isNotEmpty() }?.let { hex(it) }, d.optDouble("w", 0.0),
+                    d.has("g"), if (d.has("b")) d.getDouble("b") else null, d.has("a"), d.has("e"))
+            } }
+            Char(j.getString("id"), j.getString("name"), j.getString("note"), parts, decals)
+        }
     }
 
     fun char(id: String) = chars.firstOrNull { it.id == id } ?: chars[0]
     const val GORK = "block_screen"
     fun isBlock(character: String) = character.startsWith("block_")
+    /** Avatars no other bot wears, Gork's left out. Once every one is taken, all of them. */
+    fun free(taken: Set<String>): List<String> {
+        val all = chars.map { it.id }.filter { it != GORK }; val open = all.filter { it !in taken }
+        return open.ifEmpty { all }
+    }
+    /** The same name always suggests the same avatar and colour. Same as the Mac. */
+    fun nameSeed(s: String): Int { var h = 7L; for (c in s.lowercase().codePoints().toArray()) h = (h * 31 + c) and 0x7FFFFFFF; return h.toInt() }
     /** The character a bot wears: its own pick, or (for bots made before blocks) one chosen from its old look. Same pick as the Mac. */
     fun resolve(character: String, tone: String): String {
-        if (isBlock(character)) return character
+        if (chars.any { it.id == character }) return character
         if (character == "aura_gork") return GORK
         var seed = 7L
         for (c in (tone + character).codePoints().toArray()) seed = (seed * 31 + c) and 0xFFFFFFFFL
@@ -339,7 +244,7 @@ object Blocks {
                 val n = viewN(part.N[fi], o)
                 if (n.z <= 0.0001) continue
                 val pts = f.map { project(it, o) }
-                body.add(Item(pts.sumOf { it.z } / pts.size, pts.map { Offset(it.x.toFloat(), it.y.toFloat()) }, if (part.glow) Color.White else shade(m, n), null, 0f, part.glow, part.m == "obs"))
+                body.add(Item(pts.sumOf { it.z } / pts.size, pts.map { Offset(it.x.toFloat(), it.y.toFloat()) }, if (part.glow) Color.White else shade(m, n), null, 0f, part.glow, mats[part.m]?.glow == true))
             }
         }
         list.addAll(body.sortedBy { it.z })

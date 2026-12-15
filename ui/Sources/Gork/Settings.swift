@@ -36,6 +36,7 @@ final class SettingsModel: ObservableObject {
 }
 
 struct SettingsPage: View {
+    @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("appearance") private var appearance = "system"
@@ -49,14 +50,11 @@ struct SettingsPage: View {
                         .font(.ui(size: 15)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
-                HStack(alignment: .top, spacing: 18) {
-                    look
-                    server
-                }
-                .fixedSize(horizontal: false, vertical: true) // both cards take the taller one's height
+                look
+                server
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
-            .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: 820, alignment: .leading)
         }
     }
 
@@ -69,19 +67,34 @@ struct SettingsPage: View {
 
     private var look: some View {
         SettingsSection("Appearance", nil) {
-            HStack(spacing: 10) {
-                ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
-                    Button { appearance = id } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ThemeSwatch(mode: id, accent: Color(hex: id == "dark" ? "#F4F4F5" : "#141416"))
-                            Text(label).font(.ui(size: 13, weight: .medium)).foregroundStyle(t.ink)
+            HStack {
+                Text("Theme").font(.ui(size: 14)).foregroundStyle(t.muted)
+                Spacer()
+                HStack(spacing: 0) {
+                    ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
+                        let on = appearance == id
+                        Button { appearance = id } label: {
+                            Text(label)
+                                .font(.ui(size: 13, weight: on ? .semibold : .medium))
+                                .padding(.horizontal, 14).frame(height: 30)
+                                .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
+                                .contentShape(Rectangle())
                         }
-                        .padding(8)
-                        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance == id ? t.accent : t.line, lineWidth: 2))
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain).pointerCursor()
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
-                    .buttonStyle(.plain).pointerCursor()
+                }
+                .padding(3)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 11))
+            }
+            if let gork = root.bots.first(where: \.isMaster) {
+                HStack(spacing: 10) {
+                    Text("Gork").font(.ui(size: 14)).foregroundStyle(t.muted)
+                    Spacer()
+                    AvatarView(bot: gork, size: 36)
+                    Text("\(Clay.tone(gork.tone, master: true).name) · Circle · Attentive").font(.ui(size: 13)).foregroundStyle(t.muted)
+                    Button("Change colour") { root.editor = .init(bot: gork) }.buttonStyle(SecondaryButton(height: 30))
                 }
             }
         }
@@ -176,31 +189,6 @@ struct Labeled<C: View>: View {
     }
 }
 
-/// Mini window preview for the theme picker.
-private struct ThemeSwatch: View {
-    let mode: String
-    let accent: Color
-
-    var body: some View {
-        let light = Color(hex: "#F7F7F8"), dark = Color(hex: "#111113")
-        ZStack(alignment: .topLeading) {
-            if mode == "system" {
-                HStack(spacing: 0) { light; dark }
-            } else {
-                mode == "dark" ? dark : light
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().fill(accent).frame(width: 52, height: 6)
-                Capsule().fill(mode == "dark" ? Color(hex: "#26262B") : Color(hex: "#E1E1E5")).frame(width: 70, height: 6)
-            }
-            .padding(9)
-        }
-        .frame(width: 110, height: 58)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: "#E1E1E5")))
-    }
-}
-
 /// Where your other devices (the phone app, another Mac) can reach this gorkd over Tailscale.
 private struct RemoteStatus: View {
     struct Info: Decodable { let enabled: Bool; let url: String?; let owner: String? }
@@ -222,7 +210,7 @@ private struct RemoteStatus: View {
                 HStack(spacing: 8) {
                     Circle().fill(Color(hex: "#2B8A3E")).frame(width: 8, height: 8)
                     Text("Your other devices can reach it at ").font(.ui(size: 13)).foregroundStyle(t.muted)
-                        + Text(url).font(.system(size: 13, design: .monospaced)).foregroundStyle(t.ink)
+                        + Text(url).font(.code(size: 13)).foregroundStyle(t.ink)
                 }
                 .textSelection(.enabled)
                 Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: 12)).foregroundStyle(t.muted)

@@ -12,14 +12,16 @@ import androidx.compose.ui.unit.dp
 
 fun hex(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(if (s.startsWith("#")) s else "#$s")) }.getOrDefault(Color(0xFF888888))
 
-/** The character a bot wears (Gork always wears its own). */
-fun Bot.blockId() = if (isMaster) Blocks.GORK else Blocks.resolve(character, tone)
+/** The clay look a bot wears: Gork always wears a circle with the attentive face. */
+fun Bot.clayTone() = Clay.tone(tone, isMaster)
+fun Bot.clayShape() = if (isMaster) "circle" else Clay.shape(shape)
+fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 
-/** A bot's avatar: its block character (Blocks.kt). Working bots spin into typing dots; the rest idle.
+/** A bot's avatar (ClayAvatar.kt). Working bots bob and look around; the rest blink.
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
-    BlockAvatar(bot.blockId(), size, working, Blocks.seedOf(bot.tone + bot.character), animated = working || idle, modifier = modifier, tint = Blocks.tint(bot.tone))
+    ClayAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier)
 
 /** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
 fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {
@@ -27,12 +29,12 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { with(Blocks) { drawBlock(Blocks.char(bot.blockId()), false, 0.3, 0, Blocks.tint(bot.tone)) } }
+    ) { with(Clay) { drawClay(bot.clayTone(), bot.clayShape(), Clay.face(bot.clayMood())) } }
     return img.asAndroidBitmap()
 }
 
-/** The Gork mark: Gork's own character, no tile, as on the Mac. */
+/** The Gork mark: Gork's own clay avatar, no tile, as on the Mac. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
-    Canvas(Modifier.size(size)) { with(Blocks) { drawBlock(Blocks.char(Blocks.GORK), false, 0.3, 0) } }
+    Canvas(Modifier.size(size)) { with(Clay) { drawClay(Clay.pastels[0], "circle", Clay.face("attentive")) } }
 }

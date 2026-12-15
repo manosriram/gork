@@ -139,10 +139,16 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         ClayCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(when (online) { true -> MaterialTheme.colorScheme.tertiary; false -> MaterialTheme.colorScheme.error; null -> MaterialTheme.colorScheme.outline }, CircleShape))
-                    Text(when (online) { true -> "Connected"; false -> "Can't reach it"; null -> "Checking…" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp))
+                    ClayTile(Icons.Outlined.Computer)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("Gork server", style = MaterialTheme.typography.titleMedium)
+                        Text(Api.base.removePrefix("http://").removePrefix("https://"), fontFamily = Mono, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(Modifier.size(8.dp).background(when (online) { true -> androidx.compose.ui.graphics.Color(0xFF2F9E44); false -> MaterialTheme.colorScheme.error; null -> MaterialTheme.colorScheme.outline }, CircleShape))
+                    Text(when (online) { true -> "Connected"; false -> "Can't reach it"; null -> "Checking…" }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
                 }
-                Text(Api.base, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                 remote?.optString("owner")?.takeIf { it.isNotEmpty() }?.let { Text("Only $it's devices can use it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text("Models, email and Google are set up in Gork on your computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                 ClayButton("Connect to a different Gork", { confirmDisconnect = true }, Modifier.padding(top = 14.dp).fillMaxWidth(), ClayKind.Tint, height = 46.dp)

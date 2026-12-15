@@ -12,6 +12,7 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -180,7 +182,6 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     var page by rememberSaveable { mutableStateOf(Page.Chat) } // survives the restart a theme change causes
     var loadError by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(false) }
-    var switcher by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
     val approvals = remember { mutableStateListOf<Approval>() }
     val chats = remember { mutableStateMapOf<String, ChatState>() }
@@ -279,7 +280,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     BackHandler(page != Page.Chat) { page = Page.Chat }
     val bot = bots.firstOrNull { it.id == sel }
     Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
-        Box(Modifier.fillMaxSize().background(backdrop()).padding(pad)) {
+        Box(Modifier.fillMaxSize().background(backdrop()).then(if (page == Page.Chat && bot != null) Modifier.botGround(bot) else Modifier).padding(pad)) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 when (page) {
                     Page.Tasks -> TasksPage(bots, snack, open = ::openChat) { page = Page.Chat }
@@ -295,16 +296,19 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                     }
                     Page.Chat -> {
                         val s = bot?.let { chats.getOrPut(it.id) { ChatState() } }
-                        // Another bot working or waiting on you: a dot on the switcher.
-                        val elsewhere = when {
-                            approvals.any { it.botName != bot?.name } -> Color(0xFFF5B700)
-                            (chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }).any { it != bot?.id } -> Color(0xFF2F9E44)
-                            else -> null
+                        val working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }
+                        val waiting = approvals.map { it.botName }.toSet()
+                        val status = when {
+                            bot == null -> Status.Ready
+                            bot.name in waiting -> Status.Waiting
+                            s?.busy == true || bot.id in working -> Status.Working
+                            else -> Status.Ready
                         }
-                        HomeBar(bot, elsewhere, onSwitch = { switcher = true }, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onTasks = { page = Page.Tasks },
+                        HomeBar(bot, status, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onTasks = { page = Page.Tasks },
                             onSettings = { page = Page.Settings }, newEnabled = s?.busy == false) {
                             s?.apply { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
                         }
+                        BotStrip(bots, sel, working, waiting, pick = { sel = it }, edit = { editing = it; page = Page.Edit })
                         if (bot == null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
@@ -315,11 +319,6 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes -> scope.launch { answer(a, yes) } }
                             if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
                             val run = s.conversation?.let { liveRuns[it] }
-                            val status = when {
-                                approvals.any { it.botName == bot.name } -> Status.Waiting
-                                s.busy || run != null || liveRuns.values.any { it.botId == bot.id } -> Status.Working
-                                else -> Status.Ready
-                            }
                             Chat(bot, s, run, status, Modifier.weight(1f), bots, ::openChat)
                         }
                     }
@@ -327,37 +326,81 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
             }
         }
     }
-    if (switcher) BotSheet(bots, sel, working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }, waiting = approvals.map { it.botName }.toSet(),
-        onDismiss = { switcher = false }, pick = { switcher = false; sel = it }, edit = { switcher = false; editing = it; page = Page.Edit })
     if (history && bot != null) HistorySheet(bot, onDismiss = { history = false }) { c ->
         history = false
         openChat(bot.id, c.id, c.title)
     }
 }
 
-/** C · Stage: the bot you're talking to (tap to switch), then past chats, new chat, tasks and settings. */
+/** The bot you're talking to and what it's doing (tap for past chats), then browser, new chat, tasks and settings. */
 @Composable
-private fun HomeBar(bot: Bot?, elsewhere: Color?, onSwitch: () -> Unit, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean, onNew: () -> Unit) {
+private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean, onNew: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            if (bot != null) Row(
-                Modifier.heightIn(min = 44.dp).clip(CircleShape).background(cs.surfaceVariant)
-                    .clickable(onClickLabel = "Switch bot", onClick = onSwitch).padding(start = 6.dp, end = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Avatar(bot, 30.dp)
-                Text(bot.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp, end = 2.dp).weight(1f, fill = false))
-                Icon(Icons.Outlined.KeyboardArrowDown, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                if (elsewhere != null) Box(Modifier.padding(start = 2.dp).size(8.dp).background(elsewhere, CircleShape))
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = bot != null, onClickLabel = "Past chats", onClick = onHistory).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (bot != null) {
+                Avatar(bot, 44.dp, working = status == Status.Working, waiting = status == Status.Waiting)
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(bot.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(when (status) { Status.Waiting -> "Needs your OK"; Status.Working -> "Working…"; Status.Ready -> role(bot) },
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        ClayIconButton(Icons.Outlined.Language, "Browser", onBrowser, size = 44.dp)
-        ClayIconButton(Icons.Outlined.History, "Past chats", onHistory, size = 44.dp, enabled = bot != null)
-        ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 44.dp, enabled = newEnabled)
-        ClayIconButton(Icons.Outlined.EventNote, "Tasks", onTasks, size = 44.dp)
-        ClayIconButton(Icons.Outlined.Settings, "Settings", onSettings, size = 44.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ClayIconButton(Icons.Outlined.Language, "Browser", onBrowser, size = 42.dp)
+            ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 42.dp, enabled = newEnabled)
+            ClayIconButton(Icons.Outlined.Schedule, "Tasks", onTasks, size = 42.dp)
+            ClayIconButton(Icons.Outlined.Settings, "Settings", onSettings, size = 42.dp)
+        }
+    }
+}
+
+/** Every bot in a row: tap to talk to it, long-press to edit it. A ring marks the one you're on; a dot, one working or waiting on you. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waiting: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(bots, key = { it.id }) { b ->
+            val on = b.id == sel
+            Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClickLabel = "Talk to ${b.name}", onLongClickLabel = "Edit ${b.name}",
+                onLongClick = { edit(b) }) { pick(b.id) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    Box(Modifier.size(48.dp).clip(CircleShape).then(if (on) Modifier.background(cs.surface).border(2.dp, hex(b.clayTone().hex), CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center) { Avatar(b, 40.dp, working = b.id in working, waiting = b.name in waiting, idle = false) }
+                    val dot = if (b.name in waiting) Color(0xFFD08A2E) else if (b.id in working) Color(0xFF2F9E44) else null
+                    if (dot != null) Box(Modifier.align(Alignment.TopEnd).size(12.dp).border(2.dp, cs.background, CircleShape).padding(2.dp).background(dot, CircleShape))
+                }
+                Text(b.name, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        item(key = "+new") {
+            Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "New bot") { edit(null) }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(48.dp).padding(4.dp).border(1.5.dp, cs.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, null, tint = cs.onSurfaceVariant)
+                }
+                Text("New", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+    HorizontalDivider(Modifier.padding(top = 6.dp), color = cs.outlineVariant.copy(alpha = 0.6f))
+}
+
+/** The chat's ground: a pale wash of the bot's colour with a light sprinkle of dots. */
+@Composable
+private fun Modifier.botGround(bot: Bot): Modifier {
+    val dark = isSystemInDarkTheme()
+    val tone = hex(bot.clayTone().hex)
+    val wash = if (dark) lerp(Color(0xFF111113), tone, 0.10f) else lerp(Color.White, tone, 0.14f)
+    return drawBehind {
+        drawRect(wash)
+        val step = 22.dp.toPx(); val r = 1.3.dp.toPx(); val c = tone.copy(alpha = if (dark) 0.22f else 0.30f)
+        var y = step / 2
+        while (y < size.height) { var x = step / 2; while (x < size.width) { drawCircle(c, r, Offset(x, y)); x += step }; y += step }
     }
 }
 
@@ -388,25 +431,6 @@ private fun ClaySheet(onDismiss: () -> Unit, content: @Composable ColumnScope.()
     }
 
 /** Switch bot. Tap: chat. Long press: edit. */
-@Composable
-private fun BotSheet(bots: List<Bot>, sel: String?, working: Set<String>, waiting: Set<String>, onDismiss: () -> Unit, pick: (String) -> Unit, edit: (Bot?) -> Unit) = ClaySheet(onDismiss) {
-    LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items(bots, key = { it.id }) { b ->
-            SheetRow(b.name, { pick(b.id) }, selected = b.id == sel, sub = if (b.name in waiting) "Waiting for you" else if (b.id in working) "Working…" else null, onLongClick = { edit(b) },
-                trailing = { if (b.id == sel) Box(Modifier.size(9.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }) {
-                Avatar(b, 42.dp, working = b.id in working, waiting = b.name in waiting, idle = false)
-            }
-        }
-        item(key = "+new") {
-            SheetRow("New bot", { edit(null) }) {
-                Box(Modifier.size(42.dp).border(2.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) = ClayIconButton(icon, label, onClick, size)
 
@@ -457,7 +481,7 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
                     if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(a.command, fontFamily = if (a.kind == null) FontFamily.Monospace else FontFamily.Default, style = MaterialTheme.typography.bodyMedium,
+            Text(a.command, fontFamily = if (a.kind == null) Mono else null, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ClayButton(if (a.kind == "payment") "Don't pay" else "Don't", { answer(false) }, Modifier.weight(1f), ClayKind.Secondary)
@@ -586,7 +610,9 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                 }
             }
             items(s.handoffs.toList(), key = { "handoff-" + it.d.id }) { h ->
-                HandoffCard(bots.firstOrNull { it.id == h.d.bot }, h.d, h.takeIf { it.working }) { open(h.d.bot, h.d.conversation, h.d.task.take(40)) }
+                // The helper works inside Gork's reply, so Stop stops that reply.
+                HandoffCard(bots.firstOrNull { it.id == h.d.bot }, h.d, h.takeIf { it.working },
+                    stop = { scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } } }) { open(h.d.bot, h.d.conversation, h.d.task.take(40)) }
             }
             if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt) }
             else if (run != null) item { Live(bot, run.steps, run.text, run.startedAt) } // a scheduled run in this chat
@@ -666,43 +692,50 @@ private fun StepRow(st: Step) {
     }
 }
 
-/** Gork handing a task to another bot. While it works ([live] set), its latest steps tick by under the title. */
+/** Gork handing a task to another bot: who has it, what it is, and its latest steps while it works ([live] set). Tap to open that bot's side. */
 @Composable
-private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, open: () -> Unit) {
-    ClayCard(Modifier.fillMaxWidth(), onClick = open) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Still while done; blinks (never the working spin) while the helper works.
+private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (() -> Unit)? = null, open: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val name = helper?.name ?: d.bot
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).border(1.dp, cs.outlineVariant, RoundedCornerShape(16.dp))
+        .clickable(onClickLabel = "Open $name's side", onClick = open).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Still while done; blinks (never the working motion) while the helper works.
             if (helper != null) Avatar(helper, 32.dp, idle = live != null) else Spacer(Modifier.size(32.dp))
-            Column(Modifier.padding(horizontal = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${helper?.name ?: d.bot} · ${d.task}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (live != null) StepTicker(live.steps, live.writing)
+            Column(Modifier.padding(horizontal = 10.dp).weight(1f)) {
+                Text("Handed to $name", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(d.task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            ClayButton(if (live != null) "Watch" else "Open", open, kind = ClayKind.Tint, height = 32.dp)
+            if (live != null && stop != null) ClayButton("Stop", stop, kind = ClayKind.Secondary, icon = Icons.Rounded.Stop, height = 34.dp)
+            else if (live == null) Row(Modifier.clip(CircleShape).background(cs.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = Color(0xFF2F9E44))
+                Text("Done", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            }
         }
+        if (live != null) StepList(live.steps, live.writing)
     }
 }
 
-/** The helper's progress, two steps tall: a finished step slides up and fades back as the next one comes in. */
+/** The helper's latest steps, three at most: done ones ticked green, the current one with an amber dot. */
 @Composable
-private fun StepTicker(steps: List<Step>, writing: Boolean) {
+private fun StepList(steps: List<Step>, writing: Boolean) {
     val cs = MaterialTheme.colorScheme
     // Between tool calls the helper is thinking (or writing its answer): show that as the current step.
     val busy = if (steps.lastOrNull()?.status == "running") steps else steps + Step("thinking-${steps.size}", if (writing) "Writing the answer…" else "Thinking…", "running", null)
-    val shown = busy.takeLast(2)
-    Column(Modifier.height(40.dp).clipToBounds(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) {
-        for ((i, st) in shown.withIndex()) key(st.id) {
-            val past = i < shown.size - 1
-            val fade by animateFloatAsState(if (past) 0.55f else 1f, tween(300), label = "fade")
-            val shrink by animateFloatAsState(if (past) 0.96f else 1f, tween(300), label = "shrink")
-            Row(Modifier.graphicsLayer { alpha = fade; scaleX = shrink; scaleY = shrink; transformOrigin = TransformOrigin(0f, 0.5f) }, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    when (st.status) {
-                        "running" -> CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp)
-                        "error" -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(14.dp), tint = cs.error)
-                        else -> Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = cs.tertiary)
-                    }
+    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (st in busy.takeLast(3)) key(st.id) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val (fill, mark) = when (st.status) {
+                    "running" -> cs.surfaceVariant to null
+                    "error" -> cs.error to Icons.Outlined.PriorityHigh
+                    else -> Color(0xFF2F9E44) to Icons.Outlined.Check
                 }
-                Text(st.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                Box(Modifier.size(18.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                    if (mark != null) Icon(mark, null, Modifier.size(12.dp), tint = Color.White)
+                    else Box(Modifier.size(8.dp).background(Color(0xFFD08A2E), CircleShape))
+                }
+                Text(st.label, style = MaterialTheme.typography.bodySmall, color = if (st.status == "running") cs.onSurface else cs.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }

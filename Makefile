@@ -28,6 +28,7 @@ app:
 	cd ui && swift build $(if $(RELEASE),-c release,)
 	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp ui/Info.plist $(APP)/Contents/
+	mkdir -p $(APP)/Contents/Resources/Fonts && cp ui/Fonts/*.ttf $(APP)/Contents/Resources/Fonts/
 	plutil -insert CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
 	plutil -insert CFBundleVersion -string $(BUILD) $(APP)/Contents/Info.plist
 	cp ui/.build/$(if $(RELEASE),release,debug)/Gork $(APP)/Contents/MacOS/

@@ -91,7 +91,7 @@ private fun inline(s: String, link: Color, codeBg: Color): AnnotatedString = bui
         val ch = s[i]
         if (ch == '`') {
             val e = s.indexOf('`', i + 1)
-            if (e > i) { withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 0.9.em)) { append(s.substring(i + 1, e)) }; i = e + 1; continue }
+            if (e > i) { withStyle(SpanStyle(fontFamily = Mono, background = codeBg, fontSize = 0.9.em)) { append(s.substring(i + 1, e)) }; i = e + 1; continue }
         }
         if (s.startsWith("**", i) || s.startsWith("__", i)) {
             val e = s.indexOf(s.substring(i, i + 2), i + 2)
@@ -131,7 +131,7 @@ fun Markdown(text: String, color: Color, modifier: Modifier = Modifier) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(color.copy(alpha = 0.25f), RoundedCornerShape(2.dp)))
                 Text(inline(b.text, link, codeBg), style = body.copy(color = color.copy(alpha = 0.8f)), modifier = Modifier.padding(start = 10.dp))
             }
-            is Code -> Text(b.text, style = body.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+            is Code -> Text(b.text, style = body.copy(fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp),
                 softWrap = false, modifier = Modifier.fillMaxWidth().background(codeBg, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(12.dp))
             Rule -> HorizontalDivider(color = color.copy(alpha = 0.15f))
         }
