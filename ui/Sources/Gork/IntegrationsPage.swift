@@ -31,14 +31,14 @@ struct IntegrationsPage: View {
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: 13)).foregroundStyle(Theme.attention).textSelection(.enabled)
                 }
-                // One list, one row per integration: every row the same height, with or without an Edit button.
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { n, i in
-                        if n > 0 { Divider().overlay(t.line).padding(.leading, 60) }
+                // One card per integration: every row the same height, with or without an Edit button.
+                VStack(spacing: 10) {
+                    ForEach(items) { i in
                         row(i) { editing = i }
+                            .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
                     }
                 }
-                .card(t, padding: 0)
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
             .frame(maxWidth: 1100, alignment: .leading)
@@ -96,12 +96,12 @@ struct IntegrationsPage: View {
                 if let logo = BrandLogo.view(i.id) { logo.frame(width: 16, height: 16) }
                 else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 13, weight: .medium)) }
             }
-            .frame(width: 32, height: 32)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 40, height: 40)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(i.name).font(.ui(size: 14, weight: .semibold))
-                Text(i.detail).font(.ui(size: 12)).foregroundStyle(t.muted)
+                Text(i.name).font(.ui(size: 15, weight: .semibold))
+                Text(i.detail).font(.ui(size: 13)).foregroundStyle(t.muted)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     .help(i.detail)
             }
@@ -110,17 +110,22 @@ struct IntegrationsPage: View {
             // Same-width slot either way, so the status column lines up on every row.
             Group {
                 if Self.editable.contains(i.id) {
-                    Button(action: edit) { Text(i.status == "off" ? "Set up" : "Edit").frame(minWidth: 52) } // same width either way
-                        .buttonStyle(SecondaryButton(height: 28))
-                        .accessibilityLabel("\(i.status == "off" ? "Set up" : "Edit") \(i.name)")
+                    // Setting one up is the thing to do next, so it gets the dark button.
+                    if i.status == "off" {
+                        Button(action: edit) { Text("Set up").frame(minWidth: 56) }.buttonStyle(PrimaryButton(height: 32))
+                            .accessibilityLabel("Set up \(i.name)")
+                    } else {
+                        Button(action: edit) { Text("Manage").frame(minWidth: 56) }.buttonStyle(SecondaryButton(height: 32))
+                            .accessibilityLabel("Manage \(i.name)")
+                    }
                 } else {
                     Text(i.id == "phone" ? "On the phone" : "On the server").font(.ui(size: 12)).foregroundStyle(t.muted)
                         .help(i.id == "phone" ? "Set up in the Gork app on the phone" : "Set up on the machine gorkd runs on")
                 }
             }
-            .frame(width: 92, alignment: .trailing)
+            .frame(width: 100, alignment: .trailing)
         }
-        .padding(.horizontal, 14).frame(height: 56)
+        .padding(.horizontal, 16).frame(height: 72)
         .accessibilityElement(children: .contain)
     }
 

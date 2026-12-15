@@ -83,27 +83,30 @@ struct SecondaryButton: ButtonStyle {
     var height: CGFloat = 38
     var danger = false
 
+    /// Capsule with a hairline and a leading dot that lights up on hover.
     func makeBody(configuration: Configuration) -> some View {
         let red = Theme.danger
         Hovering { hover in
-            configuration.label
-                .lineLimit(1)
-                .font(.ui(size: 13, weight: .medium))
-                .padding(.horizontal, 16)
-                .frame(height: height)
-                .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : t.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(danger ? red.opacity(0.45) : t.line))
-                .foregroundStyle(danger ? red : t.ink)
-                .scaleEffect(configuration.isPressed ? 0.98 : 1)
-                .opacity(enabled ? 1 : 0.45)
-                .contentShape(Rectangle())
-                .pointerCursor()
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            HStack(spacing: 7) {
+                Circle().fill(.foreground).frame(width: 6, height: 6).opacity(hover && enabled ? 1 : 0.35)
+                configuration.label.lineLimit(1)
+            }
+            .font(.ui(size: 13, weight: .medium))
+            .padding(.leading, 13).padding(.trailing, 16)
+            .frame(height: height)
+            .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : .clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(danger ? red.opacity(0.45) : t.line))
+            .foregroundStyle(danger ? red : t.ink)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(enabled ? 1 : 0.45)
+            .contentShape(Capsule())
+            .pointerCursor()
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
     }
 }
 
-/// Icon button for headers (history, new chat, edit).
+/// Muted glyph; an ink ring appears on hover.
 struct IconButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
@@ -113,7 +116,8 @@ struct IconButton: ButtonStyle {
             configuration.label
                 .font(.ui(size: 14, weight: .medium))
                 .frame(width: 32, height: 32)
-                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .background(configuration.isPressed ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.ink, lineWidth: 1.5).opacity(hover && enabled ? 1 : 0))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -122,7 +126,7 @@ struct IconButton: ButtonStyle {
     }
 }
 
-/// Header button with an icon and a short label (the past-chats menu).
+/// Header button with an icon and a short label (the past-chats menu): a hairline frame, so it reads as a menu.
 struct PillButton: ButtonStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
@@ -134,6 +138,7 @@ struct PillButton: ButtonStyle {
                 .padding(.horizontal, 9)
                 .frame(minWidth: 32, minHeight: 32)
                 .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -142,24 +147,25 @@ struct PillButton: ButtonStyle {
     }
 }
 
-/// Pill-shaped toggle chip (skills, suggestions).
+/// Soft toggle chip (skills, suggestions) with a status dot: on turns it green.
 struct ChipButton: ButtonStyle {
     @Environment(\.theme) private var t
     var on = false
 
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
-            configuration.label
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .font(.ui(size: 13, weight: .medium))
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(on ? t.ink : configuration.isPressed ? t.selected : hover ? t.soft : t.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(on ? .clear : t.line))
-                .foregroundStyle(on ? t.bg : t.ink)
-                .contentShape(Capsule())
-                .pointerCursor()
+            HStack(spacing: 7) {
+                Circle().fill(on ? Theme.ok : t.muted).frame(width: 7, height: 7).opacity(on ? 1 : 0.5)
+                configuration.label.lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .font(.ui(size: 13, weight: .medium))
+            .padding(.leading, 11).padding(.trailing, 14)
+            .frame(height: 32)
+            .background(on ? Theme.ok.opacity(0.16) : configuration.isPressed || hover ? t.selected : t.soft, in: Capsule())
+            .foregroundStyle(t.ink)
+            .contentShape(Capsule())
+            .pointerCursor()
         }
     }
 }
@@ -197,13 +203,15 @@ struct StatusPill: View {
     let busy: Bool
     /// Not busy and good to go: green.
     var ready = false
+    /// Busy and waiting on you, rather than working: amber.
+    var waiting = false
+    /// A dot and a word, so the state never rests on colour alone.
     var body: some View {
-        Text(text)
-            .font(.ui(size: 12, weight: .semibold))
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(busy ? t.ink : ready ? Theme.ok.opacity(0.14) : t.soft, in: Capsule())
-            .overlay(Capsule().strokeBorder(busy ? .clear : ready ? Theme.ok.opacity(0.35) : t.line))
-            .foregroundStyle(busy ? t.bg : ready ? Theme.ok : t.muted)
+        HStack(spacing: 6) {
+            Circle().fill(waiting ? Theme.attention : busy || ready ? Theme.ok : t.line).frame(width: 8, height: 8)
+            Text(text).font(.ui(size: 12, weight: .medium)).foregroundStyle(busy ? t.ink : t.muted)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -274,9 +282,13 @@ extension View {
     }
 }
 
-/// App type: SF Rounded everywhere (code stays monospaced).
+/// App type: Bricolage Grotesque for titles (18pt and up), DM Sans for everything else, IBM Plex Mono for code.
+/// The fonts ship in Gork.app/Contents/Resources/Fonts (ATSApplicationFontsPath); a bare `swift run` falls back to the system font.
 extension Font {
     static func ui(size: CGFloat, weight: Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .custom(size >= 18 ? "Bricolage Grotesque" : "DM Sans", fixedSize: size).weight(weight)
+    }
+    static func code(size: CGFloat, weight: Weight = .regular) -> Font {
+        .custom("IBM Plex Mono", fixedSize: size).weight(weight)
     }
 }

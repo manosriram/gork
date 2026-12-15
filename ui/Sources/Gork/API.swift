@@ -85,9 +85,16 @@ struct Message: Codable, Identifiable, Hashable {
 
     /// When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise.
     var time: String? {
-        guard let s = created_at, let d = Self.utc.date(from: s) else { return nil }
-        return Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : friendlyTime(d)
+        guard let s = created_at else { return nil }
+        // Parsed and formatted once per message: rows redraw often while a reply streams. Keyed by day too, so "today" rolls over.
+        let key = "\(s)|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
+        if let hit = Self.times.object(forKey: key as NSString) { return hit as String }
+        guard let d = Self.utc.date(from: s) else { return nil }
+        let r = Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : friendlyTime(d)
+        Self.times.setObject(r as NSString, forKey: key as NSString)
+        return r
     }
+    private static let times: NSCache<NSString, NSString> = { let c = NSCache<NSString, NSString>(); c.countLimit = 5000; return c }() // bounded, thread-safe
     private static let utc: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

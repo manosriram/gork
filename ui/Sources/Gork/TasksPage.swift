@@ -193,7 +193,7 @@ struct TasksPage: View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
         return HStack(spacing: 14) {
-            if let bot { AvatarView(bot: bot, size: 38, working: task.running, idle: false) }
+            if let bot { AvatarView(bot: bot, size: 40, working: task.running, idle: false) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
                 Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
@@ -201,18 +201,17 @@ struct TasksPage: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
                 if task.running {
-                    Text("Running…").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
+                    Text("Running…").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.ok)
                 } else if let next = task.next_run_at, task.isOn {
                     Text("Next: \(friendlyTime(date(next)))").font(.ui(size: 12)).foregroundStyle(t.muted)
                 } else if !task.isOn {
                     Text("Paused").font(.ui(size: 12)).foregroundStyle(t.muted)
                 }
                 if let last = task.last, last.status != "running" {
-                    Text(last.status == "ok" ? "Last: OK" : "Last: failed")
-                        .font(.ui(size: 11, weight: .semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background((last.status == "ok" ? Theme.ok : Theme.danger).opacity(0.12), in: Capsule())
-                        .foregroundStyle(last.status == "ok" ? Color(hex: "#2B8A3E") : Color(hex: "#C92A2A"))
+                    HStack(spacing: 5) {
+                        Circle().fill(last.status == "ok" ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
+                        Text(last.status == "ok" ? "Last run OK" : "Last run failed").font(.ui(size: 11, weight: .medium)).foregroundStyle(t.muted)
+                    }
                 }
             }
             if !task.finished {
@@ -221,11 +220,10 @@ struct TasksPage: View {
                     .help(task.isOn ? "Pause" : "Resume")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? t.accent.opacity(0.45) : t.line))
-        .shadow(color: t.accent.opacity(on && !t.isDark ? 0.12 : 0), radius: 0, x: 0, y: 0)
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? t.ink : t.line, lineWidth: on ? 1.5 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
         .pointerCursor()
         .onTapGesture { m.selected = task.id }
         .opacity(task.isOn || task.finished ? 1 : 0.65)
@@ -235,7 +233,7 @@ struct TasksPage: View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                if let bot { AvatarView(bot: bot, size: 46, working: task.running, idle: false) }
+                if let bot { AvatarView(bot: bot, size: 52, working: task.running, idle: false) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(task.title).font(.ui(size: 17, weight: .bold)).textSelection(.enabled)
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: 13)).foregroundStyle(t.muted)

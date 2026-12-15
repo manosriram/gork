@@ -40,7 +40,7 @@ struct MarkdownText: View {
             .fixedSize(horizontal: false, vertical: true)
         case .code(let s):
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(s).font(.system(size: 12.5, design: .monospaced)).lineSpacing(3).padding(12)
+                Text(s).font(.code(size: 12.5)).lineSpacing(3).padding(12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(t.soft, in: RoundedRectangle(cornerRadius: 10))

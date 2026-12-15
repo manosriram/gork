@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: Gork's own block character, with no tile behind it (in the app and as the app icon).
+/// The Gork mark: Gork's own clay avatar, with no tile behind it (in the app and as the app icon).
 /// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin (for the Dock / app switcher).
 struct GorkLogo: View {
     var size: CGFloat
@@ -16,7 +16,7 @@ struct GorkLogo: View {
                 ctx.translateBy(x: 10, y: 10)
                 ctx.scaleBy(x: 0.8, y: 0.8)
             }
-            Blocks.draw(ctx, size: 100, ch: Blocks.char(Blocks.gork), working: false, t: 0.3, seed: 0)
+            Clay.draw(ctx, size: 100, tone: Clay.pastels[0], shape: "circle", marks: Clay.face("attentive"))
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")

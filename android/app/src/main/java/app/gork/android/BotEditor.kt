@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -36,7 +37,17 @@ private val AUTONOMY = listOf(
 fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> Unit) {
     var name by remember { mutableStateOf(bot?.name ?: "") }
     var persona by remember { mutableStateOf(bot?.persona ?: "") }
-    var look by remember { mutableStateOf(bot?.let { listOf(if (it.isMaster) Blocks.GORK else Blocks.resolve(it.character, it.tone), it.tone, it.mood) } ?: listOf(Blocks.chars[0].id, "#8A8A93", "happy")) }
+    // A new bot's shape, face and colour follow its name until the person picks one.
+    var autoLook by remember { mutableStateOf(bot == null) }
+    var shape by remember { mutableStateOf(Clay.shape(bot?.shape ?: "circle")) }
+    var mood by remember { mutableStateOf(Clay.mood(bot?.mood ?: "dots")) }
+    var tone by remember { mutableStateOf(Clay.tone(bot?.tone ?: "", bot?.isMaster == true).hex) }
+    fun follow(n: String) {
+        if (!autoLook) return
+        val s = Blocks.nameSeed(n)
+        shape = Clay.shapes[s % Clay.shapes.size].first; mood = Clay.faces[(s / 3) % Clay.faces.size].first; tone = Clay.tones[(s / 33) % Clay.tones.size].hex
+    }
+    LaunchedEffect(Unit) { follow(name) }
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }
     var autonomy by remember { mutableStateOf(bot?.autonomy ?: "balanced") }
     var saving by remember { mutableStateOf(false) }
@@ -45,12 +56,12 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
-    val preview = Bot(bot?.id ?: "new", name.ifBlank { "New bot" }, look[1], "circle", look[2], look[0], bot?.isMaster == true)
+    val preview = Bot(bot?.id ?: "new", name.ifBlank { "New bot" }, tone, shape, mood, bot?.character ?: "none", bot?.isMaster == true)
 
     fun save() = scope.launch {
         saving = true; error = null
-        val body = JSONObject().put("name", name.trim()).put("persona", persona.trim()).put("character", look[0]).put("tone", look[1]).put("mood", look[2])
-            .put("shape", "circle").put("skills", JSONArray(skills.toList())).put("autonomy", autonomy)
+        val body = JSONObject().put("name", name.trim()).put("persona", persona.trim()).put("tone", tone).put("mood", mood)
+            .put("shape", shape).put("skills", JSONArray(skills.toList())).put("autonomy", autonomy)
         runCatching { if (bot == null) Api.obj("api/bots", "POST", body) else Api.obj("api/bots/${bot.id}", "PUT", body) }
             .onSuccess { done(it.getString("id"), true) }
             .onFailure { error = it.message }
@@ -63,37 +74,31 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
-        if (bot?.isMaster != true) { // Gork keeps its own avatar
-        Label("Avatar")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (ch in Blocks.chars.filter { it.id != Blocks.GORK }) {
-                val on = look[0] == ch.id
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(if (on) cs.surfaceContainer else cs.surface)
-                    .border(if (on) 1.5.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(16.dp))
-                    .clickable(onClickLabel = ch.name) { look = listOf(ch.id, look[1], look[2]) }, contentAlignment = Alignment.Center) {
-                    BlockAvatar(ch.id, 48.dp, animated = false, tint = Blocks.tint(look[1]))
+        Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        if (bot?.isMaster != true) { // Gork keeps its circle and face
+            Label("Shape")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
+            }
+            Label("Face")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
+            }
+        }
+        for ((title, list) in listOf("Pastel" to Clay.pastels, "Matte" to Clay.mattes)) {
+            Label(title)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (c in list) {
+                    val on = tone.equals(c.hex, ignoreCase = true)
+                    Box(Modifier.size(48.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
+                        .clickable(onClickLabel = c.name) { tone = c.hex; autoLook = false }.padding(6.dp)
+                        .clip(CircleShape).background(hex(c.hex)).border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
                 }
             }
         }
-        Label("Colour")
-        // Original (the character's own colours) or one of five pastels, saved as the bot's tone.
-        val ch = Blocks.char(look[0])
-        val can = Blocks.tintable(ch)
-        val own = Blocks.ownTone(ch)
-        val picked = if (!can || Blocks.tint(look[1]) == null) own else look[1].uppercase()
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for ((label, hexValue) in listOf("Original" to own) + Blocks.tints.map { it.first to it.second }) {
-                val on = picked == hexValue
-                val enabled = can || label == "Original"
-                Box(Modifier.size(40.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
-                    .clickable(enabled = enabled, onClickLabel = label) { look = listOf(look[0], hexValue, look[2]) }.padding(5.dp)
-                    .clip(CircleShape).background(hex(hexValue).copy(alpha = if (enabled) 1f else 0.3f))
-                    .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
-            }
-        }
-        }
         Label("Name")
-        ClayField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
+        ClayField(name, { name = it.take(40); follow(name) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
         Label("What it does")
         Box(Modifier.fillMaxWidth()) {
             ClayField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth(), "You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.",
@@ -137,3 +142,12 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
 
 @Composable
 private fun Label(text: String) = SectionLabel(text)
+
+/** One shape or face to pick: a 56 dp tile, outlined when picked. */
+@Composable
+private fun Pick(on: Boolean, label: String, pick: () -> Unit, content: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(if (on) cs.surfaceContainer else Color.Transparent)
+        .border(if (on) 1.5.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(14.dp))
+        .clickable(onClickLabel = label, onClick = pick), contentAlignment = Alignment.Center) { content() }
+}

@@ -1,29 +1,31 @@
 import SwiftUI
 
-/// A bot's avatar: its block character (see Blocks.swift). Working bots spin into typing dots; the rest idle.
+/// A bot's avatar: its clay body, colour and face (ClayAvatar.swift). Gork always wears a circle with the attentive face.
 struct AvatarView: View {
     var tone: String
-    var character: String
+    var shape: String
+    var mood: String
+    var master = false
     var size: CGFloat
     var working = false
     /// Idle blinking. Off for avatars repeated down a list, which only move while working.
     var idle = true
-    /// Only blink, even while working (the sidebar): no working spin.
+    /// Only blink, even while working (the sidebar): no working motion.
     var blinkOnly = false
 
     init(bot: Bot, size: CGFloat, working: Bool = false, waiting: Bool = false, idle: Bool = true, blinkOnly: Bool = false) {
         // Waiting on your OK is not working: the bot rests (the sidebar's amber dot says why).
-        self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, character: bot.isMaster ? Blocks.gork : bot.character, size: size, working: working && !waiting)
+        self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, master: bot.isMaster, size: size, working: working && !waiting)
         self.idle = idle; self.blinkOnly = blinkOnly
     }
 
-    init(tone: String, shape: String = "", mood: String = "", character: String, size: CGFloat, working: Bool = false) {
-        self.tone = tone; self.character = character; self.size = size; self.working = working
+    init(tone: String, shape: String, mood: String, master: Bool = false, size: CGFloat, working: Bool = false) {
+        self.tone = tone; self.shape = shape; self.mood = mood; self.master = master; self.size = size; self.working = working
     }
 
     var body: some View {
-        let id = Blocks.resolve(character, tone: tone)
-        BlockAvatar(id: id, size: size, working: working, seed: (tone + character).unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }, animated: working || idle, blinkOnly: blinkOnly, tint: Blocks.tint(tone))
+        ClayAvatar(tone: Clay.tone(tone, master: master), shape: master ? "circle" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
+                   size: size, working: working && !blinkOnly, idle: idle || working)
     }
 }
 

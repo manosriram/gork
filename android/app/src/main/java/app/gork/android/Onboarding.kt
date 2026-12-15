@@ -166,7 +166,8 @@ private fun OnboardingPage(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Spacer(Modifier.height(16.dp))
-            Logo(56.dp)
+            // Welcome leads with Gork itself, big; the other steps keep a small mark.
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (step == 1) Alignment.Center else Alignment.CenterStart) { Logo(if (step == 1) 150.dp else 56.dp) }
             Spacer(Modifier.height(24.dp))
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 28.dp))

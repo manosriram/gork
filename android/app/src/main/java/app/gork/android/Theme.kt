@@ -46,32 +46,35 @@ private val Dark = darkColorScheme(
 fun backdrop(): androidx.compose.ui.graphics.Brush = androidx.compose.ui.graphics.Brush.verticalGradient(
     if (isSystemInDarkTheme()) listOf(Color(0xFF18181B), Color(0xFF0D0D0F)) else listOf(Color(0xFFFBFBFC), Color(0xFFF0F0F2)))
 
-// Nunito: a rounded sans, Android's stand-in for the Mac app's SF Rounded (SIL OFL, res/font/nunito.ttf, one variable file).
+// Bricolage Grotesque for titles, DM Sans for body and labels, IBM Plex Mono for code (SIL OFL, res/font; the first two are variable files).
 @OptIn(ExperimentalTextApi::class)
-private val Rounded = FontFamily(listOf(400, 500, 600, 700, 800, 900).map { w ->
-    Font(R.font.nunito, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+private fun variable(res: Int, weights: List<Int>) = FontFamily(weights.map { w ->
+    Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 })
+private val Display = variable(R.font.bricolage, listOf(400, 500, 600, 700, 800))
+private val Body = variable(R.font.dm_sans, listOf(400, 500, 600, 700, 800))
+val Mono = FontFamily(Font(R.font.plex_mono, FontWeight.Normal), Font(R.font.plex_mono_medium, FontWeight.Medium))
 
 private val base = Typography()
-private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track: Double = 0.0) = copy(
-    fontFamily = Rounded, fontWeight = FontWeight(weight), letterSpacing = track.sp,
+private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track: Double = 0.0, family: FontFamily = Body) = copy(
+    fontFamily = family, fontWeight = FontWeight(weight), letterSpacing = track.sp,
     fontSize = size?.sp ?: fontSize, lineHeight = line?.sp ?: lineHeight,
 )
 // Bold titles and labels over a plain body.
 private val Type = Typography(
-    displaySmall = base.displaySmall.r(800, track = -1.0),
-    headlineLarge = base.headlineLarge.r(800, track = -0.8),
-    headlineMedium = base.headlineMedium.r(800, 28, 34, -0.6),
-    headlineSmall = base.headlineSmall.r(700, track = -0.4),
-    titleLarge = base.titleLarge.r(800, 21, 27, -0.3),
-    titleMedium = base.titleMedium.r(800, 16, 22),
-    titleSmall = base.titleSmall.r(800),
-    bodyLarge = base.bodyLarge.r(500, 16, 23),
-    bodyMedium = base.bodyMedium.r(500, 14, 20),
-    bodySmall = base.bodySmall.r(500, 12, 17),
-    labelLarge = base.labelLarge.r(800, 14, 20),
+    displaySmall = base.displaySmall.r(800, track = -1.0, family = Display),
+    headlineLarge = base.headlineLarge.r(800, track = -0.8, family = Display),
+    headlineMedium = base.headlineMedium.r(800, 28, 34, -0.6, family = Display),
+    headlineSmall = base.headlineSmall.r(700, track = -0.4, family = Display),
+    titleLarge = base.titleLarge.r(800, 21, 27, -0.3, family = Display),
+    titleMedium = base.titleMedium.r(700, 16, 22),
+    titleSmall = base.titleSmall.r(700),
+    bodyLarge = base.bodyLarge.r(400, 16, 23),
+    bodyMedium = base.bodyMedium.r(400, 14, 20),
+    bodySmall = base.bodySmall.r(400, 12, 17),
+    labelLarge = base.labelLarge.r(700, 14, 20),
     labelMedium = base.labelMedium.r(700, 12, 16),
-    labelSmall = base.labelSmall.r(800, 11, 16, 0.8),
+    labelSmall = base.labelSmall.r(700, 11, 16, 0.8),
 )
 
 @Composable

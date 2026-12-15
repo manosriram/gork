@@ -6,9 +6,14 @@ export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean",
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
 /** Aura avatars (an earlier style), still accepted from older apps. */
 export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
-/** Block characters (the current style): small 3D models drawn by the apps (Blocks.swift / Blocks.kt). Gork wears block_screen, which no other bot can. */
-export const BLOCKS = ["block_cube", "block_pillar", "block_slab", "block_can", "block_stack", "block_obsidian", "block_beacon", "block_capsule", "block_totem", "block_tent", "block_lens",
-  "block_cat", "block_walker", "block_jar", "block_tall", "block_moon", "block_cone", "block_bell", "block_pilot", "block_screen", "block_ramp", "block_loaf"] as const;
+/** Block characters (the current style): cubes drawn by the apps, in their order (assets/cubes.py). Gork wears block_screen, which no other bot can. */
+export const BLOCKS = ["block_cube", "block_obsidian", "block_dozy", "block_sunny", "block_cat", "block_beacon", "block_pilot",
+  "block_screen", "block_cyclops", "block_specs", "block_serious", "block_wink", "block_moustache", "block_bunny",
+  "block_tophat", "block_cap", "block_sprout", "block_headset", "block_robot", "block_slit", "block_wow", "block_grin",
+  "block_starry", "block_scanner", "block_freckles", "block_crown", "block_piggy", "block_dice", "block_lovestruck",
+  "block_dizzy", "block_derp", "block_cheeky", "block_unibrow", "block_googly", "block_nerd", "block_count", "block_clown",
+  "block_party", "block_mohawk", "block_smug", "block_nervous", "block_ouch", "block_diver", "block_dapper", "block_pirate",
+  "block_smooch", "block_snoozy", "block_melty", "block_propeller", "block_sandwich"] as const;
 export const GORK_BLOCK = "block_screen";
 /** Gork's character before block_screen: given to whichever bot wore block_screen, so the two swap. */
 const OLD_GORK_BLOCK = "block_obsidian";
@@ -92,7 +97,7 @@ const STARTER_BOTS: [string, string, string, string, string, string, string[]][]
   ["android", "Android", ANDROID_PERSONA, "#7CC45A", "circle", "happy", ["phone", "calendar", "reminders", "email"]],
 ];
 /** Starter bots' characters. */
-const STARTER_BLOCKS: Record<string, string> = { gork: GORK_BLOCK, mail: "block_cube", concierge: "block_bell", homelab: "block_beacon", android: "block_walker", planner: "block_tall" };
+const STARTER_BLOCKS: Record<string, string> = { gork: GORK_BLOCK, mail: "block_cube", concierge: "block_dapper", homelab: "block_beacon", android: "block_robot", planner: "block_specs" };
 
 /** Validates user input for a bot. `partial` allows missing fields (updates). Returns an error string or the clean fields. */
 export function validateBot(body: any, partial: boolean): string | Partial<BotInput> {
@@ -191,14 +196,18 @@ export function openDb(path: string, { starters = false } = {}) {
     for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_BLOCKS[id] ?? "block_cube", JSON.stringify(skills));
   }
 
-  // Avatars became block characters: move every bot onto one, once. Starter bots get their own; the rest take turns.
+  // Avatars are cubes: move every bot that isn't wearing one onto one, once. Starter bots get their own; the rest take turns.
   const style = db.query("SELECT value FROM settings WHERE key = 'avatar_style'").get() as { value: string } | null;
-  if (style?.value !== "block") {
+  if (style?.value !== "cube") {
+    const cubes: readonly string[] = BLOCKS;
     const rest = BLOCKS.filter((b) => b !== GORK_BLOCK && !Object.values(STARTER_BLOCKS).includes(b));
-    const bots = db.query("SELECT id FROM bots ORDER BY created_at, id").all() as { id: string }[];
+    const bots = db.query("SELECT id, character FROM bots ORDER BY created_at, id").all() as { id: string; character: string | null }[];
     let i = 0;
-    for (const { id } of bots) db.run("UPDATE bots SET character = ? WHERE id = ?", [STARTER_BLOCKS[id] ?? rest[i++ % rest.length], id]);
-    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'block') ON CONFLICT(key) DO UPDATE SET value = 'block'");
+    for (const { id, character } of bots) {
+      if (character && cubes.includes(character)) continue;
+      db.run("UPDATE bots SET character = ? WHERE id = ?", [STARTER_BLOCKS[id] ?? rest[i++ % rest.length], id]);
+    }
+    db.run("INSERT INTO settings (key, value) VALUES ('avatar_style', 'cube') ON CONFLICT(key) DO UPDATE SET value = 'cube'");
   }
   // Gork always wears its own character; a bot already wearing it takes Gork's old one.
   db.run("UPDATE bots SET character = ? WHERE is_master = 0 AND character = ?", [OLD_GORK_BLOCK, GORK_BLOCK]);

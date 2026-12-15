@@ -83,9 +83,9 @@ private struct BotCard: View {
         Button { root.route(to: bot) } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
-                    AvatarView(bot: bot, size: 60, working: busy, waiting: waiting)
+                    AvatarView(bot: bot, size: 64, working: busy, waiting: waiting)
                     Spacer()
-                    StatusPill(text: waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy || waiting, ready: true)
+                    StatusPill(text: waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy || waiting, ready: true, waiting: waiting)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bot.name).font(.ui(size: 18, weight: .bold)).tracking(-0.2)

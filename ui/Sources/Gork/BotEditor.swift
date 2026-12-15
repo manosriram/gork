@@ -10,15 +10,30 @@ final class BotEditorModel: ObservableObject {
     @Published var error: String?
     @Published var confirmDelete = false
     @Published var settings: ModelSettings?
+    /// A new bot's shape, face and colour follow its name until the person picks one.
+    @Published var autoLook: Bool
 
     init(bot: Bot?) {
         original = bot
+        autoLook = bot == nil
         var d = bot.map(BotDraft.init) ?? BotDraft()
-        if bot == nil { d.character = Blocks.chars[0].id }
-        else if !Blocks.isBlock(d.character) { d.character = Blocks.resolve(d.character, tone: d.tone) }
+        d.tone = Clay.tone(d.tone, master: bot?.isMaster == true).hex
+        d.shape = Clay.shape(d.shape); d.mood = Clay.mood(d.mood)
         draft = d
         modelOverride = bot?.model ?? ""
+        nameChanged()
     }
+
+    func nameChanged() {
+        guard autoLook else { return }
+        let s = Blocks.nameSeed(draft.name)
+        draft.shape = Clay.shapes[s % Clay.shapes.count].0
+        draft.mood = Clay.faces[(s / 3) % Clay.faces.count].0
+        draft.tone = Clay.tones[(s / 33) % Clay.tones.count].hex
+    }
+    func shape(_ id: String) { draft.shape = id; autoLook = false }
+    func face(_ id: String) { draft.mood = id; autoLook = false }
+    func colour(_ hex: String) { draft.tone = hex; autoLook = false }
 
     var isNew: Bool { original == nil }
 
@@ -49,10 +64,6 @@ final class BotEditorModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-
-    func surprise() {
-        draft.character = Blocks.chars.filter { $0.id != draft.character && $0.id != Blocks.gork }.randomElement()!.id
     }
 
     func toggle(_ skill: String) {
@@ -138,13 +149,10 @@ struct BotEditor: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(m.isNew ? "New bot" : "Edit \(m.original!.name)")
                         .font(.ui(size: 22, weight: .bold)).tracking(-0.4)
-                    if m.original?.isMaster == true { // Gork keeps its own avatar
-                        AvatarView(tone: m.draft.tone, character: Blocks.gork, size: 96)
-                    } else {
-                        looks
-                    }
+                    looks
                     field("Name") {
                         FieldBox { TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy").foregroundStyle(t.muted)) }
+                            .onChange(of: m.draft.name) { m.nameChanged() }
                     }
                     field("What should it do?", hint: "Describe it like you would to a friend.") {
                         TextEditor(text: $m.draft.persona)
@@ -194,12 +202,13 @@ struct BotEditor: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(width: 640) // fixed, so the form never squeezes the side panel
             .background(t.bg)
 
             side
         }
         .foregroundStyle(t.ink)
-        .frame(width: 920, height: 660)
+        .frame(width: 960, height: 660)
         .task { await m.loadModels() }
     }
 
@@ -208,7 +217,7 @@ struct BotEditor: View {
             SectionLabel("Preview")
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    AvatarView(tone: m.draft.tone, character: m.original?.isMaster == true ? Blocks.gork : m.draft.character, size: 44)
+                    preview(44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.draft.name.isEmpty ? "Your bot" : m.draft.name).font(.ui(size: 16, weight: .bold))
                         Text("\(m.draft.skills.count) skills · \(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "")")
@@ -283,56 +292,68 @@ struct BotEditor: View {
         .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
     }
 
+    private func preview(_ size: CGFloat) -> some View {
+        AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, master: m.original?.isMaster == true, size: size)
+    }
+
+    /// The avatar: a shape, a face and a colour, picked from the name until the person picks. Gork keeps its circle and face.
     private var looks: some View {
-        HStack(alignment: .top, spacing: 22) {
-            VStack(spacing: 14) {
-                AvatarView(tone: m.draft.tone, character: m.draft.character, size: 112)
-                Button { m.surprise() } label: { Label("Surprise me", systemImage: "dice") }
-                    .buttonStyle(SecondaryButton(height: 30))
-                    .fixedSize()
+        let master = m.original?.isMaster == true
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
+                preview(112)
+                Text(m.autoLook ? "Picked from the name" : "Avatar").font(.ui(size: 12)).foregroundStyle(t.muted)
             }
-            VStack(alignment: .leading, spacing: 16) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: 8), count: 7), spacing: 8) {
-                ForEach(Blocks.chars.filter { $0.id != Blocks.gork }, id: \.id) { ch in
-                    let on = m.draft.character == ch.id
-                    Button { m.draft.character = ch.id } label: {
-                        BlockAvatar(id: ch.id, size: 46, animated: false, tint: Blocks.tint(m.draft.tone))
-                            .frame(width: 52, height: 52)
-                            .background(on ? t.selected : t.card, in: RoundedRectangle(cornerRadius: 13))
-                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(on ? t.ink : t.line, lineWidth: on ? 1.5 : 1))
-                    }
-                    .buttonStyle(.plain).pointerCursor()
-                    .help("\(ch.name) · \(ch.note)")
-                    .accessibilityLabel(ch.name)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+            VStack(alignment: .leading, spacing: 10) {
+                if !master {
+                    picker("Shape", Clay.shapes, on: m.draft.shape, size: 40) { id in
+                        AvatarView(tone: m.draft.tone, shape: id, mood: m.draft.mood, size: 32)
+                    } pick: { m.shape($0) }
+                    picker("Face", Clay.faces, on: m.draft.mood, size: 40) { id in
+                        AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: id, size: 32)
+                    } pick: { m.face($0) }
                 }
-            }
-            colours
+                colours("Pastel", Clay.pastels)
+                colours("Matte", Clay.mattes)
             }
         }
     }
 
-    /// Original (the character's own colours) or one of five pastels, saved as the bot's tone.
-    private var colours: some View {
-        let ch = Blocks.char(m.draft.character)
-        let can = Blocks.tintable(ch)
-        let own = Blocks.ownTone(ch)
-        let picked = !can || Blocks.tint(m.draft.tone) == nil ? own : m.draft.tone.uppercased()
-        return HStack(spacing: 10) {
-            ForEach([("Original", own)] + Blocks.tints.map { ($0.name, $0.hex) }, id: \.1) { name, hex in
-                let on = picked == hex
-                Button { m.draft.tone = hex } label: {
-                    Circle().fill(Color(hex: hex))
+    private func picker<V: View>(_ title: String, _ items: [(String, String)], on: String, size: CGFloat,
+                                 @ViewBuilder cell: @escaping (String) -> V, pick: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
+            ForEach(items, id: \.0) { id, name in
+                let sel = on == id
+                Button { pick(id) } label: {
+                    cell(id).frame(width: size, height: size)
+                        .background(sel ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(sel ? t.ink : .clear, lineWidth: 1.5))
+                        .contentShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain).pointerCursor()
+                .help(name)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(sel ? .isSelected : [])
+            }
+        }
+    }
+
+    private func colours(_ title: String, _ tones: [Clay.Tone]) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted).frame(width: 48, alignment: .leading)
+            ForEach(tones, id: \.hex) { c in
+                let on = m.draft.tone.caseInsensitiveCompare(c.hex) == .orderedSame
+                Button { m.colour(c.hex) } label: {
+                    Circle().fill(Color(hex: c.hex))
                         .overlay(Circle().strokeBorder(.black.opacity(0.12)))
                         .frame(width: 24, height: 24)
                         .padding(3)
                         .overlay(Circle().strokeBorder(on ? t.ink : .clear, lineWidth: 1.5))
                 }
                 .buttonStyle(.plain).pointerCursor()
-                .disabled(!can && name != "Original")
-                .opacity(!can && name != "Original" ? 0.3 : 1)
-                .help(can || name == "Original" ? name : "\(ch.name) keeps its dark finish")
-                .accessibilityLabel(name)
+                .help(c.name)
+                .accessibilityLabel(c.name)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

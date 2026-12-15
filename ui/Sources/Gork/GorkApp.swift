@@ -253,6 +253,7 @@ struct Shell: View {
         .foregroundStyle(t.ink)
         .tint(t.accent)
         .environment(\.theme, t)
+        .scrollIndicators(.hidden) // macOS shows always-on bars with a mouse attached; pages scroll fine without them
         .ignoresSafeArea()
         .alert(
             "Delete \(root.confirmDelete?.name ?? "")?",

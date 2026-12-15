@@ -21,6 +21,19 @@ final class ChatModel: ObservableObject {
     @Published var current: Int?
     @Published var messages: [Message] = []
     @Published var streaming = ""
+    /// Streamed text not shown yet: added to `streaming` at most every 66 ms, so a fast model doesn't relayout the chat per chunk.
+    private var pendingText = ""
+    private var flushing = false
+    private func addStreamed(_ d: String) {
+        pendingText += d
+        guard !flushing else { return }
+        flushing = true
+        Task { try? await Task.sleep(for: .milliseconds(66)); flushStreamed() }
+    }
+    private func flushStreamed() {
+        flushing = false
+        if !pendingText.isEmpty { streaming += pendingText; pendingText = "" }
+    }
     @Published var live: [LiveDelegation] = []
     @Published var liveTasks: [TaskCard] = []
     @Published var liveShell: [ShellCard] = []
@@ -28,7 +41,6 @@ final class ChatModel: ObservableObject {
     @Published var startedAt: Date?
     /// The bot's browser tab, shown beside the chat while it's in use.
     @Published var page: BrowserLive?
-    @Published var pageImage: NSImage?
     /// The chat the page showed up in: a helper's page has the helper's conversation id, but belongs here.
     var pageChat: Int?
     @Published var sending = false
@@ -64,7 +76,7 @@ final class ChatModel: ObservableObject {
         do {
             messages = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
             hasOlder = messages.count == Self.pageSize
-            if current != id { page = nil; pageImage = nil }
+            if current != id { page = nil }
             current = id
             error = nil
         } catch {
@@ -103,7 +115,6 @@ final class ChatModel: ObservableObject {
         messages = []
         error = nil
         page = nil
-        pageImage = nil
     }
 
     func attach(_ urls: [URL]) {
@@ -130,6 +141,7 @@ final class ChatModel: ObservableObject {
         root?.setWorking(bot.id, "chat", true)
         Task {
             defer {
+                pendingText = ""
                 sending = false
                 startedAt = nil
                 liveSteps = []
@@ -147,7 +159,7 @@ final class ChatModel: ObservableObject {
                 }
                 for try await event in API.chat(conversation: current!, content: text, files: files) {
                     if let m = event.user { messages.append(m) }
-                    if let d = event.delta { streaming += d }
+                    if let d = event.delta { addStreamed(d) } else { flushStreamed() } // anything else shows the text before it first
                     if let d = event.delegate {
                         live.removeAll { $0.id == d.id }
                         live.append(d)
@@ -162,7 +174,7 @@ final class ChatModel: ObservableObject {
                     if let d = event.delegateDelta {
                         if let c = live.first(where: { $0.id == d.id })?.conversation_id { root?.helperLive[c]?.text += d.delta }
                     }
-                    if let r = event.rewind { streaming = r }
+                    if let r = event.rewind { pendingText = ""; streaming = r }
                     if let card = event.task { liveTasks.append(card) }
                     if let st = event.step {
                         // A helper's step ("<handoff id>/<step id>") shows only in the helper's own chat, without its name prefix; here it's just the handoff card.
@@ -205,14 +217,12 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    /// A bot's tab moved. Only the browser window shows pictures, and it fetches its own while it's open:
+    /// a chat keeps no screenshot (a 2x one decodes to ~17 MB).
     private func showPage(_ b: BrowserLive) {
         page = b
         pageChat = current
-        Task {
-            guard let data = try? await API.data("api/browser/\(b.conversation_id)"), let img = NSImage(data: data), page?.v == b.v else { return }
-            pageImage = img
-            BrowserViewer.shared.show(b, img) // keeps the big window live too
-        }
+        BrowserViewer.shared.show(b, nil)
     }
 
     /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
@@ -267,21 +277,19 @@ struct ChatView: View {
                     // Not lazy: a lazy stack pinned to the bottom draws blank until it has measured its rows. Pages keep it small.
                     VStack(alignment: .leading, spacing: 18) {
                         if model.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
-                        ForEach(model.messages) { m in
-                            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false, time: m.time)
-                                .id(m.id)
-                        }
+                        SavedMessages(bot: bot, messages: model.messages).equatable()
                         if model.sending {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
                             ForEach(model.live) { d in
-                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id)
+                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
                                     .padding(.leading, Reply.indent)
                             }
                         }
                         // Scheduled tasks running now, handed off like a delegation: Watch opens the run's chat.
                         if bot.isMaster {
                             ForEach(root.liveRuns) { r in
-                                HandoffCard(botId: r.bot, task: "Scheduled: \(r.title)", status: "working", conversation: r.id)
+                                HandoffCard(botId: r.bot, task: r.title, status: "working", conversation: r.id, heading: "Scheduled task",
+                                            stop: { Task { let _: [String: Bool]? = try? await API.send("POST", "api/conversations/\(r.id)/stop") } })
                                     .padding(.leading, Reply.indent)
                             }
                         }
@@ -331,7 +339,6 @@ struct ChatView: View {
                 }
                 // Near the top: fetch the page before. Older messages go in above; the bottom anchor keeps your place.
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 300 } action: { _, near in if near { model.loadOlder() } }
-                .onChange(of: model.streaming) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -417,7 +424,7 @@ struct ChatView: View {
             // Pulses while a bot in this chat is using it.
             let chatPage = model.pageChat == model.current ? model.page : nil
             Button {
-                if let chatPage { BrowserViewer.shared.show(chatPage, model.pageImage) }
+                if let chatPage { BrowserViewer.shared.show(chatPage, nil) }
                 Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
                 openWindow(id: "browser")
             } label: {
@@ -475,6 +482,18 @@ private struct EmptyChat: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 72)
+    }
+}
+
+/// The chat's saved messages. Equatable, so a streaming reply below them doesn't rebuild them on every update.
+private struct SavedMessages: View, Equatable {
+    let bot: Bot
+    let messages: [Message]
+    var body: some View {
+        ForEach(messages) { m in
+            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], stopped: m.stopped ?? false, time: m.time)
+                .id(m.id)
+        }
     }
 }
 
@@ -600,7 +619,8 @@ private struct PhotoGrid: View {
     }
 }
 
-/// Shows Gork handing a task to another bot; click to open that bot's side of the conversation.
+/// Gork handing a task to another bot: who has it, what it is, and its latest steps while it works.
+/// Click it to open that bot's side; Stop stops the work.
 private struct HandoffCard: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -609,39 +629,54 @@ private struct HandoffCard: View {
     let task: String
     let status: String
     let conversation: Int
+    var heading: String? = nil
+    var stop: (() -> Void)? = nil
 
     var body: some View {
-        let bot = root.bot(botId)
-        HStack(spacing: Reply.gap) {
-            Group {
-                if let bot { AvatarView(bot: bot, size: Reply.icon, working: status == "working", idle: false, blinkOnly: true) } else { Color.clear }
-            }
-            .frame(width: Reply.icon, height: Reply.icon)
-            // The live step sits under the title, in the same column.
-            VStack(alignment: .leading, spacing: 6) {
-                Text("\(bot?.name ?? botId) · \(task)")
-                    .font(.ui(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                if status == "working", let h = helpers.live[conversation] {
-                    StepTicker(steps: h.steps, writing: !h.text.isEmpty)
+        let bot = root.bot(botId), name = bot?.name ?? botId, working = status == "working"
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Group {
+                    if let bot { AvatarView(bot: bot, size: 32, working: working, idle: false, blinkOnly: true) } else { Color.clear }
+                }
+                .frame(width: 32, height: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(heading ?? "Handed to \(name)").font(.ui(size: 14, weight: .semibold)).lineLimit(1)
+                    Text(task).font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if working, let stop {
+                    Button(action: stop) { Label("Stop", systemImage: "stop.fill") }
+                        .buttonStyle(SecondaryButton(height: 30))
+                        .help("Stop \(name)")
+                } else if !working {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark").font(.ui(size: 10, weight: .bold)).foregroundStyle(Theme.ok)
+                        Text("Done").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+                    }
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(t.soft, in: Capsule())
                 }
             }
-            Spacer(minLength: 8)
-            Button(status == "working" ? "Watch" : "Open") { root.open(bot: botId, conversation: conversation) }
-                .buttonStyle(.plain).pointerCursor()
-                .font(.ui(size: 12, weight: .medium))
-                .foregroundStyle(t.accent)
-                .help("Open \(bot?.name ?? botId)'s side of this")
+            if working, let h = helpers.live[conversation] {
+                StepList(steps: h.steps, writing: !h.text.isEmpty)
+            }
         }
-        .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { root.open(bot: botId, conversation: conversation) }
+        .pointerCursor()
+        .help("Open \(name)'s side of this")
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Open \(name)'s side") { root.open(bot: botId, conversation: conversation) }
     }
 }
 
-/// The helper's progress, one step at a time: a finished step slides up and blurs as the next one comes in.
-private struct StepTicker: View {
+/// The helper's latest steps, three at most: done ones ticked green, the current one with an amber dot.
+private struct StepList: View {
     @Environment(\.theme) private var t
     let steps: [Step]
     let writing: Bool
@@ -649,29 +684,30 @@ private struct StepTicker: View {
     var body: some View {
         // Between tool calls the bot is thinking (or writing its answer): show that as the current step.
         let busy = steps.last?.status == "running" ? steps : steps + [Step(id: "thinking-\(steps.count)", label: writing ? "Writing the answer…" : "Thinking…", status: "running")]
-        let shown = Array(busy.suffix(2))
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in
-                let past = i < shown.count - 1
-                HStack(spacing: 8) {
-                    Group {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(busy.suffix(3), id: \.id) { s in
+                HStack(spacing: 10) {
+                    ZStack {
                         switch s.status {
-                        case "running": ProgressView().controlSize(.mini).frame(width: 14, height: 14)
-                        case "error": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.attention)
-                        default: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
+                        case "running":
+                            Circle().fill(t.soft)
+                            Circle().fill(Theme.attention).frame(width: 8, height: 8)
+                        case "error":
+                            Circle().fill(Theme.danger)
+                            Image(systemName: "exclamationmark").font(.ui(size: 9, weight: .heavy)).foregroundStyle(.white)
+                        default:
+                            Circle().fill(Theme.ok)
+                            Image(systemName: "checkmark").font(.ui(size: 9, weight: .heavy)).foregroundStyle(.white)
                         }
                     }
-                    .font(.ui(size: 12)).frame(width: 14)
-                    Text(s.label).font(.ui(size: 12, weight: .medium)).foregroundStyle(t.ink.opacity(0.85)).lineLimit(1)
+                    .frame(width: 18, height: 18)
+                    Text(s.label).font(.ui(size: 13, weight: s.status == "running" ? .medium : .regular))
+                        .foregroundStyle(s.status == "running" ? t.ink : t.muted).lineLimit(1)
                 }
-                .opacity(past ? 0.55 : 1)
-                .scaleEffect(past ? 0.96 : 1, anchor: .leading)
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .frame(height: 38, alignment: .bottom) // always two rows tall, so the chat doesn't jump as steps come in
-        .clipped()
-        .animation(.spring(duration: 0.5), value: shown)
+        .animation(.spring(duration: 0.4), value: busy.map(\.id))
     }
 }
 
@@ -833,6 +869,9 @@ private struct TextAndTime: Layout {
         let (text, time) = sizes(proposal.width, subviews)
         return CGSize(width: min(max(text.width, time.width), proposal.width ?? .infinity), height: text.height + (time.height > 0 ? gap + time.height : 0))
     }
+    // No alignment guides of its own: its parents align it by its edges, never by text baselines. The default walks every subview.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (text, time) = sizes(r.width, subviews)
         subviews[0].place(at: r.origin, proposal: .init(width: r.width, height: text.height))
@@ -916,7 +955,7 @@ struct ShellCardView: View {
             if showOutput, let out = card.output {
                 ScrollView {
                     Text(out)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(.code(size: 11.5))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
@@ -939,7 +978,7 @@ struct CommandText: View {
     var email = false
     var body: some View {
         Text(command)
-            .font(email ? .ui(size: 13) : .system(size: 12, design: .monospaced))
+            .font(email ? .ui(size: 13) : .code(size: 12))
             .textSelection(.enabled)
             .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1210,6 +1249,7 @@ struct BrowserWindow: View {
                 try? await Task.sleep(for: .milliseconds(700))
             }
         }
+        .onDisappear { v.image = nil } // closed: don't hold the last picture (the next open fetches a fresh one)
     }
 
     /// Text, not a control or function key (those are U+0000–001F, U+007F and Apple's private U+F700–F8FF).
