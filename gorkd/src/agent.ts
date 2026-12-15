@@ -2,7 +2,8 @@ import type { Bot, Db, Delegation, Message, PlanStep, Step, TaskCard, ToolRecord
 import type { FileRef } from "./phone";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Part, type Tool, type ToolCall } from "./llm";
 import { immich, namedPeople, photoForModel, photosTool, runPhotosTool } from "./photos";
-import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
+import { runSearchChats, searchChatsTool } from "./history";
+import { manyMemories, MEMORY_TOOL_NAMES, memoryGuide, memoryTools, recallTool, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
 import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE, lookTool, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
@@ -135,8 +136,8 @@ const short = (result: string): Out => ({ result, saved: result.length > 2000 ? 
 
 /** Tools that only read: a round's calls of these run at once. */
 export const READ_ONLY = new Set([
-  "web_search", "web_fetch", "email_search", "email_read", "calendar_events", "calendar_busy",
-  "calculate", "convert_units", "world_time", "weather", "photos", "server_health", "list_tasks",
+  "web_search", "web_fetch", "email_search", "email_read", "email_thread", "email_mailboxes", "email_attachment", "calendar_events", "calendar_busy", "calendar_free_slots",
+  "calculate", "convert_units", "world_time", "weather", "photos", "server_health", "list_tasks", "task_history", "recall", "search_chats",
   "phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_files", "phone_spending",
 ]);
 // Calls in one area touch the same thing (a mail connection, the calendar, the phone, the tab, the tasks).
@@ -267,7 +268,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   if (tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name))) tools.push(planTool);
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
@@ -360,6 +361,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     if (call.name === "server_health" && own("tools")) return short(await runHealth());
     if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call, { browser: own("browser"), cache: webCache })); // page text is big: the saved reply keeps a short version
     if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
+    if (call.name === "search_chats") return { result: runSearchChats(db, call) };
     if (TASK_TOOL_NAMES.has(call.name)) {
       const r = runTaskTool(db, bot, call, o.conversationId);
       if (r.card) o.send({ task: r.card });
@@ -394,7 +396,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
@@ -603,9 +605,19 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${denied ? "Didn't send" : result ? "Sent" : "Sending"} email to ${people(a.to)}`);
     case "email_update": {
       const n = Array.isArray(a.uids) ? a.uids.length : 0;
-      const verb = ({ read: "Marking as read", unread: "Marking as unread", archive: "Archiving", trash: "Moving to Trash" } as Record<string, string>)[a.action] ?? "Updating";
+      const verb = ({ read: "Marking as read", unread: "Marking as unread", archive: "Archiving", trash: "Moving to Trash", move: `Moving to ${short(a.to ?? "a folder", 30)}` } as Record<string, string>)[a.action] ?? "Updating";
       return r(`${verb}: ${n} message${n === 1 ? "" : "s"}`);
     }
+    case "email_thread": {
+      const n = result?.match(/^(\d+) messages?, oldest first/m)?.[1];
+      return r(`${result ? "Read" : "Reading"} the whole thread`, n ? `${n} message${n === "1" ? "" : "s"}` : undefined);
+    }
+    case "email_attachment":
+      return r(`${result ? "Saved" : "Saving"} ${a.name ? `“${short(a.name, 40)}”` : "an attachment"}`);
+    case "email_forward":
+      return r(`${denied ? "Didn't forward" : result ? "Forwarded" : "Forwarding"} email to ${people(a.to)}`);
+    case "email_mailboxes":
+      return r(`${result ? "Listed" : "Listing"} folders`);
     case "phone_messages":
       return r(`${result ? "Read" : "Reading"} texts${a.from ? ` from ${short(a.from, 40)}` : ""}${a.query ? ` about “${short(a.query, 40)}”` : ""}`);
     case "phone_notifications":
@@ -628,6 +640,12 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     }
     case "calendar_busy":
       return r(`${result ? "Found" : "Finding"} free time`);
+    case "calendar_free_slots": {
+      const n = result && !err ? result.split("\n").filter((l) => l.includes(" → ")).length : undefined;
+      return r(`${result ? "Found" : "Finding"} free ${a.duration_min ? `${a.duration_min}-minute ` : ""}slots`, n === undefined ? undefined : `${n} slot${n === 1 ? "" : "s"}`);
+    }
+    case "calendar_respond":
+      return r(`${denied ? "Didn't answer" : result ? "Answered" : "Answering"} an invitation`, a.response ? ({ accepted: "Yes", declined: "No", tentative: "Maybe" } as Record<string, string>)[a.response] : undefined);
     case "calendar_create":
       return r(`${denied ? "Didn't add" : result ? "Added" : "Adding"} “${short(a.title ?? "event", 50)}”`, a.start ? short(a.start, 20) : undefined);
     case "calendar_update":
@@ -647,6 +665,14 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${result ? "Remembered" : "Remembering"}: ${short(a.fact, 60)}`);
     case "forget":
       return r(`Forgot fact #${a.id}`);
+    case "update_memory":
+      return r(`${result ? "Updated" : "Updating"} fact #${a.id}`, short(a.fact, 60));
+    case "recall":
+      return r(`${result ? "Recalled" : "Recalling"} what you've told me`, short(a.query, 50));
+    case "search_chats": {
+      const n = result && !err ? (result.match(/^\d+\. /gm) ?? []).length : undefined;
+      return r(`${result ? "Searched" : "Searching"} past chats`, n === undefined ? short(a.query, 50) : `${n} match${n === 1 ? "" : "es"} for “${short(a.query, 40)}”`);
+    }
     case "browser_open":
       return r(`${result ? "Opened" : "Opening"} ${short(String(a.url ?? "").replace(/^https?:\/\//, ""), 50)}`);
     case "browser_read":
@@ -678,7 +704,17 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     case "browser_ask_user":
       return r(result ? "You took over the browser" : "Waiting for you in the browser", short(a.reason, 80));
     case "schedule_task":
-      return r(`Scheduling “${short(a.title ?? "a task", 50)}”`);
+      return r(`${a.action === "watch" ? "Setting a watch on" : "Scheduling"} “${short(a.title ?? "a task", 50)}”`);
+    case "update_task":
+      return r(`${result ? "Changed" : "Changing"} task #${a.id}`);
+    case "pause_task":
+      return r(`${result ? "Paused" : "Pausing"} task #${a.id}`);
+    case "resume_task":
+      return r(`${result ? "Resumed" : "Resuming"} task #${a.id}`);
+    case "run_task_now":
+      return r(`${result ? "Started" : "Starting"} task #${a.id} now`);
+    case "task_history":
+      return r(`${result ? "Checked" : "Checking"} how task #${a.id} has been going`);
     case "list_tasks":
       return r("Checking your tasks");
     case "cancel_task":

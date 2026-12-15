@@ -182,6 +182,10 @@ final class RootModel: ObservableObject {
             return
         }
         if e.type == "google_changed" { googleTick += 1; return }
+        if e.type == "notify", let title = e.title {
+            Notifier.shared.post(notice: title, body: e.body ?? "", urgent: e.urgent == true, bot: e.bot_id ?? "gork", conversation: e.conversation_id ?? -1)
+            return
+        }
         if e.type == "bots_changed" { Task { await load() }; return }
         if e.type == "approval_done", let id = e.id {
             approvals.removeAll { $0.id == id }
@@ -251,6 +255,16 @@ struct Shell: View {
         }
         // A bot waiting on your OK asks wherever you are, not only inside its chat.
         .overlay(alignment: .bottomTrailing) { ApprovalPrompts() }
+        // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "gork" else { return .systemAction }
+            let c = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if url.host == "chat", let bot = url.pathComponents.dropFirst().first,
+               let id = c?.queryItems?.first(where: { $0.name == "conversation" })?.value.flatMap(Int.init) {
+                root.open(bot: bot, conversation: id)
+            }
+            return .handled
+        })
         .foregroundStyle(t.ink)
         .tint(t.accent)
         .environment(\.theme, t)

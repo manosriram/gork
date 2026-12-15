@@ -171,6 +171,7 @@ struct TaskRun: Codable, Hashable, Identifiable {
     let summary: String
     let conversation_id: Int?
     var message_id: Int? = nil // where the run starts in its chat
+    var quiet: Int? = nil // 1: a watch check that found nothing new, so no notification
     // Present in /api/today's "done" list.
     var title: String? = nil
     var bot_id: String? = nil
@@ -214,6 +215,11 @@ struct GorkEvent: Decodable {
     let delta: String?
     let rewind: String?
     let step: Step?
+    // notify: a bot telling the user something now.
+    var title: String? = nil
+    var body: String? = nil
+    var urgent: Bool? = nil
+    var bot_id: String? = nil
 }
 
 struct ModelOption: Codable, Hashable {

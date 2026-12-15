@@ -20,7 +20,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func post(task: GorkTask, run: TaskRun, botName: String) {
-        guard let center else { return }
+        guard let center, run.quiet != 1 else { return } // a watch check that found nothing new
         let c = UNMutableNotificationContent()
         if task.action == "remind" {
             c.title = task.title
@@ -32,6 +32,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         c.sound = .default
         c.userInfo = ["bot": task.bot_id, "conversation": run.conversation_id ?? -1]
         center.add(UNNotificationRequest(identifier: "run-\(run.id)", content: c, trigger: nil))
+    }
+
+    /// A bot telling the user something mid-task (its notify tool). Urgent asks for time-sensitive delivery, which macOS
+    /// honours once the app is signed with that entitlement; until then it's a normal banner.
+    func post(notice title: String, body: String, urgent: Bool, bot: String, conversation: Int) {
+        guard let center else { return }
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = MarkdownBlock.plain(body)
+        c.sound = .default
+        if urgent { c.interruptionLevel = .timeSensitive }
+        c.userInfo = ["bot": bot, "conversation": conversation]
+        center.add(UNNotificationRequest(identifier: "notice-\(UUID().uuidString)", content: c, trigger: nil))
     }
 
     func post(approval a: Approval) {

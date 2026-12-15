@@ -185,3 +185,49 @@ test("messages after an id come from the database, not a filter over the whole c
   expect(db.messages(convo.id).map((m) => m.content)).toEqual(["m1", "m2", "m3"]);
   expect(db.messages(convo.id, ids[0]).map((m) => m.content)).toEqual(["m2", "m3"]);
 });
+
+import { runSearchChats, searchChats } from "./history";
+import { Database } from "bun:sqlite";
+
+const q = (query: string, extra: object = {}) => runSearchChats(db2(), { id: "s", name: "search_chats", arguments: JSON.stringify({ query, ...extra }) });
+let shared: ReturnType<typeof openDb> | undefined;
+const db2 = () => shared!;
+
+test("search_chats finds what was said and what tools found, with the bot, date and a link", () => {
+  shared = openDb(":memory:", { starters: true });
+  const db = shared;
+  const mail = db.createConversation("mail", "Passport");
+  db.addMessage(mail.id, "user", "Any news about my passport?");
+  db.addMessage(mail.id, "assistant", "Yes, see below.", { calls: [{ id: "1", name: "email_read", arguments: "{}", result: "From: Passport Seva. Your application PS-2231 is dispatched by Speed Post." }] });
+  const chat = db.createConversation("gork", "Dinner");
+  db.addMessage(chat.id, "user", "Book dinner for Friday");
+
+  const r = q("passport dispatched");
+  expect(r).toContain("Mail · “Passport”");
+  expect(r).toContain(`gork://chat/mail?conversation=${mail.id}`);
+  expect(searchChats(db, "PS-2231")[0].snip).toContain("**PS**"); // tool output is searchable
+  expect(searchChats(db, "dispatch")).toHaveLength(1); // stems match
+  expect(q("passport", { bot: "gork" })).toContain("No past chat");
+  expect(q("\"); DROP TABLE messages; --")).toContain("No past chat"); // punctuation can't break the query
+  // A deleted chat leaves the index with it.
+  db.raw.run("DELETE FROM conversations WHERE id = ?", [mail.id]);
+  expect(searchChats(db, "passport")).toEqual([]);
+});
+
+test("the search index is filled from messages already there when it's first made", () => {
+  const path = `${require("node:os").tmpdir()}/gork-fts-${Date.now()}.db`;
+  const old = openDb(path, { starters: true });
+  const c = old.createConversation("gork");
+  old.addMessage(c.id, "user", "remember the plumber came on tuesday");
+  old.raw.close();
+  // Make it look like a database from before the index.
+  const raw = new Database(path);
+  raw.run("DROP TRIGGER messages_fts_add");
+  raw.run("DROP TRIGGER messages_fts_drop");
+  raw.run("DROP TABLE messages_fts");
+  raw.close();
+  const db = openDb(path);
+  expect(searchChats(db, "plumber")).toHaveLength(1);
+  db.raw.close();
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) require("node:fs").rmSync(f, { force: true });
+});

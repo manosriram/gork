@@ -193,8 +193,11 @@ export async function runWebTool(call: ToolCall, opts: { browser?: boolean; cach
 
 // ---- Memory: facts about the user every bot sees ----
 
-export type Memory = { id: number; text: string; at: number };
+export type Memory = { id: number; text: string; at: number; used?: number }; // used: last recalled or changed
 const MEMORY_CAP = 200;
+// Past MANY facts the prompt carries the IN_PROMPT most recently used, and recall searches the rest.
+const MANY = 60, IN_PROMPT = 40;
+const lastUsed = (m: Memory) => m.used ?? m.at;
 export const memories = (db: Db): Memory[] => JSON.parse(db.getSetting("memories") ?? "[]");
 const saveMemories = (db: Db, m: Memory[]) => db.setSetting("memories", JSON.stringify(m));
 export function addMemory(db: Db, text: string): Memory {
@@ -213,6 +216,23 @@ export function removeMemory(db: Db, id: number): boolean {
   return true;
 }
 
+/** Saved facts matching a query, best first; marks them used so they come back into the prompt. */
+export function recallMemories(db: Db, query: string, limit = 10): Memory[] {
+  const words = query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+  if (!words.length) return [];
+  const m = memories(db);
+  const hits = m
+    .map((x) => ({ x, score: words.filter((w) => x.text.toLowerCase().includes(w)).length }))
+    .filter((h) => h.score > 0)
+    .sort((a, b) => b.score - a.score || lastUsed(b.x) - lastUsed(a.x))
+    .slice(0, limit)
+    .map((h) => h.x);
+  const now = Date.now(), ids = new Set(hits.map((h) => h.id));
+  if (hits.length) saveMemories(db, m.map((x) => (ids.has(x.id) ? { ...x, used: now } : x)));
+  return hits;
+}
+const SECRET = (t: string) => /\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,4}\b/.test(t) || /password|passcode|\bpin\b|\bcvv\b/i.test(t);
+
 export const memoryTools: Tool[] = [
   {
     type: "function",
@@ -230,13 +250,37 @@ export const memoryTools: Tool[] = [
       parameters: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "update_memory",
+      description: "Change a saved fact by its number, when it has changed (a new address, a new favourite).",
+      parameters: { type: "object", properties: { id: { type: "integer" }, fact: { type: "string" } }, required: ["id", "fact"] },
+    },
+  },
 ];
-export const MEMORY_TOOL_NAMES = new Set(["remember", "forget"]);
+/** Offered only once there are more facts than the prompt shows. */
+export const recallTool: Tool = {
+  type: "function",
+  function: {
+    name: "recall",
+    description: "Search the saved facts about the user that aren't listed in your instructions.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "Words to look for, like \"sister birthday\"" } }, required: ["query"] },
+  },
+};
+export const MEMORY_TOOL_NAMES = new Set(["remember", "forget", "update_memory", "recall"]);
+export const manyMemories = (db: Db) => memories(db).length > MANY;
 
-export function memoryGuide(db: Db): string {
-  const m = memories(db);
-  const known = m.length ? `What you know about the user (#number: fact):\n${m.map((x) => `#${x.id}: ${x.text}`).join("\n")}` : "You don't know any saved facts about the user yet.";
-  return `${known}\nWhen the user tells you something lasting about themselves (a preference, a person, a place, a routine) or asks you to remember something, save it with remember. Don't save one-off details, secrets, passwords or card numbers. If a saved fact is wrong, forget it.`;
+/** The saved-facts part of the prompt. With a conversation it's built once and kept until the chat summary moves. */
+export function memoryGuide(db: Db, conversationId?: number): string {
+  const build = () => {
+    const m = memories(db);
+    const shown = m.length > MANY ? [...m].sort((a, b) => lastUsed(b) - lastUsed(a)).slice(0, IN_PROMPT).sort((a, b) => a.id - b.id) : m;
+    const known = m.length ? `What you know about the user (#number: fact):\n${shown.map((x) => `#${x.id}: ${x.text}`).join("\n")}` : "You don't know any saved facts about the user yet.";
+    const more = m.length > shown.length ? `\nThere are ${m.length - shown.length} more saved facts: search them with recall when something about the user might be there.` : "";
+    return `${known}${more}\nWhen the user tells you something lasting about themselves (a preference, a person, a place, a routine) or asks you to remember something, save it with remember. Don't save one-off details, secrets, passwords or card numbers. If a saved fact is wrong, forget it; if it changed, update_memory.`;
+  };
+  return conversationId === undefined ? build() : db.frozenMemory(conversationId, build);
 }
 
 export function runMemoryTool(db: Db, call: ToolCall): string {
@@ -249,10 +293,23 @@ export function runMemoryTool(db: Db, call: ToolCall): string {
   if (call.name === "remember") {
     const fact = String(a.fact ?? "").trim();
     if (!fact) return "Error: fact is required";
-    if (/\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,4}\b/.test(fact) || /password|passcode|\bpin\b|\bcvv\b/i.test(fact)) return "Error: don't save card numbers, passwords or PINs.";
+    if (SECRET(fact)) return "Error: don't save card numbers, passwords or PINs.";
     const m = addMemory(db, fact);
     return `Saved as #${m.id}.`;
   }
   if (call.name === "forget") return removeMemory(db, Number(a.id)) ? "Forgotten." : `Error: no saved fact #${a.id}`;
+  if (call.name === "update_memory") {
+    const fact = String(a.fact ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+    if (!fact) return "Error: fact is required; to delete a fact use forget";
+    if (SECRET(fact)) return "Error: don't save card numbers, passwords or PINs.";
+    const m = memories(db);
+    if (!m.some((x) => x.id === Number(a.id))) return `Error: no saved fact #${a.id}; save it with remember instead`;
+    saveMemories(db, m.map((x) => (x.id === Number(a.id) ? { ...x, text: fact, used: Date.now() } : x)));
+    return `Updated #${a.id}.`;
+  }
+  if (call.name === "recall") {
+    const hits = recallMemories(db, String(a.query ?? ""));
+    return hits.length ? hits.map((x) => `#${x.id}: ${x.text}`).join("\n") : "No saved fact matches that. Ask the user if it matters.";
+  }
   return `Error: unknown tool ${call.name}`;
 }
