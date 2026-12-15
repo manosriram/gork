@@ -39,16 +39,16 @@ struct SettingsPage: View {
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("appearance") private var appearance = "system"
-    @StateObject private var m = SettingsModel()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6).textSelection(.enabled)
-                brain
-                EmailSettings()
-                GoogleSettings()
-                CardSettings()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Settings").font(.ui(size: 28, weight: .bold)).tracking(-0.6)
+                    Text("This Mac app. The AI model, accounts and connected services are in Integrations.")
+                        .font(.ui(size: 15)).foregroundStyle(t.muted)
+                }
+                .textSelection(.enabled)
                 HStack(alignment: .top, spacing: 18) {
                     look
                     server
@@ -58,29 +58,58 @@ struct SettingsPage: View {
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
             .frame(maxWidth: 1100, alignment: .leading)
         }
-        .task(id: serverURL) { // reload from the new server once the address stops changing
-            if m.settings != nil { try? await Task.sleep(for: .milliseconds(700)) }
-            if !Task.isCancelled { await m.load() }
+    }
+
+    private var server: some View {
+        SettingsSection("Gork server", "Where gorkd runs. Use its Tailscale name to reach another machine.") {
+            FieldBox { TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777").foregroundStyle(t.muted)) }
+            RemoteStatus()
         }
     }
 
-    private var brain: some View {
-        section("Brain", "The AI model your bots think with.") {
+    private var look: some View {
+        SettingsSection("Appearance", nil) {
+            HStack(spacing: 10) {
+                ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
+                    Button { appearance = id } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ThemeSwatch(mode: id, accent: Color(hex: id == "dark" ? "#F4F4F5" : "#141416"))
+                            Text(label).font(.ui(size: 13, weight: .medium)).foregroundStyle(t.ink)
+                        }
+                        .padding(8)
+                        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance == id ? t.accent : t.line, lineWidth: 2))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).pointerCursor()
+                }
+            }
+        }
+    }
+}
+
+/// The AI model every bot thinks with (gorkd's settings). Shown in Integrations.
+struct BrainSettings: View {
+    @Environment(\.theme) private var t
+    @StateObject private var m = SettingsModel()
+
+    var body: some View {
+        SettingsSection("Brain", "The AI model your bots think with.") {
             if let st = m.settings {
                 HStack(alignment: .top, spacing: 12) {
-                    labeled("Provider") {
+                    Labeled("Provider") {
                         Dropdown(options: st.providers.map { ($0.id, $0.name) }, selected: st.provider) { id in
                             Task { await m.update(["provider": id], done: "Saved") }
                         }
                     }
                     .frame(maxWidth: 220)
-                    labeled("Default model") {
+                    Labeled("Default model") {
                         Dropdown(options: st.models.map { ($0.id, $0.name) }, selected: st.model, placeholder: "No models available") { id in
                             if id != st.model { m.pendingModel = st.models.first { $0.id == id } }
                         }
                     }
                     .frame(maxWidth: 280)
-                    labeled("API key") {
+                    Labeled("API key") {
                         HStack(spacing: 10) {
                             FieldBox {
                                 SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
@@ -107,52 +136,42 @@ struct SettingsPage: View {
         } message: { model in
             Text(modelSwitchWarning(model.name))
         }
+        .task { await m.load() }
     }
+}
 
-    private var server: some View {
-        section("Gork server", "Where gorkd runs. Use its Tailscale name to reach another machine.") {
-            FieldBox { TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777").foregroundStyle(t.muted)) }
-            RemoteStatus()
-        }
-    }
+/// A titled card, the building block of Settings and Integrations.
+struct SettingsSection<C: View>: View {
+    @Environment(\.theme) private var t
+    let title: String
+    let sub: String?
+    let content: C
+    init(_ title: String, _ sub: String?, @ViewBuilder content: () -> C) { self.title = title; self.sub = sub; self.content = content() }
 
-    private var look: some View {
-        section("Appearance", nil) {
-            HStack(spacing: 10) {
-                ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
-                    Button { appearance = id } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ThemeSwatch(mode: id, accent: Color(hex: id == "dark" ? "#F4F4F5" : "#141416"))
-                            Text(label).font(.ui(size: 13, weight: .medium)).foregroundStyle(t.ink)
-                        }
-                        .padding(8)
-                        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance == id ? t.accent : t.line, lineWidth: 2))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).pointerCursor()
-                }
-            }
-        }
-    }
-
-    private func section<C: View>(_ title: String, _ sub: String?, @ViewBuilder content: () -> C) -> some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.ui(size: 16, weight: .semibold))
                 if let sub { Text(sub).font(.ui(size: 13)).foregroundStyle(t.muted) }
             }
             .textSelection(.enabled) // headings and descriptions can be copied
-            content()
+            content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(t)
     }
+}
 
-    private func labeled<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
+struct Labeled<C: View>: View {
+    @Environment(\.theme) private var t
+    let label: String
+    let content: C
+    init(_ label: String, @ViewBuilder content: () -> C) { self.label = label; self.content = content() }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
-            content()
+            content
         }
     }
 }

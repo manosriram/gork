@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Email accounts (Settings › Email)
+// MARK: - Email accounts (Integrations › Email)
 
 struct MailServer: Codable, Hashable { let host: String; let port: Int }
 struct MailProvider: Codable, Hashable, Identifiable { let id: String; let name: String; let imap: MailServer; let smtp: MailServer; let help: String }

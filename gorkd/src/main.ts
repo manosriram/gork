@@ -18,6 +18,7 @@ import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
 import { photoImage } from "./photos";
+import { integrations, setImmich } from "./integrations";
 
 const SECRET = "model-api-key";
 
@@ -30,7 +31,7 @@ function getApiKey(): Promise<string | null> {
 
 async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig> {
   const apiKey = await getApiKey();
-  if (!apiKey) throw new Error("No API key set. Add one in Settings.");
+  if (!apiKey) throw new Error("No API key set. Add one in Integrations › AI model.");
   const p = provider(db.getSetting("provider"));
   const model = botModel ?? db.getSetting("model") ?? p.defaultModel;
   const api = (await listModels(db, p).catch(() => [])).find((m) => m.id === model)?.api ?? "chat";
@@ -160,7 +161,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!content && !files.length) return bad("content is required");
           if (content.length > 20_000) return bad("content is too long");
 
-          if (!(await getApiKey())) return bad("No API key set. Add one in Settings.", 412);
+          if (!(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
           const bot = db.bot(convo.bot_id)!;
           const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
           const userMsg = db.addMessage(id, "user", content, { files: refs });
@@ -324,6 +325,23 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             .slice(0, 6)
             .map(tasks.view);
           return json({ upcoming, done: tasks.runsSince(midnight.getTime()).filter((r: any) => r.status !== "running") });
+        },
+      },
+
+      "/api/integrations": {
+        GET: async () => {
+          const p = provider(db.getSetting("provider"));
+          const key = !!(await getApiKey());
+          const brain = { id: "brain", name: "AI model", status: key ? "connected" : "attention", detail: key ? `${p.name} · ${db.getSetting("model") ?? p.defaultModel}` : `${p.name}: no API key` };
+          return json([brain, ...(await integrations(db))]);
+        },
+      },
+
+      "/api/immich": {
+        // {url, key}: checked against Immich before saving; an empty url disconnects it.
+        PUT: async (req) => {
+          const err = await setImmich(((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>);
+          return err ? bad(err) : json({ ok: true });
         },
       },
 

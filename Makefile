@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: run daemon ui app install test build apk phone deploy
+.PHONY: run daemon ui app install test build apk phone deploy clean
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -45,6 +45,10 @@ install:
 
 test:
 	cd gorkd && bun test
+
+# Build output only: never node_modules, the databases or the Android signing key in ~/.gork.
+clean:
+	rm -rf ui/.build ui/build gorkd/dist android/build android/app/build android/.gradle
 
 build:
 	cd gorkd && bun run build
