@@ -28,7 +28,9 @@ struct GorkApp: App {
         Window("Browser", id: "browser") {
             BrowserWindow().environmentObject(BrowserViewer.shared)
         }
-        .windowStyle(.plain)
+        // Not .plain: a borderless window can't become key, so it never gets keystrokes. A titled window with its
+        // title bar and buttons hidden looks the same, takes typing, and resizes from its edges.
+        .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1280, height: 860)
@@ -73,6 +75,9 @@ final class RootModel: ObservableObject {
     @Published var approvals: [Approval] = []
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
+    /// Approvals already on screen (in the open chat, or the Today panel): the floating prompt skips those.
+    @Published var approvalsOnScreen: Set<String> = []
+    @Published var todayOnScreen = false
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
     /// so the sidebar and other pages (which observe this model) don't redraw per word.
@@ -243,6 +248,8 @@ struct Shell: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(t.backdrop)
         }
+        // A bot waiting on your OK asks wherever you are, not only inside its chat.
+        .overlay(alignment: .bottomTrailing) { ApprovalPrompts() }
         .foregroundStyle(t.ink)
         .tint(t.accent)
         .environment(\.theme, t)
@@ -291,7 +298,9 @@ struct Shell: View {
                     GeometryReader { g in
                         HStack(spacing: 0) {
                             ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id)
-                            if g.size.width >= 920 { TodayPanel() }
+                            if g.size.width >= 920 { // its "Needs you" list answers approvals: no floating prompt then
+                                TodayPanel().onAppear { root.todayOnScreen = true }.onDisappear { root.todayOnScreen = false }
+                            }
                         }
                     }
                 }
