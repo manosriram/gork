@@ -90,6 +90,14 @@ const shown = (path: string) => basename(path).replace(/^\d+-/, "");
 const stem = (path: string) => shown(path).replace(/\.[^.]+$/, "");
 let seq = 0;
 /** A new path in the files folder, and the chat file for it once written. */
+/** The text of a PDF's first pages: pdftotext when it's installed, else Ghostscript (which pdf_tool already needs).
+ *  "" for a scan with no text layer. Throws when neither is installed. */
+export async function pdfText(path: string, pages = 30): Promise<string> {
+  const argv = Bun.which("pdftotext") ? ["pdftotext", "-l", String(pages), "-layout", path, "-"] : [...GS, "-sDEVICE=txtwrite", "-dFirstPage=1", `-dLastPage=${pages}`, "-sOutputFile=-", path];
+  const text = await run(argv, { install: "poppler-utils or ghostscript", timeout: 60_000 });
+  return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function newFile(name: string) {
   const n = clean(name);
   const path = join(filesDir(), `${Date.now()}${String(seq++ % 1000).padStart(3, "0")}-${n}`);

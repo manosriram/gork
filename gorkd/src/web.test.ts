@@ -57,3 +57,59 @@ test("memory: remember, see it in every chat, forget; no secrets", () => {
   expect(runMemoryTool(db, call("forget", { id: 1 }))).toContain("no saved fact");
   expect(memoryGuide(db)).toContain("don't know any saved facts");
 });
+
+test("web_fetch keeps the article and drops the menus, header, footer and sidebars", async () => {
+  const r = await htmlToText(`<title>News</title><nav><a>Home</a><a>Sport</a></nav><header>Site name</header><div>Cookie banner</div><main><h1>Launch moved</h1><p>The launch is now on Friday.</p><aside>Related: other launches</aside></main><footer>© 2026</footer>`);
+  expect(r.text).toBe("Launch moved\nThe launch is now on Friday.");
+  // No <article> or <main>: the whole body, still without its chrome.
+  expect((await htmlToText(`<nav>Menu</nav><p>Body text</p><footer>Foot</footer>`)).text).toBe("Body text");
+});
+
+test("web_fetch reads past the cut with offset, from the same fetch", async () => {
+  let fetches = 0;
+  const long = Array.from({ length: 800 }, (_, i) => `<p>Paragraph number ${i} of a long article.</p>`).join("");
+  webHttp.fetch = async () => (fetches++, new Response(`<title>Long</title><article>${long}</article>`, { headers: { "content-type": "text/html" } }));
+  const cache = new Map();
+  const first = await runWebTool(call("web_fetch", { url: "https://example.com/long" }), { cache });
+  expect(first).toContain("web_fetch with offset 15000 reads on");
+  expect(first).not.toContain("Paragraph number 700");
+  const next = await runWebTool(call("web_fetch", { url: "https://example.com/long", offset: 15000 }), { cache });
+  expect(next).toContain("From character 15000");
+  expect(next).toContain("Paragraph number 700");
+  expect(fetches).toBe(1); // one fetch per page per turn
+  expect(await runWebTool(call("web_fetch", { url: "https://example.com/long", offset: 999999 }), { cache })).toMatch(/^Error: the page is only/);
+});
+
+test("web_fetch pretty-prints JSON and sends a browser's language", async () => {
+  let lang: string | null = null;
+  webHttp.fetch = async (_u, init) => ((lang = new Headers(init?.headers).get("accept-language")), Response.json({ a: 1, b: [2] }));
+  expect(await runWebTool(call("web_fetch", { url: "https://api.example.com/x" }))).toContain('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
+  expect(lang).toMatch(/^[a-z]{2}-[A-Z]{2},en;q=0.9$/);
+});
+
+test("a page with no text without JavaScript points to the browser, or to the snippets for a bot without one", async () => {
+  webHttp.fetch = async () => new Response(`<title>App</title><div id=root></div><script src=app.js></script>`, { headers: { "content-type": "text/html" } });
+  expect(await runWebTool(call("web_fetch", { url: "https://spa.example.com" }), { browser: true })).toContain("Open it with browser_open");
+  expect(await runWebTool(call("web_fetch", { url: "https://spa.example.com" }))).toContain("Answer from the search snippets");
+  webHttp.fetch = async () => new Response("", { status: 403 });
+  expect(await runWebTool(call("web_fetch", { url: "https://blocked.example.com" }))).toContain("answer from the search snippets");
+});
+
+test("web_fetch reads a PDF's text", async () => {
+  if (!Bun.which("pdftotext") && !Bun.which("gs")) return; // needs poppler or ghostscript, like pdf_tool
+  // A one-page PDF saying "Hello PDF".
+  const pdf = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 18 Tf 20 40 Td (Hello PDF) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`;
+  webHttp.fetch = async () => new Response(pdf, { headers: { "content-type": "application/pdf" } });
+  expect(await runWebTool(call("web_fetch", { url: "https://example.com/menu.pdf" }))).toContain("Hello PDF");
+});
+
+test("web_search takes a count and offset, and news search dates each result", async () => {
+  let url = "";
+  webSecrets.get = async () => "k";
+  webHttp.fetch = async (u) => ((url = u), Response.json({ results: [{ title: "Starship flies", url: "https://news.example/a", description: "It flew.", page_age: "2026-12-15T08:00:00", age: "1 day ago", meta_url: { hostname: "news.example" } }] }));
+  const out = await runWebTool(call("web_search", { query: "spacex", type: "news", count: 50, offset: 2 }));
+  expect(url).toContain("/res/v1/news/search?");
+  expect(url).toContain("count=20");
+  expect(url).toContain("offset=2");
+  expect(out).toBe("1. Starship flies\nhttps://news.example/a · 2026-12-15 (1 day ago) · news.example\nIt flew.");
+});

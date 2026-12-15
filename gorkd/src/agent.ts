@@ -2,7 +2,7 @@ import type { Bot, Db, Delegation, Message, PlanStep, Step, TaskCard, ToolRecord
 import type { FileRef } from "./phone";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Part, type Tool, type ToolCall } from "./llm";
 import { immich, namedPeople, photoForModel, photosTool, runPhotosTool } from "./photos";
-import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools } from "./web";
+import { MEMORY_TOOL_NAMES, memoryGuide, memoryTools, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
 import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE, lookTool, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
@@ -32,6 +32,7 @@ const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in t
 When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
+News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
 When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate.
 When the whole message went to one bot, its answer goes to the user as your reply.`;
@@ -300,6 +301,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   let cfg: ModelConfig | undefined;
   let recent: Message[] = [];
   const loops = loopCatcher();
+  const webCache: WebCache = new Map(); // pages read this turn
   const shownPictures: number[] = []; // history indices of pictures from tools, to replace once seen
 
   /** Runs one tool call. Never throws: a failure comes back as an "Error: …" result. */
@@ -356,7 +358,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
     if (call.name === "server_health" && own("tools")) return short(await runHealth());
-    if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call)); // page text is big: the saved reply keeps a short version
+    if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call, { browser: own("browser"), cache: webCache })); // page text is big: the saved reply keeps a short version
     if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
     if (TASK_TOOL_NAMES.has(call.name)) {
       const r = runTaskTool(db, bot, call, o.conversationId);
