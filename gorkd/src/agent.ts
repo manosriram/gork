@@ -27,11 +27,11 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots have the skill, pick the one whose description fits best.
 Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
 Those are the only bots there are: never invent, create or suggest new bots, and never delegate to one that isn't listed.
-The bot's answer goes to the user as your reply.`;
+When the whole message went to one bot, its answer goes to the user as your reply.`;
 
 // Every bot but Gork: the description is the job; skills are the means, not a wider remit.
 const ROLE_GUIDE = `Stay strictly within your role as the description above sets it. Your tools serve that role; they don't widen it.
@@ -74,6 +74,7 @@ function delegateTool(bots: Bot[]): Tool {
         properties: {
           bot: { type: "string", enum: bots.map((b) => b.id), description: "Which bot" },
           needs: { type: "array", items: { type: "string", enum: Object.keys(TOOL_SKILLS) }, description: "Skills the task needs; empty if none" },
+          part: { type: "string", description: "Only when the message also asks for things other bots or you handle: this bot's part, in the user's words, with any instructions the message gives for it. Empty: the bot gets the whole message." },
           context: { type: "string", description: "Only when the message leans on earlier messages in this chat (it, that, its logs, the second one): one or two sentences saying what it refers to, using only what the chat says. Empty when the message stands on its own." },
         },
         required: ["bot", "needs"],
@@ -326,10 +327,10 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         send({ step: { id: call.id, ...done, status: /^Error/.test(result) ? "error" : "done" } });
         history.push({ role: "tool", tool_call_id: call.id, content: result });
       }
-      // One hand-off that worked is the answer: the bot got the user's message as written, so its reply needs no
-      // rewording, and skipping that saves a whole model call.
-      const handoff = calls.length === 1 && calls[0].name === "delegate" ? delegations.find((d) => d.id === calls[0].id) : undefined;
-      if (handoff && !/^Error/.test(handoff.result)) {
+      // A lone hand-off of the whole message is the answer: the bot got the user's message as written, so its reply
+      // needs no rewording, and skipping that saves a whole model call. Not when Gork did other work or handed off a part.
+      const handoff = calls.length === 1 && calls[0].name === "delegate" && delegations.length === 1 && !records.length ? delegations.find((d) => d.id === calls[0].id) : undefined;
+      if (handoff && !handoff.part && !/^Error/.test(handoff.result)) {
         text += (text.trim() ? "\n\n" : "") + handoff.result;
         break;
       }
@@ -392,7 +393,8 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   if (!target) return { result: `Error: no bot "${args.bot}". Use one of: ${bots.map((b) => b.id).join(", ")}` };
   // The bot gets the user's own message, word for word (and its files): Gork only picks who handles it.
   const asked = o.db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user");
-  const task = asked?.content.trim() ?? "";
+  const part = typeof (args as any).part === "string" ? (args as any).part.trim().slice(0, 4000) : "";
+  const task = part || (asked?.content.trim() ?? "");
   if (!task && !asked?.files?.length) return { result: "Error: there's no user message to hand over" };
   // Don't hand work to a bot that lacks the tools for it.
   const needs = Array.isArray((args as any).needs) ? ((args as any).needs as unknown[]).map(String).filter((k) => k in TOOL_SKILLS) : [];
@@ -406,7 +408,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   // What a follow-up like "give its logs" refers to, when Gork answered the earlier turns itself and the bot never saw them.
   const context = typeof (args as any).context === "string" ? (args as any).context.trim().slice(0, 1000) : "";
   o.db.addMessage(convo.id, "user", context ? `${task}\n\n(Context from the chat with Gork: ${context})` : task, { files: asked?.files });
-  const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "" };
+  const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "", ...(part ? { part: true } : {}) };
   o.send({ delegate: { ...d, status: "working" } });
 
   const sub = await runTurn({

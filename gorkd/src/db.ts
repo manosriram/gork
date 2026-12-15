@@ -43,7 +43,7 @@ export type Bot = {
   is_master: number;
   created_at: string;
 };
-export type Delegation = { id: string; bot: string; task: string; conversation_id: number; result: string };
+export type Delegation = { id: string; bot: string; task: string; conversation_id: number; result: string; part?: boolean };
 /** A non-delegate tool call, kept so the model sees it (and its result) when the chat continues. */
 export type ToolRecord = { id: string; name: string; arguments: string; result: string };
 /** Shown in chat when a bot schedules something. */

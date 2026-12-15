@@ -135,3 +135,25 @@ test("a hand-off that refers back to Gork's own answer carries that context to t
   expect(said).toContain("daily Hetzner backup that ran Dec 14");
   expect(message!.delegations![0].task).toBe("give its logs"); // the card still shows the user's own words
 });
+
+test("a brief that asks several bots for their parts: each gets only its part, and Gork writes the reply", async () => {
+  const db = openDb(":memory:");
+  const helperSaw: string[] = [];
+  let gorkRound = 0;
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    if (JSON.stringify(tools ?? []).includes('"delegate"')) {
+      gorkRound++;
+      if (gorkRound === 1) return void (yield { toolCalls: [{ id: "m", name: "delegate", arguments: JSON.stringify({ bot: "mail", needs: [], part: "Summarise my unread mail." }) }] });
+      if (gorkRound === 2) return void (yield { toolCalls: [{ id: "p", name: "delegate", arguments: JSON.stringify({ bot: "android", needs: [], part: "List today's calendar." }) }] });
+      return void (yield { text: "News: …\nMail: 3 unread\nToday: free" });
+    }
+    helperSaw.push(String(messages.at(-1)?.content));
+    yield { text: helperSaw.length === 1 ? "3 unread" : "free" };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "Morning brief: news, then my mail, then today's calendar.");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(helperSaw).toEqual(["Summarise my unread mail.", "List today's calendar."]);
+  expect(gorkRound).toBe(3); // a part's answer isn't the reply: Gork puts the brief together
+  expect(message!.content).toContain("News:");
+});

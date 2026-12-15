@@ -51,6 +51,10 @@ test("Google sign-in only starts from the computer gorkd runs on", async () => {
     const r = await fetch(`${server.url}api/google/connect`, { method: "POST", headers: { host: `100.91.0.1:${server.port}` } });
     expect(r.status).toBe(400);
     expect((await r.json()).error).toContain("Connect Google from the computer Gork runs on");
+    // A remote app may bring its own loopback return address, and only that.
+    const post = (redirect: string) => fetch(`${server.url}api/google/connect`, { method: "POST", headers: { host: `100.91.0.1:${server.port}` }, body: JSON.stringify({ redirect }) });
+    expect((await (await post("http://evil.example/cb")).json()).error).toContain("redirect must be");
+    expect((await (await post("http://127.0.0.1:51234/google")).json()).error ?? "").not.toContain("computer Gork runs on");
   } finally {
     server.stop(true);
   }

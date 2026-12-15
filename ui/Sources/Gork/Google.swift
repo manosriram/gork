@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import SwiftUI
 
 // MARK: - Google (Settings › Google): OAuth client + connected accounts for Calendar
@@ -36,8 +37,10 @@ final class GoogleModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            let r: [String: String] = try await API.send("POST", "api/google/connect")
-            if let s = r["url"], let url = URL(string: s) { NSWorkspace.shared.open(url) }
+            // Google returns the sign-in to 127.0.0.1 on this Mac; gorkd may be on another machine, so catch it here and pass it on.
+            let relay = try GoogleRelay()
+            let r: [String: String] = try await API.send("POST", "api/google/connect", body: ["redirect": relay.redirect])
+            if let s = r["url"], let url = URL(string: s) { relay.start(); NSWorkspace.shared.open(url) } else { relay.stop() }
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -146,4 +149,65 @@ struct GoogleSettings: View {
             content()
         }
     }
+}
+
+/// One-shot loopback listener for Google's sign-in return: forwards the query to gorkd's /api/google/callback and
+/// shows the browser gorkd's answer. Closes after one sign-in, or after 15 minutes.
+final class GoogleRelay {
+    private let listener: NWListener
+    let redirect: String
+    private var keep: GoogleRelay?
+
+    init() throws {
+        let port = try Self.freePort()
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        listener = try NWListener(using: params)
+        redirect = "http://127.0.0.1:\(port)/google"
+    }
+
+    /// The URL has to be known before Google's page opens, so ask the system for a free loopback port up front.
+    private static func freePort() throws -> UInt16 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ok = withUnsafeMutablePointer(to: &addr) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0 }
+        }
+        guard ok, addr.sin_port != 0 else { throw APIError(message: "Couldn't open a local port for the Google sign-in") }
+        return UInt16(bigEndian: addr.sin_port)
+    }
+
+    func start() {
+        listener.newConnectionHandler = { [weak self] conn in
+            conn.start(queue: .main)
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, _, _ in
+                let line = data.flatMap { String(decoding: $0, as: UTF8.self).split(separator: "\r\n").first } ?? ""
+                let parts = line.split(separator: " ")
+                let reply = { (status: String, body: Data) in
+                    var out = Data("HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+                    out.append(body)
+                    conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                }
+                // Only the sign-in return itself: GET /google?state=…&code=… (browsers also ask for /favicon.ico).
+                guard parts.count >= 2, parts[0] == "GET", parts[1].hasPrefix("/google?") else { return reply("404 Not Found", Data()) }
+                let query = parts[1].dropFirst("/google".count)
+                let done = { self?.stop() }
+                Task { @MainActor in
+                    let page = (try? await API.data("api/google/callback\(query)")) ?? Data("<p>Couldn't reach Gork to finish the sign-in. Click Connect Google again.</p>".utf8)
+                    reply("200 OK", page)
+                    done()
+                }
+            }
+        }
+        listener.start(queue: .main)
+        keep = self // stays alive until the sign-in comes back or times out
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15 * 60) { [weak self] in self?.stop() }
+    }
+
+    func stop() { listener.cancel(); keep = nil }
 }
