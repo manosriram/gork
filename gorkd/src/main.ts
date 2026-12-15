@@ -10,7 +10,7 @@ import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
-import { browserShot, closeBrowser } from "./browser";
+import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser } from "./browser";
 import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
@@ -253,11 +253,24 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      // The open browser tabs (one per chat that used it), last used first. Empty when the browser is closed.
+      "/api/browser": { GET: async () => json(await browserTabs()) },
+
       "/api/browser/:id": {
         // The latest screenshot of this conversation's browser tab, for the live view.
-        GET: (req) => {
-          const s = browserShot(Number(req.params.id));
+        // ?fresh=1 takes a new one first: the expanded view polls it while open, so the user sees the page move.
+        GET: async (req) => {
+          const id = Number(req.params.id);
+          const s = new URL(req.url).searchParams.get("fresh") ? await browserFresh(id) : browserShot(id);
           return s ? new Response(new Uint8Array(s.jpeg), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-page-url": s.live.url } }) : bad("No browser for this conversation", 404);
+        },
+      },
+
+      "/api/browser/:id/input": {
+        // The user clicks, types or scrolls in the live view: straight into the bot's tab.
+        POST: async (req) => {
+          const err = await browserInput(Number(req.params.id), (await req.json().catch(() => null)) as any);
+          return err ? bad(err, err.startsWith("No browser") ? 404 : 400) : json({ ok: true });
         },
       },
 

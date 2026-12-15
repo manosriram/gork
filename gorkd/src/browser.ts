@@ -21,24 +21,20 @@ export const browserConfig = {
   idleMs: 15 * 60_000,
 };
 
-// A screenless Linux box (homelab): run Chrome headed on a virtual screen, and share that screen over VNC on
-// localhost, so the user can step in (a captcha, a login) through an ssh tunnel.
+// A screenless Linux box (homelab): run Chrome headed on a virtual screen. The user steps in (a captcha, a login)
+// through the app's live view, which clicks and types into the tab (browserInput).
 const DISPLAY_NUM = ":99";
-let xvfb: Subprocess | undefined, vnc: Subprocess | undefined;
-export let virtualScreen = false;
+let xvfb: Subprocess | undefined;
 async function screen(): Promise<string | undefined> {
   if (!browserConfig.noScreen || browserConfig.headless || !Bun.which("Xvfb")) return undefined;
   if (!xvfb || xvfb.exitCode !== null) {
     xvfb = Bun.spawn(["Xvfb", DISPLAY_NUM, "-screen", "0", "1280x900x24", "-nolisten", "tcp"], { stdout: "ignore", stderr: "ignore" });
     // Up in well under a second; one already running on :99 (an earlier gorkd) is fine too.
     for (let i = 0; i < 30 && !existsSync(`/tmp/.X11-unix/X${DISPLAY_NUM.slice(1)}`); i++) await Bun.sleep(100);
-    if (Bun.which("x11vnc") && (!vnc || vnc.exitCode !== null))
-      vnc = Bun.spawn(["x11vnc", "-display", DISPLAY_NUM, "-localhost", "-nopw", "-forever", "-shared", "-quiet"], { stdout: "ignore", stderr: "ignore" });
   }
-  virtualScreen = true;
   return DISPLAY_NUM;
 }
-process.on("exit", () => { vnc?.kill(); xvfb?.kill(); });
+process.on("exit", () => xvfb?.kill());
 
 // Installed browsers to try after Chrome, in order: Helium, Brave, then a system Chromium (Linux).
 const BROWSERS = ["/Applications/Helium.app/Contents/MacOS/Helium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
@@ -55,6 +51,8 @@ function context(): Promise<BrowserContext> {
     const opts = {
       headless: browserConfig.headless || (browserConfig.noScreen && !display),
       viewport: { width: 1280, height: 860 },
+      // Retina: the live view shows the page at 2x, so it stays sharp on a Mac screen. Clicks still use CSS pixels.
+      deviceScaleFactor: 2,
       // Playwright's --enable-automation tells every page a script drives it (navigator.webdriver): leave it off.
       ignoreDefaultArgs: ["--enable-automation"],
       args: ["--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled"],
@@ -114,6 +112,48 @@ async function pageFor(conversationId: number): Promise<Page> {
 
 export const browserShot = (conversationId: number) => shots.get(conversationId);
 
+/** Every open tab, the one used last first: the app's browser view lists them, working or idle. */
+export async function browserTabs(): Promise<BrowserLive[]> {
+  const open = [...pages].filter(([, p]) => !p.isClosed());
+  const tabs = await Promise.all(open.map(async ([id, p]) => ({ conversation_id: id, url: p.url(), title: await p.title().catch(() => ""), v: shots.get(id)?.live.v ?? 0 })));
+  return tabs.sort((a, b) => b.v - a.v);
+}
+
+/** A fresh screenshot of this conversation's tab, for the app's live view; undefined if there's no tab. */
+export async function browserFresh(conversationId: number) {
+  const page = pages.get(conversationId);
+  if (!page || page.isClosed()) return undefined;
+  await capture(conversationId, page, () => {});
+  return shots.get(conversationId);
+}
+
+/** The user clicking, typing or scrolling in the app's live view of a bot's tab. x and y are 0–1 across the screenshot. */
+export type BrowserInput = { type: "click"; x: number; y: number } | { type: "type"; text: string } | { type: "key"; key: string } | { type: "scroll"; dy: number };
+export async function browserInput(conversationId: number, ev: BrowserInput): Promise<string | null> {
+  const page = pages.get(conversationId);
+  if (!page || page.isClosed()) return "No browser for this conversation";
+  clearTimeout(idle);
+  idle = setTimeout(closeBrowser, browserConfig.idleMs);
+  const vp = page.viewportSize() ?? { width: 1280, height: 860 };
+  const unit = (n: unknown) => Math.min(1, Math.max(0, Number(n) || 0));
+  try {
+    switch (ev?.type) {
+      case "click": await page.mouse.click(unit(ev.x) * vp.width, unit(ev.y) * vp.height); break;
+      case "type": await page.keyboard.type(String(ev.text ?? "").slice(0, 2000)); break;
+      case "key":
+        if (!/^[A-Za-z0-9+]{1,30}$/.test(String(ev.key))) return "Unknown key";
+        await page.keyboard.press(ev.key);
+        break;
+      case "scroll": await page.mouse.wheel(0, Math.max(-5000, Math.min(5000, Number(ev.dy) || 0))); break;
+      default: return "Unknown input";
+    }
+  } catch (e) {
+    return (e as Error).message.split("\n")[0];
+  }
+  await page.waitForTimeout(120);
+  return null;
+}
+
 // Actions at machine speed get flagged: leave a short, uneven pause between steps on the same tab.
 const lastStep = new WeakMap<Page, number>();
 async function pace(page: Page) {
@@ -124,6 +164,22 @@ async function pace(page: Page) {
 
 /** A bot check or block page: the model should hand over to the user, not retry. */
 export const BOT_WALL = /captcha|verify (that )?you('| a)re (a )?human|are you a robot|unusual traffic|you have been blocked|access denied|press (and|&) hold|just a moment\.\.\.|checking your browser|attention required|security check/i;
+
+/** The text of whatever lies over this element's centre (a popup, sheet or dialog), or "" when it's an empty layer. */
+async function coverAt(page: Page, el: ReturnType<Page["getByRef"]>): Promise<string> {
+  const box = await el.boundingBox().catch(() => null);
+  if (!box) return "";
+  return page.evaluate(([x, y]) => {
+    const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (!hit) return "";
+    // The popup's outermost box: the highest fixed-position, dialog or modal ancestor of what's on top.
+    let root: HTMLElement = hit;
+    for (let e: HTMLElement | null = hit; e && e !== document.body; e = e.parentElement) {
+      if (getComputedStyle(e).position === "fixed" || e.getAttribute("role") === "dialog" || e.getAttribute("aria-modal") === "true") root = e;
+    }
+    return (root.innerText || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  }, [box.x + box.width / 2, box.y + box.height / 2] as const).catch(() => "");
+}
 
 async function settle(page: Page) {
   await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
@@ -152,7 +208,7 @@ async function snapshot(page: Page) {
 
 async function capture(conversationId: number, page: Page, live: (b: BrowserLive) => void) {
   try {
-    const jpeg = await page.screenshot({ type: "jpeg", quality: 60, timeout: 5_000 });
+    const jpeg = await page.screenshot({ type: "jpeg", quality: 82, timeout: 5_000 });
     const b: BrowserLive = { conversation_id: conversationId, url: page.url(), title: await page.title().catch(() => ""), v: Date.now() };
     shots.set(conversationId, { jpeg, live: b });
     live(b);
@@ -305,8 +361,20 @@ export async function runBrowserTool(
       case "browser_click": {
         const el = target();
         if (!(await gate(`Click “${a.element}”`))) return { result: "The user did not approve, so nothing was clicked. Don't retry; ask them what to do.", card: shown };
-        await el.click();
-        return finish(`Clicked ${a.element}`);
+        // Something lies over the element, so a normal click would wait forever for it to be on top.
+        const blocked = await el.click({ timeout: 3_000 }).then(() => null, (e: Error) => e);
+        if (!blocked) return finish(`Clicked ${a.element}`);
+        if (!/intercepts pointer events|Timeout/.test(blocked.message)) throw blocked;
+        // 1. Often a sticky header or bar: bring the element to the middle of the screen and click normally.
+        await el.evaluate((e) => e.scrollIntoView({ block: "center" })).catch(() => {});
+        if (!(await el.click({ timeout: 2_000 }).then(() => null, (e: Error) => e))) return finish(`Clicked ${a.element}`);
+        // 2. A popup with something in it (options to pick, "replace your cart?", a login): never click through it,
+        //    or the click lands on the page behind and nothing happens. Tell the model what it says.
+        const cover = await coverAt(page, el);
+        if (cover) return { result: `Couldn't click ${a.element}: a popup is open over it, saying: “${cover}”. Deal with the popup first (read the page and use its buttons, like Add, Continue or Replace; or press Escape to close it), then try again.` };
+        // 3. An invisible layer (nothing in it): click the element itself, so its own click handler runs.
+        await el.evaluate((e) => (e as HTMLElement).click());
+        return finish(`Clicked ${a.element} directly: an invisible layer was lying over it. Check the page changed as expected.`);
       }
       case "browser_type": {
         const el = target();
@@ -332,7 +400,7 @@ export async function runBrowserTool(
       case "browser_ask_user": {
         if (signal?.aborted) return { result: "Stopped." };
         await page.bringToFront().catch(() => {});
-        const c: ShellCard = { id: call.id, kind: "handoff", command: `${String(a.reason ?? "Your turn in the browser")}\nOn: ${page.url()}`, reason: virtualScreen ? "Your turn in the Gork browser: it's on the server's virtual screen. Run ssh -L 5901:localhost:5900 <server>, then open vnc://localhost:5901" : "Your turn in the Gork Chrome window", status: "running" };
+        const c: ShellCard = { id: call.id, kind: "handoff", command: `${String(a.reason ?? "Your turn in the browser")}\nOn: ${page.url()}`, reason: "Your turn in the browser: open it from the globe at the top of the chat, then click and type there", status: "running" };
         const ok = await ask(bot, c, conversationId, card);
         if (!ok) return { result: "The user cancelled. Stop and tell them what's left to do.", card: { ...c, status: "denied" } };
         shown = c;

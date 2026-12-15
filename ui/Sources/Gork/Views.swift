@@ -234,7 +234,14 @@ struct ChatView: View {
     @EnvironmentObject private var helpers: HelperStore
     @Environment(\.theme) private var t
     @ObservedObject var model: ChatModel
+    @Environment(\.openWindow) private var openWindow
     private static var sentArg = false
+
+    /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
+    private var approvalsHere: [Approval] {
+        guard let cur = model.current else { return [] }
+        return root.approvals.filter { a in (!model.sending && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }
+    }
 
     private var subtitle: String {
         if bot.isMaster {
@@ -283,8 +290,8 @@ struct ChatView: View {
                             MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here, not only on Today.
-                        if let cur = model.current {
-                            ForEach(root.approvals.filter { a in (!model.sending && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }) { a in
+                        if model.current != nil {
+                            ForEach(approvalsHere) { a in
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: 13, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
@@ -343,11 +350,13 @@ struct ChatView: View {
             .frame(maxWidth: 820)
             .frame(maxWidth: .infinity)
         }
-            if let page = model.page, model.pageChat == model.current {
-                Rectangle().fill(t.line).frame(width: 1)
-                BrowserPanel(page: page, image: model.pageImage, working: model.sending) { model.page = nil }
-            }
         }
+        // Tell the app which approvals this chat already shows (its own, streaming or not, and its hand-offs'),
+        // so the floating prompt doesn't ask twice.
+        .onChange(of: Set(root.approvals.filter { a in a.conversation_id == model.current || model.live.contains { $0.conversation_id == a.conversation_id } }.map(\.id)), initial: true) { _, ids in
+            root.approvalsOnScreen = ids
+        }
+        .onDisappear { root.approvalsOnScreen = [] }
         .task {
             model.root = root
             // Coming back to a chat mid-reply keeps it as it is; otherwise load the latest.
@@ -404,6 +413,22 @@ struct ChatView: View {
             }
             .layoutPriority(1) // the name shortens before it disappears
             Spacer(minLength: 16)
+            // The bots' browser, live and clickable, working or idle: this chat's tab if it has one, else the last used.
+            // Pulses while a bot in this chat is using it.
+            let chatPage = model.pageChat == model.current ? model.page : nil
+            Button {
+                if let chatPage { BrowserViewer.shared.show(chatPage, model.pageImage) }
+                Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
+                openWindow(id: "browser")
+            } label: {
+                Image(systemName: "globe")
+                    .overlay(alignment: .topTrailing) {
+                        if model.sending && chatPage != nil { PulseDot().offset(x: 4, y: -3) }
+                    }
+            }
+            .buttonStyle(IconButton())
+            .help(model.sending && chatPage != nil ? "The bot is using the browser: open it" : "Open the browser")
+            .accessibilityLabel("Open the browser")
             // This chat's title is the label of the past-chats menu, so it reads as "which chat am I in".
             Menu {
                 ForEach(model.conversations) { c in
@@ -923,6 +948,46 @@ struct CommandText: View {
     }
 }
 
+/// Approvals waiting on you that aren't on screen (another chat, Bots, Tasks, Settings…): floating cards at the
+/// bottom right, so a bot never sits waiting unseen. Answer here, or jump to its chat.
+struct ApprovalPrompts: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+
+    var body: some View {
+        let waiting = root.approvals.filter { !root.approvalsOnScreen.contains($0.id) && !root.todayOnScreen }
+        VStack(alignment: .trailing, spacing: 10) {
+            ForEach(waiting.suffix(3)) { a in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 10) {
+                        if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 30, waiting: true) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a.bot_name).font(.ui(size: 12, weight: .semibold)).foregroundStyle(t.muted)
+                            Text(a.reason.isEmpty ? "Wants to run a command" : a.reason).font(.ui(size: 13.5, weight: .semibold)).lineLimit(3)
+                        }
+                        Spacer(minLength: 0)
+                        Button { root.open(bot: a.bot_id, conversation: a.conversation_id) } label: { Image(systemName: "arrow.up.right") }
+                            .buttonStyle(IconButton()).help("Open its chat")
+                    }
+                    CommandText(command: a.command, email: a.kind != nil)
+                    ApprovalButtons(id: a.id, kind: a.kind)
+                }
+                .padding(14)
+                .frame(width: 360, alignment: .leading)
+                .background(t.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.attention.opacity(0.5)))
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            if waiting.count > 3 {
+                Text("+\(waiting.count - 3) more waiting · see Today").font(.ui(size: 12, weight: .medium)).foregroundStyle(t.muted)
+            }
+        }
+        .padding(20)
+        .animation(.spring(duration: 0.3), value: waiting.map(\.id))
+    }
+}
+
 /// Yes / no for a pending command or email action. Used in chat and in the Today panel.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
@@ -1021,104 +1086,220 @@ private struct ActivityLine: View {
     }
 }
 
-/// What the big browser window shows: the latest page from whichever chat last updated it.
+/// A small green dot that pulses: something is live right now.
+private struct PulseDot: View {
+    @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Circle().fill(Theme.ok).frame(width: 7, height: 7)
+            .opacity(on ? 0.35 : 1)
+            .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { on = true } } }
+    }
+}
+
+/// What the browser window shows: the bot's tab from whichever chat opened it.
 @MainActor
 final class BrowserViewer: ObservableObject {
     static let shared = BrowserViewer()
     @Published var page: BrowserLive?
     @Published var image: NSImage?
-    func show(_ p: BrowserLive, _ i: NSImage) { page = p; image = i }
+    /// Every open tab, last used first (one per chat that used the browser).
+    @Published var tabs: [BrowserLive] = []
+    func show(_ p: BrowserLive, _ i: NSImage?) {
+        if page?.conversation_id != p.conversation_id { image = nil }
+        page = p
+        if let i { image = i }
+    }
+    /// Refresh the tab list; keep the shown tab if it's still open, else show the one used last (or none).
+    func loadTabs(prefer: Int? = nil) async {
+        guard let t: [BrowserLive] = try? await API.get("api/browser") else { return }
+        tabs = t
+        let want = prefer ?? page?.conversation_id
+        if let p = t.first(where: { $0.conversation_id == want }) ?? t.first { show(p, nil) } else { page = nil; image = nil }
+    }
 }
 
-/// The big browser window: the live screenshot edge to edge, a hairline border, a close button on hover. Esc closes.
+/// The bot's browser, live: the tab edge to edge in a hairline-bordered window. Click, type and scroll go straight into
+/// the tab (a login, a captcha), and the picture refreshes a few times a second while it's open. ⌘W or the × closes it.
 struct BrowserWindow: View {
     @EnvironmentObject private var v: BrowserViewer
     @Environment(\.dismissWindow) private var dismiss
     @State private var hover = false
+    @State private var scroll: CGFloat = 0
+    @State private var scrolling: Task<Void, Never>?
+    @FocusState private var focused: Bool
 
     var body: some View {
         Group {
             if let image = v.image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-            } else {
-                ProgressView().frame(width: 400, height: 280)
-            }
-        }
-        .frame(minWidth: 480, minHeight: 320)
-        .background(.black)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-        .overlay(alignment: .topTrailing) {
-            if hover {
-                Button { dismiss(id: "browser") } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24)
-                        .background(.black.opacity(0.6), in: Circle()).foregroundStyle(.white)
+                Image(nsImage: image).resizable().interpolation(.high).antialiased(true).aspectRatio(contentMode: .fit)
+                    .overlay(GeometryReader { g in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture(coordinateSpace: .local) { p in
+                                focused = true
+                                input(.init(type: "click", x: p.x / g.size.width, y: p.y / g.size.height))
+                            }
+                    })
+            } else if v.page == nil {
+                VStack(spacing: 8) {
+                    Image(systemName: "globe").font(.system(size: 28)).foregroundStyle(.white.opacity(0.5))
+                    Text("The browser is closed").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    Text("It opens when a bot needs it, and closes after 15 minutes unused.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
                 }
-                .buttonStyle(.plain).padding(10).help("Close")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .overlay(alignment: .bottomLeading) {
-            if hover, let p = v.page {
-                Text(p.url).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white).padding(10)
+        .frame(minWidth: 640, maxWidth: .infinity, minHeight: 430, maxHeight: .infinity) // exactly the window, never its own size
+        .background(.black)
+        // On hover: one bar along the top with where it is, the tabs (when there are several) and close.
+        .overlay(alignment: .top) {
+            if hover {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(v.page.map { $0.title.isEmpty ? "Browser" : $0.title } ?? "Browser").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        if let u = v.page?.url { Text(u).font(.system(size: 11)).opacity(0.7).lineLimit(1).truncationMode(.middle) }
+                    }
+                    Spacer(minLength: 12)
+                    if v.tabs.count > 1 {
+                        Menu {
+                            ForEach(v.tabs, id: \.conversation_id) { tab in
+                                Button(tab.title.isEmpty ? tab.url : tab.title) { v.show(tab, nil) }
+                            }
+                        } label: {
+                            Label("\(v.tabs.count) tabs", systemImage: "square.on.square").font(.system(size: 11, weight: .semibold))
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    }
+                    Button { dismiss(id: "browser") } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22)
+                            .background(.white.opacity(0.15), in: Circle())
+                    }
+                    .buttonStyle(.plain).help("Close (⌘W)")
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 22)
+                .background(LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.15), value: hover)
         .onHover { hover = $0 }
-        .onKeyPress(.escape) { dismiss(id: "browser"); return .handled }
-        .focusable().focusEffectDisabled()
+        .background(BareWindow())
+        .ignoresSafeArea()
+        .focusable().focusEffectDisabled().focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(phases: .down) { k in key(k) }
+        .onScrollWheel { dy in
+            scroll += dy
+            guard scrolling == nil else { return }
+            scrolling = Task { // a trackpad sends dozens of tiny scrolls: send them together
+                try? await Task.sleep(for: .milliseconds(120))
+                let dy = scroll; scroll = 0; scrolling = nil
+                if dy != 0 { input(.init(type: "scroll", dy: dy)) }
+            }
+        }
+        // Live while open, working or idle: a fresh picture every 0.7 s, the tab list every few seconds.
+        .task {
+            var n = 0
+            while !Task.isCancelled {
+                if n % 4 == 0 { await v.loadTabs() }
+                await refresh()
+                n += 1
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    /// Text, not a control or function key (those are U+0000–001F, U+007F and Apple's private U+F700–F8FF).
+    private static func typeable(_ u: Unicode.Scalar) -> Bool { !(u.value < 0x20 || u.value == 0x7F || (0xF700...0xF8FF).contains(u.value)) }
+
+    private func key(_ k: KeyPress) -> KeyPress.Result {
+        let shift = k.modifiers.contains(.shift)
+        if k.modifiers.contains(.command) {
+            // ⌘V pastes, ⌘A selects all, ⌘Z / ⇧⌘Z undo and redo, ⌘← ⌘→ go to the line's start and end, ⌘↑ ⌘↓ to the
+            // top and bottom. ControlOrMeta: the bot's Chrome may be on Linux (homelab), where those are Control.
+            switch (k.key, k.characters.lowercased()) {
+            case (_, "v"):
+                guard let text = NSPasteboard.general.string(forType: .string) else { return .ignored }
+                input(.init(type: "type", text: text))
+            case (_, "a"): input(.init(type: "key", key: "ControlOrMeta+a"))
+            case (_, "z"): input(.init(type: "key", key: shift ? "ControlOrMeta+Shift+z" : "ControlOrMeta+z"))
+            case (.leftArrow, _): input(.init(type: "key", key: shift ? "Shift+Home" : "Home"))
+            case (.rightArrow, _): input(.init(type: "key", key: shift ? "Shift+End" : "End"))
+            case (.upArrow, _): input(.init(type: "key", key: shift ? "ControlOrMeta+Shift+Home" : "ControlOrMeta+Home"))
+            case (.downArrow, _): input(.init(type: "key", key: shift ? "ControlOrMeta+Shift+End" : "ControlOrMeta+End"))
+            default: return .ignored // ⌘W and the rest stay the app's
+            }
+            return .handled
+        }
+        let named: [KeyEquivalent: String] = [.return: "Enter", .deleteForward: "Delete", .tab: "Tab", .escape: "Escape",
+            .upArrow: "ArrowUp", .downArrow: "ArrowDown", .leftArrow: "ArrowLeft", .rightArrow: "ArrowRight", .pageUp: "PageUp", .pageDown: "PageDown", .home: "Home", .end: "End"]
+        // A Mac's Backspace sends DEL (0x7F) and forward-delete a function-key character: neither is a KeyEquivalent match.
+        let byChar: [String: String] = ["\u{7F}": "Backspace", "\u{8}": "Backspace", "\u{F728}": "Delete", "\r": "Enter", "\u{3}": "Enter", "\u{1B}": "Escape", "\t": "Tab", "\u{19}": "Tab"]
+        if let name = named[k.key] ?? byChar[k.characters] {
+            // Shift+Tab goes back a field, Shift+arrows select, ⌥+arrows move by word, ⌥⌫ deletes a word.
+            let mods = (shift ? "Shift+" : "") + (k.modifiers.contains(.option) ? "Alt+" : "") + (k.modifiers.contains(.control) ? "Control+" : "")
+            input(.init(type: "key", key: mods + name))
+        } else {
+            let text = String(String.UnicodeScalarView(k.characters.unicodeScalars.filter(Self.typeable)))
+            guard !text.isEmpty, !k.modifiers.contains(.control) else { return .ignored }
+            input(.init(type: "type", text: text))
+        }
+        return .handled
+    }
+
+    struct Input: Encodable { var type: String; var x: Double? = nil; var y: Double? = nil; var dy: Double? = nil; var text: String? = nil; var key: String? = nil }
+    /// Inputs go one after another, in order: typed fast, separate requests could land out of order.
+    @State private var sending: Task<Void, Never>?
+    private func input(_ body: Input) {
+        guard let id = v.page?.conversation_id else { return }
+        let before = sending
+        sending = Task {
+            await before?.value
+            let _: [String: Bool]? = try? await API.send("POST", "api/browser/\(id)/input", body: body)
+            Task { await refresh() } // not in the queue: the next key shouldn't wait for a screenshot
+        }
+    }
+
+    private func refresh() async {
+        guard let id = v.page?.conversation_id, let data = try? await API.data("api/browser/\(id)?fresh=1"), let img = NSImage(data: data), v.page?.conversation_id == id else { return }
+        v.image = img
     }
 }
 
-/// The bot's browser tab, beside the chat: the latest screenshot and where it is.
-private struct BrowserPanel: View {
-    @Environment(\.theme) private var t
-    @Environment(\.openWindow) private var openWindow
-    let page: BrowserLive
-    let image: NSImage?
-    let working: Bool
-    let close: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "globe").font(.ui(size: 13, weight: .semibold)).foregroundStyle(t.accent)
-                Text("Browser").font(.ui(size: 14, weight: .bold))
-                if working { Circle().fill(Theme.ok).frame(width: 7, height: 7).help("The bot is using the browser") }
-                Spacer()
-                Button(action: close) { Image(systemName: "xmark").font(.ui(size: 11, weight: .bold)) }
-                    .buttonStyle(.plain).pointerCursor()
-                    .foregroundStyle(t.muted)
-                    .help("Hide")
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                if !page.title.isEmpty { Text(page.title).font(.ui(size: 12.5, weight: .semibold)).lineLimit(1) }
-                Text(page.url).font(.ui(size: 11.5)).foregroundStyle(t.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-            }
-            Group {
-                if let image {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                        .onTapGesture {
-                            BrowserViewer.shared.show(page, image)
-                            openWindow(id: "browser")
-                        }
-                        .pointerCursor()
-                        .help("Open big")
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
-            Text("This is the Gork browser window. If the bot asks, log in or solve a check there, then tell it you're done.")
-                .font(.ui(size: 11.5))
-                .foregroundStyle(t.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+/// Hides the window's traffic lights: the browser view is just the page (⌘W, or the × on hover, closes it).
+private struct BareWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            guard let w = v.window else { return }
+            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = true }
+            w.backgroundColor = .black
+            w.contentAspectRatio = NSSize(width: 1280, height: 860) // the page's shape: resizing never adds black bars
+            w.title = "Browser"
+            w.makeKey()
         }
-        .padding(18)
-        .frame(width: 400)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(t.soft)
+        return v
     }
+    func updateNSView(_ v: NSView, context: Context) {}
+}
+
+/// Scroll-wheel and trackpad scrolls over a view, as vertical points (down is positive, like a page).
+private struct ScrollWheel: NSViewRepresentable {
+    let onScroll: (CGFloat) -> Void
+    func makeNSView(context: Context) -> NSView { V(onScroll) }
+    func updateNSView(_ v: NSView, context: Context) { (v as? V)?.onScroll = onScroll }
+    final class V: NSView {
+        var onScroll: (CGFloat) -> Void
+        init(_ f: @escaping (CGFloat) -> Void) { onScroll = f; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func scrollWheel(with e: NSEvent) { onScroll(-e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 40)) }
+        override func hitTest(_ p: NSPoint) -> NSView? { NSApp.currentEvent?.type == .scrollWheel ? self : nil } // clicks pass through
+    }
+}
+
+private extension View {
+    func onScrollWheel(_ f: @escaping (CGFloat) -> Void) -> some View { overlay(ScrollWheel(onScroll: f)) }
 }
