@@ -75,10 +75,10 @@ test("parseSse assembles tool calls split over chunks", async () => {
 });
 
 // Fake model: Gork delegates once, then summarizes; every other bot answers with its name.
-let calls: { system: string; tools: string }[] = [];
-const fakeChat: ChatFn = async function* (_cfg, messages, tools) {
+let calls: { system: string; tools: string; session?: string }[] = [];
+const fakeChat: ChatFn = async function* (cfg, messages, tools) {
   const system = (messages[0] as { content: string }).content;
-  calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(",") });
+  calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(","), session: cfg.session });
   if (system.startsWith("You are Gork")) {
     if (messages.at(-1)!.role === "tool") {
       yield { text: "Concierge says: " + (messages.at(-1) as { content: string }).content };
@@ -113,7 +113,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,schedule_task,list_tasks,cancel_task" }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,schedule_task,list_tasks,cancel_task", session: expect.any(String) }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -405,4 +405,16 @@ test("DeepSeek is asked not to think; other models get no extra fields", () => {
   const m = [{ role: "user" as const, content: "hi" }];
   expect(chatBody("deepseek-v4.1-flash", m)).toEqual({ model: "deepseek-v4.1-flash", messages: m, stream: true, thinking: { type: "disabled" } });
   expect(chatBody("glm-5.3", m)).toEqual({ model: "glm-5.3", messages: m, stream: true });
+});
+
+test("the editor's wand writes a description from the bot's name, and saves nothing", async () => {
+  const before = db.bots().length;
+  const r = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: "Trip Buddy", skills: ["browser"] }) });
+  expect(r.status).toBe(200);
+  expect(((await r.json()) as { persona: string }).persona).toStartWith("You write the instructions");
+  expect(calls.at(-1)!.tools).toBe("");
+  expect(calls.at(-1)!.session).toEndWith("-describe"); // OpenCode Go refuses calls without a session id
+  expect(db.bots().length).toBe(before);
+  const empty = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: " " }) });
+  expect(empty.status).toBe(400);
 });

@@ -11,6 +11,7 @@ struct GorkApp: App {
         WindowGroup("Gork") {
             Shell()
                 .environmentObject(root)
+                .environmentObject(root.helpers)
                 // NSApp.appearance, not preferredColorScheme: going back to nil there doesn't restore System.
                 .onAppear(perform: applyAppearance)
                 .onChange(of: appearance) { applyAppearance() }
@@ -28,6 +29,11 @@ struct GorkApp: App {
     private func applyAppearance() {
         NSApp.appearance = appearance == "light" ? NSAppearance(named: .aqua) : appearance == "dark" ? NSAppearance(named: .darkAqua) : nil
     }
+}
+
+@MainActor
+final class HelperStore: ObservableObject {
+    @Published var live: [Int: RootModel.HelperLive] = [:]
 }
 
 // ponytail: ObservableObject instead of @Observable: written before Xcode was installed (the macro plugin ships only
@@ -56,8 +62,16 @@ final class RootModel: ObservableObject {
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
     @Published var approvals: [Approval] = []
+    /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
+    func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
-    @Published var helperLive: [Int: HelperLive] = [:]
+    /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
+    /// so the sidebar and other pages (which observe this model) don't redraw per word.
+    let helpers = HelperStore()
+    var helperLive: [Int: HelperLive] {
+        get { helpers.live }
+        set { helpers.live = newValue }
+    }
     struct HelperLive: Equatable { var task: String; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil }
     /// Task runs in progress, shown in Gork's chat as handoff cards with a Watch link.
     @Published var liveRuns: [LiveRun] = []
@@ -166,6 +180,7 @@ final class RootModel: ObservableObject {
             helperLive[c] = h
             return
         }
+        guard e.type == "task_run" || e.type == "tasks_changed" else { return } // anything else (phone requests) isn't ours
         taskTick += 1
         guard e.type == "task_run", let task = e.task, let run = e.run else { return }
         if run.status == "running" {
@@ -422,14 +437,14 @@ private struct Sidebar: View {
         Button { root.route(to: bot) } label: {
             row(on: root.route == .chat(bot.id), label: bot.name) {
                 let dot = Group {
-                    if root.approvals.contains(where: { $0.bot_id == bot.id }) {
+                    if root.waiting(bot.id) {
                         Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
                     } else if root.working.contains(bot.id) {
                         BlinkDot()
                     }
                 }
                 // Same row height and 36pt column as the nav rows, so the sidebar is one even list.
-                AvatarView(bot: bot, size: 32, working: root.working.contains(bot.id), waiting: root.approvals.contains { $0.bot_id == bot.id }, blinkOnly: true)
+                AvatarView(bot: bot, size: 32, working: root.working.contains(bot.id), waiting: root.waiting(bot.id), blinkOnly: true)
                     .frame(width: 36, height: 32)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {

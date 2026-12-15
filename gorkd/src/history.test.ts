@@ -157,3 +157,31 @@ test("a brief that asks several bots for their parts: each gets only its part, a
   expect(gorkRound).toBe(3); // a part's answer isn't the reply: Gork puts the brief together
   expect(message!.content).toContain("News:");
 });
+
+test("a round's mail and calendar reads run together, and each result stays with its own call, in order", async () => {
+  const db = openDb(":memory:");
+  const convo = db.createConversation("android");
+  db.addMessage(convo.id, "user", "check my mail and calendar");
+  let second: ChatMessage[] = [];
+  const chat: ChatFn = async function* (_c, messages) {
+    if (messages.at(-1)!.role === "tool") return void ((second = messages), yield { text: "done" });
+    yield { toolCalls: [
+      { id: "a", name: "email_read", arguments: JSON.stringify({ account: "one@x.com", uid: 1 }) },
+      { id: "b", name: "calendar_events", arguments: "{}" },
+      { id: "c", name: "email_read", arguments: JSON.stringify({ account: "two@x.com", uid: 2 }) },
+    ] };
+  };
+  await runTurn({ db, chat, cfgFor, bot: db.bot("android")!, conversationId: convo.id, send: () => {} });
+  const results = second.filter((m) => m.role === "tool") as { tool_call_id: string; content: string }[];
+  expect(results.map((m) => m.tool_call_id)).toEqual(["a", "b", "c"]);
+  expect(results[0].content).toContain("one@x.com");
+  expect(results[2].content).toContain("two@x.com");
+});
+
+test("messages after an id come from the database, not a filter over the whole chat", () => {
+  const db = openDb(":memory:");
+  const convo = db.createConversation("gork");
+  const ids = [1, 2, 3].map((i) => db.addMessage(convo.id, "user", `m${i}`).id);
+  expect(db.messages(convo.id).map((m) => m.content)).toEqual(["m1", "m2", "m3"]);
+  expect(db.messages(convo.id, ids[0]).map((m) => m.content)).toEqual(["m2", "m3"]);
+});

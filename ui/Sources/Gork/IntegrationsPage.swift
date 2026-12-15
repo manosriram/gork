@@ -39,7 +39,6 @@ struct IntegrationsPage: View {
                     }
                 }
                 .card(t, padding: 0)
-                .frame(maxWidth: 820, alignment: .leading)
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
             .frame(maxWidth: 1100, alignment: .leading)

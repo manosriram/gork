@@ -297,7 +297,7 @@ struct TasksPage: View {
                             .buttonStyle(.plain).pointerCursor().font(.ui(size: 12, weight: .medium)).foregroundStyle(t.accent)
                     }
                 }
-                Text(run.status == "running" ? "Running…" : run.summary)
+                Text(run.status == "running" ? "Running…" : MarkdownBlock.plain(run.summary))
                     .font(.ui(size: 13)).lineLimit(4).textSelection(.enabled)
             }
         }
@@ -503,7 +503,7 @@ struct TodayPanel: View {
                             if let b = run.bot_id.flatMap(root.bot) { AvatarView(bot: b, size: 24) }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(run.title ?? "Task").font(.ui(size: 13, weight: .semibold))
-                                Text(run.status == "ok" ? run.summary : "Failed: \(run.summary)")
+                                Text(run.status == "ok" ? MarkdownBlock.plain(run.summary) : "Failed: \(MarkdownBlock.plain(run.summary))")
                                     .font(.ui(size: 12)).foregroundStyle(t.muted).lineLimit(3) // not selectable: selection would swallow the click
                             }
                         }

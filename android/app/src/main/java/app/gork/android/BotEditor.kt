@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }
     var autonomy by remember { mutableStateOf(bot?.autonomy ?: "balanced") }
     var saving by remember { mutableStateOf(false) }
+    var describing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -93,8 +95,23 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         Label("Name")
         ClayField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
         Label("What it does")
-        ClayField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth(), "You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.",
-            singleLine = false, minHeight = 120.dp)
+        Box(Modifier.fillMaxWidth()) {
+            ClayField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth(), "You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.",
+                singleLine = false, minHeight = 140.dp)
+            // The wand: write this from the name (replaces what's there). Nothing is saved until Save.
+            FilledIconButton({
+                scope.launch {
+                    describing = true; error = null
+                    runCatching { Api.obj("api/bots/describe", "POST", JSONObject().put("name", name.trim()).put("skills", JSONArray(skills.toList()))) }
+                        .onSuccess { persona = it.getString("persona").take(4000) }
+                        .onFailure { error = it.message }
+                    describing = false
+                }
+            }, Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp), enabled = name.isNotBlank() && !describing) {
+                if (describing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                else Icon(Icons.Outlined.AutoAwesome, "Write the description from the name")
+            }
+        }
         if (bot?.isMaster != true) {
             Label("Skills")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -119,6 +119,8 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
 }
 
 const OLD_RESULT = 400;
+/** Mail and calendar tools that only read, so a round's calls of these can run at once. */
+const LOCAL_READS = new Set(["email_search", "email_read", "calendar_events", "calendar_busy"]);
 
 // The model sees the last KEEP messages in full; once FOLD more pile up, the older ones are folded into a running summary.
 export const KEEP = 40, FOLD = 10;
@@ -129,13 +131,13 @@ Keep what later messages may rely on: the user's requests and preferences, decis
 /** The stored summary and the messages after it: what a turn sends, with no model call in the way. */
 function stored(o: TurnOpts): { summary?: string; recent: Message[] } {
   const conv = o.db.conversation(o.conversationId)!;
-  return { summary: conv.summary ?? undefined, recent: o.db.messages(o.conversationId).filter((m) => m.id > conv.summary_upto) };
+  return { summary: conv.summary ?? undefined, recent: o.db.messages(o.conversationId, conv.summary_upto) };
 }
 
 /** Folds older messages into the running summary. Runs after a reply, in the background, so the next turn uses it. */
 async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: string; recent: Message[] }> {
   const conv = o.db.conversation(o.conversationId)!;
-  const recent = o.db.messages(o.conversationId).filter((m) => m.id > conv.summary_upto);
+  const recent = o.db.messages(o.conversationId, conv.summary_upto);
   const prev = conv.summary ?? undefined;
   if (recent.length < KEEP + FOLD) return { summary: prev, recent };
   let cut = recent.length - KEEP;
@@ -234,9 +236,16 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         content: roundText.trim() || null,
         tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
       });
-      // Web reads of one round don't depend on each other or on anything local: start them all now.
-      const webCalls = calls.filter((c) => WEB_TOOL_NAMES.has(c.name));
-      const early = new Map(webCalls.length > 1 ? webCalls.map((c) => [c.id, runWebTool(c)] as const) : []);
+      // Reads of one round don't depend on each other: start them all now. Web reads always; mail and calendar reads
+      // only when the round changes nothing in mail or the calendar, so a read never overtakes a send or an edit.
+      const writes = calls.some((c) => (MAIL_TOOL_NAMES.has(c.name) || CALENDAR_TOOL_NAMES.has(c.name)) && !LOCAL_READS.has(c.name));
+      const read = (c: ToolCall): Promise<{ result: string; card?: ShellCard }> | undefined =>
+        WEB_TOOL_NAMES.has(c.name) ? runWebTool(c).then((result) => ({ result }))
+        : writes || !LOCAL_READS.has(c.name) ? undefined
+        : MAIL_TOOL_NAMES.has(c.name) ? (own("email") ? runMailTool(db, bot, c, o.conversationId, () => {}) : undefined)
+        : own("calendar") ? runCalendarTool(db, bot, c, o.conversationId, () => {}) : undefined;
+      const reads = calls.filter((c) => WEB_TOOL_NAMES.has(c.name) || LOCAL_READS.has(c.name));
+      const early = new Map(reads.length > 1 ? reads.flatMap((c) => { const p = read(c); return p ? [[c.id, p] as const] : []; }) : []);
       for (const call of calls) {
         if (o.signal?.aborted) throw new Error("stopped");
         send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
@@ -259,12 +268,12 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (MAIL_TOOL_NAMES.has(call.name) && own("email")) {
-          const r = await runMailTool(db, now, call, o.conversationId, card);
+          const r = await (early.get(call.id) ?? runMailTool(db, now, call, o.conversationId, card));
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
         } else if (CALENDAR_TOOL_NAMES.has(call.name) && own("calendar")) {
-          const r = await runCalendarTool(db, now, call, o.conversationId, card);
+          const r = await (early.get(call.id) ?? runCalendarTool(db, now, call, o.conversationId, card));
           result = r.result;
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result });
           if (r.card) shellCards.push({ ...r.card, at });
@@ -304,7 +313,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
           result = await runHealth();
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
         } else if (WEB_TOOL_NAMES.has(call.name)) {
-          result = await (early.get(call.id) ?? runWebTool(call));
+          result = early.has(call.id) ? (await early.get(call.id)!).result : await runWebTool(call);
           // Page text is big: the saved reply keeps a short version.
           records.push({ id: call.id, name: call.name, arguments: call.arguments, result: result.length > 2000 ? result.slice(0, 2000) + "\n… (shortened)" : result });
         } else if (MEMORY_TOOL_NAMES.has(call.name)) {
@@ -429,7 +438,8 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
 const hasShell = (bot: Bot) => !!bot.is_master || bot.skills.includes("machines");
 
 /** Stable per conversation and unique per install (conversation ids alone repeat across machines). */
-function sessionId(db: Db, conversationId: number) {
+/** The provider's session id for a conversation (or a named one-off job, such as "describe"). */
+export function sessionId(db: Db, conversationId: number | string) {
   let install = db.getSetting("installId");
   if (!install) db.setSetting("installId", (install = crypto.randomUUID()));
   return `gork-${install}-${conversationId}`;

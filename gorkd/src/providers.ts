@@ -14,7 +14,6 @@ export const PROVIDERS: Provider[] = [
     defaultModel: "deepseek-v4.1-flash",
   },
 ];
-export const DEFAULT_PROVIDER = PROVIDERS[0].id;
 
 export const provider = (id: string | null) => PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
 

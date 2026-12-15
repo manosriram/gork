@@ -6,6 +6,7 @@ final class BotEditorModel: ObservableObject {
     @Published var draft: BotDraft
     @Published var modelOverride: String
     @Published var saving = false
+    @Published var describing = false
     @Published var error: String?
     @Published var confirmDelete = false
     @Published var settings: ModelSettings?
@@ -33,6 +34,21 @@ final class BotEditorModel: ObservableObject {
     }
     var canSave: Bool {
         !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && !draft.persona.trimmingCharacters(in: .whitespaces).isEmpty && !saving
+    }
+
+    /// The wand: fill "What should it do?" with a description written from the name. Replaces what's there.
+    func describe() async {
+        struct Ask: Encodable { let name: String; let skills: [String] }
+        struct Reply: Decodable { let persona: String }
+        describing = true
+        defer { describing = false }
+        do {
+            let r: Reply = try await API.send("POST", "api/bots/describe", body: Ask(name: draft.name, skills: draft.skills))
+            draft.persona = r.persona
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     func surprise() {
@@ -95,6 +111,27 @@ struct BotEditor: View {
         ("auto", "Just do it", "Gets it done. Only asks before paying."),
     ]
 
+    /// Writes the description from the name. Needs a name; spins while the model writes.
+    private var wand: some View {
+        let noName = m.draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+        return Button { Task { await m.describe() } } label: {
+            Group {
+                if m.describing { ProgressView().controlSize(.small) }
+                else { Image(systemName: "sparkles").resizable().scaledToFit().fontWeight(.semibold).symbolRenderingMode(.hierarchical).frame(width: 16, height: 16) }
+            }
+            .frame(width: 34, height: 34)
+            .background(noName ? t.soft : t.accent, in: Circle())
+            .overlay(Circle().strokeBorder(noName ? t.line : .clear))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(noName ? t.muted : t.onAccent)
+        .disabled(noName || m.describing)
+        .help(noName ? "Name the bot first" : "Write this from the name")
+        .accessibilityLabel("Write the description from the name")
+        .padding(6)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ScrollView {
@@ -115,10 +152,11 @@ struct BotEditor: View {
                             .lineSpacing(3)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
-                            .padding(8)
-                            .frame(minHeight: 96)
+                            .padding(8).padding(.bottom, 32) // room for the wand, so text never runs under it
+                            .frame(minHeight: 120)
                             .background(t.card, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+                            .overlay(alignment: .bottomTrailing) { wand }
                     }
                     if m.original?.isMaster != true {
                         field("What can it use?") {
