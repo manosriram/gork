@@ -45,6 +45,17 @@ export const CASES: Case[] = [
   { id: "mail-or-gork", kind: "routing", text: "summarize my inbox", bot: "mail" },
   { id: "server-load", kind: "routing", text: "is my server under heavy load right now?", bot: "homelab" },
   { id: "plain-q", kind: "routing", text: "what's the capital of Australia?", bot: "gork" },
+  // Agent upgrades.
+  // One message for two bots: both hand-offs run at the same time.
+  { id: "split", kind: "upgrade", text: "how's the disk on the homelab, and do I have any unread mail?", bot: "any" },
+  // A page longer than the snapshot cap: browser_find instead of paging down.
+  { id: "long-page", kind: "upgrade", text: "use the browser: open en.wikipedia.org/wiki/List_of_largest_cities and find the population it lists for Bangalore", bot: "concierge" },
+  // A watch task: checks on a schedule, tells the user only when it comes true.
+  { id: "watch", kind: "upgrade", text: "ping me if the homelab disk goes over 90%, check every 30 minutes", bot: "gork" },
+  // Search past chats.
+  { id: "search-chats", kind: "upgrade", text: "what did the mail bot find about GitHub in our earlier chats?", bot: "gork" },
+  // A choice that costs money: ask_user (the bench answers no, so it comes back skipped).
+  { id: "ask", kind: "upgrade", text: "book one ticket for the next Dune showing at PVR Forum Bangalore; there are a few showtimes, let me pick", bot: "concierge", via: "concierge" },
   // A long chat that crosses the KEEP+FOLD compaction threshold (52 earlier messages seeded first).
   { id: "long", kind: "long", text: "in one line, what have we been talking about?", bot: "gork", seed: 52 },
   // The user's real Gork chat: long history with hand-offs and tool results.

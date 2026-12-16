@@ -117,3 +117,33 @@ wrong costs more than it saves, and routing is 33/35 with the model.
 
 Not done: an early "working" SSE event (the apps would need a new event shape for a gain of ~0.6 s perceived only),
 streaming the helper's text into Gork's chat during a hand-off (the hand-off card already shows its steps).
+
+# Agent upgrades
+
+Branch `agent-tools-upgrade`, one commit per phase. Bench: `bun bench/run.ts before` on main, `after` on the branch,
+same model (GPT-6 Luna on OpenCode Go), same copy of the real db. One run each, so ±300 ms per row is provider noise.
+
+| set | n before / after | TTFT p50 before | TTFT p50 after | total p50 before | total p50 after |
+|---|---|---|---|---|---|
+| all | 35 / 40 | 1326 ms | 987 ms | 2949 ms | 2441 ms |
+| plain chat | 5 | 1424 | 719 | 1957 | 1017 |
+| mail hand-off | 3 | 1491 | 957 | 4823 | 2008 |
+| homelab hand-off | 4 | 6148 | 893 | 11246 | 3655 |
+| direct to a bot | 2 | 841 | 1077 | 2409 | 1954 |
+| real chat, first turn | 2 | 856 | 1177 | 3226 | 2901 |
+| real chat, turns 2+ | 3 | 822 | 865 | 2039 | 1852 |
+| new cases (split, long page, watch, search, ask) | — / 5 | | 1430 | | 2996 |
+
+- Plain-chat and hand-off TTFT didn't regress. The before run hit a slow provider stretch (homelab's 6.1 s TTFT was
+  queueing, not gorkd); gorkd's own time before the first model call stays 0-2 ms.
+- Prompts grew: Gork's first request 3964 → 4843 tokens, skill bots ~+690, mostly the new task tools every bot gets.
+  Provider time to headers didn't move with it (550-1030 ms either way). "Direct" got 236 ms slower at the median,
+  inside the noise (direct-mail's headers came at 552 ms; the rest was generation).
+- Routing 32/35 → 38/40. "weather" and "news" now stay with Gork (they used to land on the browser bot). Still missed:
+  "calendar tomorrow" goes to Planner (it has the calendar skill too) and "hn" to Concierge, because the real db has
+  no `browser-bot`, so both are case problems, not routing ones.
+- split: both hand-offs start within 2 ms of each other. long-page: Concierge finds the row with `browser_find` instead
+  of paging down. watch: one `schedule_task` call. ask: the bench answers every approval no, so the Google check is
+  handed back and `ask_user` comes back skipped.
+- Known slow case: "news" without a Brave key took 26 s with 8 `web_fetch` calls to different news sites. The loop
+  catcher only fires on repeated arguments or `Error:` results, and these were short pages.
