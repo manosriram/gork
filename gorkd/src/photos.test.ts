@@ -25,7 +25,8 @@ const fake = Bun.serve({
 });
 process.env.GORK_IMMICH_URL = `http://localhost:${fake.port}/`;
 process.env.GORK_IMMICH_KEY = "k";
-afterAll(() => (fake.stop(true), delete process.env.GORK_IMMICH_URL, delete process.env.GORK_IMMICH_KEY));
+process.env.GORK_API_KEY = "test-key"; // CI has no keychain key
+afterAll(() => (fake.stop(true), delete process.env.GORK_IMMICH_URL, delete process.env.GORK_IMMICH_KEY, delete process.env.GORK_API_KEY));
 const call = (args: object) => ({ id: "c", name: "photos", arguments: JSON.stringify(args) });
 
 test("photos of a person: resolves the name, lists the newest, and returns thumbnails to show", async () => {
