@@ -556,7 +556,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
     }
     // Follow new messages and the live reply to the bottom; an older page going in above doesn't move you.
     val last = s.messages.lastOrNull()?.let { it.id.takeIf { id -> id > 0 } ?: s.messages.size } ?: 0
-    LaunchedEffect(last, s.steps.size, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) { if (last > 0 || s.busy || run != null) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    LaunchedEffect(last, s.steps.size, s.plan, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) { if (last > 0 || s.busy || run != null) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
     // Near the top: fetch the page before. Keys keep the message you're looking at in place.
     val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= 2 && list.lastScrolledBackward } } // you scrolled up, not just opened it
     LaunchedEffect(nearTop, s.hasOlder, s.conversation, s.messages.firstOrNull()?.id) {
