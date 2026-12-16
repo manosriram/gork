@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: run daemon ui app install test build apk phone deploy clean
+.PHONY: run daemon ui app install test evals build apk phone s25 deploy clean
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -47,6 +47,12 @@ install:
 test:
 	cd gorkd && bun test
 
+# Behaviour evals against the live model, on a throwaway copy of ~/.gork/gork.db (approvals answered no).
+# Report: gorkd/bench/results/evals-<model>.md. `make evals MODEL=… ONLY=hi,math`
+MODEL ?= gpt-6-luna
+evals:
+	cd gorkd && bun bench/run.ts evals-$(MODEL) --model $(MODEL) $(if $(ONLY),--only $(ONLY),)
+
 # Build output only: never node_modules, the databases or the Android signing key in ~/.gork.
 clean:
 	rm -rf ui/.build ui/build gorkd/dist android/build android/app/build android/.gradle
@@ -72,6 +78,13 @@ $(KEYPROPS):
 
 phone: apk
 	$(HOME)/Library/Android/sdk/platform-tools/adb install -r android/build/gork.apk
+
+# Build the release APK and Taildrop it to the phone as gork.apk. The Homebrew CLI, not the Mac app's: its sandbox can't read the file.
+TAILSCALE ?= /opt/homebrew/bin/tailscale
+S25 ?= manos-s25-ultra
+s25: apk
+	$(TAILSCALE) file cp android/build/gork.apk $(S25):
+	@echo "Sent gork.apk to $(S25)"
 
 # gorkd on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
 # The gork user gets passwordless root (sudoers.d/gork), so bots can manage the box; Auto mode runs sudo without asking.

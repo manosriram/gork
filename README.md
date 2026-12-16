@@ -38,6 +38,7 @@ make install    # put Gork.app in /Applications
 make apk        # signed Android APK at android/build/gork.apk
 make deploy     # run gorkd on the homelab as a systemd service
 make test       # gorkd tests
+make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in gorkd/bench/results/
 ```
 
 Add a model API key (OpenCode Go) in Settings on first launch.
