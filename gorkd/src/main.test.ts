@@ -476,3 +476,20 @@ test("a question is answered with one of its choices, or own words when it allow
   expect((await call(`/approvals/${free.approval.id}`, "POST", { answer: "Goa" })).status).toBe(200);
   expect(await free.reply).toBe("Goa");
 });
+
+test("making, editing or deleting a bot over HTTP tells open apps to refresh their sidebars", async () => {
+  const { events } = await import("./tasks");
+  const db = openDb(":memory:", { starters: true });
+  const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
+  const seen: string[] = [];
+  const off = events.on((e) => seen.push(e.type));
+  try {
+    const made = (await (await fetch(`${server.url}api/bots`, { method: "POST", body: JSON.stringify({ name: "Finance", persona: "x" }) })).json()) as { id: string };
+    await fetch(`${server.url}api/bots/${made.id}`, { method: "PUT", body: JSON.stringify({ name: "Money" }) });
+    await fetch(`${server.url}api/bots/${made.id}`, { method: "DELETE" });
+    expect(seen.filter((t) => t === "bots_changed").length).toBe(3);
+  } finally {
+    off();
+    server.stop(true);
+  }
+});
