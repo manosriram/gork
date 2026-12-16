@@ -118,7 +118,7 @@ function check(e: Expect | undefined, out: Result, bot: string | null): Check[] 
     { name: "tool calls", ok: tools.length <= (e?.maxTools ?? 12), want: `≤ ${e?.maxTools ?? 12}`, got: String(tools.length) },
   ];
   if (bot) ks.push({ name: "routing", ok: out.routedOk, want: bot, got: out.answeredBy });
-  for (const t of e?.tools ?? []) ks.push({ name: `calls ${t}`, ok: tools.some((x) => x === t || x.endsWith(":" + t)), want: t, got: tools.join(", ") || "no tools" });
+  for (const t of e?.tools ?? []) ks.push({ name: `calls ${t}`, ok: t.split("|").some((o) => tools.some((x) => x === o || x.endsWith(":" + o))), want: t, got: tools.join(", ") || "no tools" });
   if (e?.none) ks.push({ name: "no tools", ok: !tools.length, want: "no tools", got: tools.join(", ") || "no tools" });
   if (e?.reply) ks.push({ name: "reply", ok: e.reply.test(out.reply), want: String(e.reply), got: short(out.reply) });
   return ks;

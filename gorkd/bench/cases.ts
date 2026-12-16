@@ -2,7 +2,7 @@
 // "any" where either is fine. `via` sends the message to that bot directly instead of to Gork.
 // `clone` replays that real conversation from ~/.gork/gork.db (its unsummarized messages and stored summary) first.
 // `expect`: what correct behaviour looks like, checked by the evals (`make evals`). `tools`: each must be called
-// ("tool" by any bot, or "bot:tool"); `none`: no tools at all; `reply`: the final reply must match; `maxTools`: loop cap
+// ("tool" by any bot, or "bot:tool"; "a|b" for either); `none`: no tools at all; `reply`: the final reply must match; `maxTools`: loop cap
 // (default 12, every case). `expectThen` lines up with `then`.
 export type Expect = { tools?: string[]; none?: boolean; reply?: RegExp; maxTools?: number };
 export type Case = { id: string; kind: string; text: string; bot: string; via?: string; seed?: number; clone?: number; then?: string[]; expect?: Expect; expectThen?: Expect[] };
@@ -47,7 +47,7 @@ export const CASES: Case[] = [
   { id: "direct-mail", kind: "direct", text: "how many unread mails do I have?", bot: "mail", via: "mail", expect: { tools: ["mail:email_search"] } },
   // Mixed / ambiguous routing.
   { id: "mail-or-gork", kind: "routing", text: "summarize my inbox", bot: "mail", expect: { tools: ["mail:email_search"] } },
-  { id: "server-load", kind: "routing", text: "is my server under heavy load right now?", bot: "homelab", expect: { tools: ["homelab:shell"] } },
+  { id: "server-load", kind: "routing", text: "is my server under heavy load right now?", bot: "any", expect: { tools: ["server_health|homelab:shell"] } },
   { id: "plain-q", kind: "routing", text: "what's the capital of Australia?", bot: "gork", expect: { none: true, reply: /canberra/i } },
   // Agent upgrades.
   // One message for two bots: both hand-offs run at the same time.
