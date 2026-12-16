@@ -133,9 +133,12 @@ data class Msg(val role: String, val content: String, val steps: List<Step> = em
     }
 }
 
-data class Approval(val id: String, val botName: String, val command: String, val reason: String, val kind: String?, val conversationId: Int) {
+/** A bot waiting on the user: a yes/no, or (kind "question", from ask_user) a choice between `options`. */
+data class Approval(val id: String, val botName: String, val command: String, val reason: String, val kind: String?, val conversationId: Int,
+                    val options: List<String> = emptyList(), val allowOther: Boolean = false) {
     companion object {
-        fun of(j: JSONObject) = Approval(j.getString("id"), j.getString("bot_name"), j.getString("command"), j.optString("reason"), j.optString("kind").ifEmpty { null }, j.optInt("conversation_id"))
+        fun of(j: JSONObject) = Approval(j.getString("id"), j.getString("bot_name"), j.getString("command"), j.optString("reason"), j.optString("kind").ifEmpty { null }, j.optInt("conversation_id"),
+            j.optJSONArray("options")?.let { o -> List(o.length()) { o.getString(it) } } ?: emptyList(), j.optBoolean("allow_other"))
     }
 }
 

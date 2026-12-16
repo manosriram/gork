@@ -6,7 +6,9 @@ import { events } from "./tasks";
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots"; // an email/calendar/browser action instead of a command; `command` holds its summary
+  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question"; // an email/calendar/browser action instead of a command; `command` holds its summary
+  options?: string[]; // question: the choices the user picks from
+  allow_other?: boolean; // question: the user may write their own answer
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";
@@ -22,6 +24,8 @@ export type Approval = {
   command: string;
   reason: string;
   kind?: ShellCard["kind"];
+  options?: string[];
+  allow_other?: boolean;
   conversation_id: number;
   created_at: number;
 };
@@ -117,19 +121,25 @@ export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSigna
 
 // ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
 const APPROVAL_TTL = 60 * 60 * 1000;
-const pending = new Map<string, { approval: Approval; resolve: (ok: boolean) => void }>();
+const pending = new Map<string, { approval: Approval; resolve: (ok: boolean, choice?: string) => void }>();
 
 export const approvals = {
   list: () => [...pending.values()].map((p) => p.approval),
   request(a: Omit<Approval, "id" | "created_at">): { approval: Approval; answer: Promise<boolean> } {
+    const { approval, reply } = approvals.ask(a);
+    return { approval, answer: reply.then((r) => r !== null) };
+  },
+  /** Like request, but resolves with what the user picked or wrote ("" for a plain yes), or null for no/skip/expired. */
+  ask(a: Omit<Approval, "id" | "created_at">): { approval: Approval; reply: Promise<string | null> } {
     const approval = { ...a, id: crypto.randomUUID(), created_at: Date.now() };
-    const answer = new Promise<boolean>((resolve) => {
+    const reply = new Promise<string | null>((resolve) => {
       const timer = setTimeout(() => approvals.answer(approval.id, false), APPROVAL_TTL);
-      pending.set(approval.id, { approval, resolve: (ok) => (clearTimeout(timer), resolve(ok)) });
+      pending.set(approval.id, { approval, resolve: (ok, choice) => (clearTimeout(timer), resolve(ok ? (choice ?? "") : null)) });
     });
     events.emit({ type: "approval", approval });
-    return { approval, answer };
+    return { approval, reply };
   },
+  get: (id: string) => pending.get(id)?.approval,
   /** Returns false when there's no such pending approval (already answered or expired). */
   /** Says no to everything waiting in this conversation (the user stopped the reply). */
   cancel(conversationId: number) {
@@ -139,11 +149,11 @@ export const approvals = {
   autoApprove(botId: string) {
     for (const p of [...pending.values()]) if (p.approval.bot_id === botId && !p.approval.kind && !SECRET_PATHS.test(p.approval.command)) approvals.answer(p.approval.id, true);
   },
-  answer(id: string, ok: boolean) {
+  answer(id: string, ok: boolean, choice?: string) {
     const p = pending.get(id);
     if (!p) return false;
     pending.delete(id);
-    p.resolve(ok);
+    p.resolve(ok, choice);
     events.emit({ type: "approval_done", id, approved: ok });
     return true;
   },

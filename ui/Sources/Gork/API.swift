@@ -135,7 +135,9 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var approval: String? = nil
     var exit_code: Int? = nil
     var output: String? = nil
-    var kind: String? = nil // "email" for email actions
+    var kind: String? = nil // "email" for email actions; "question" for ask_user
+    var options: [String]? = nil // question: the choices
+    var allow_other: Bool? = nil // question: the user may write their own answer
     var at: Int? = nil // where in the reply's text the call happened (UTF-16 offset); nil = after the text
 }
 
@@ -149,6 +151,8 @@ struct Approval: Codable, Hashable, Identifiable {
     let conversation_id: Int
     let created_at: Double
     var kind: String? = nil
+    var options: [String]? = nil // a question (ask_user): answered with one of these
+    var allow_other: Bool? = nil
 }
 
 /// Shown in chat when a bot schedules something.

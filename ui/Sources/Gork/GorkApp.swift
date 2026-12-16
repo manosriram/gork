@@ -215,10 +215,15 @@ final class RootModel: ObservableObject {
         }
     }
 
-    func answer(_ approvalId: String, _ approve: Bool) {
+    func answer(_ approvalId: String, _ approve: Bool, answer: String? = nil) {
         approvals.removeAll { $0.id == approvalId }
         Task {
             do {
+                // A question is answered with the choice; anything else is a yes or no.
+                if let answer {
+                    let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["answer": answer])
+                    return
+                }
                 let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["approve": approve])
             } catch {
                 self.error = error.localizedDescription // usually: it expired or was answered elsewhere

@@ -142,7 +142,7 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const base = "web_fetch,remember,forget,update_memory"; // web_search joins them once a Brave key is set
   const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,server_health,backups,manage_bots,search_chats,delegate,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history`; // Gork keeps the Tools skill while no bot has it
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
-  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan`]);
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan,ask_user`]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nYou are Concierge done");
@@ -462,4 +462,17 @@ test("gorkd never adds starter bots: a deleted one stays deleted, and a new data
   const seeded = `${tmpdir()}/gork-seeded-${Date.now()}.db`;
   openDb(seeded, { starters: true }).raw.run("DELETE FROM bots WHERE id = 'concierge'");
   expect(openDb(seeded).bot("concierge")).toBeFalsy();
+});
+
+import { approvals as pendingAsks } from "./shell";
+test("a question is answered with one of its choices, or own words when it allows them", async () => {
+  const q = pendingAsks.ask({ bot_id: "concierge", bot_name: "Concierge", command: "Which show?", reason: "Needs your choice", kind: "question", options: ["6:30 PM", "9:45 PM"], allow_other: false, conversation_id: 1 });
+  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: "midnight" })).status).toBe(400);
+  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: " " })).status).toBe(400);
+  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: "9:45 PM" })).status).toBe(200);
+  expect(await q.reply).toBe("9:45 PM");
+  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: "9:45 PM" })).status).toBe(404);
+  const free = pendingAsks.ask({ bot_id: "concierge", bot_name: "Concierge", command: "Where to?", reason: "", kind: "question", options: [], allow_other: true, conversation_id: 1 });
+  expect((await call(`/approvals/${free.approval.id}`, "POST", { answer: "Goa" })).status).toBe(200);
+  expect(await free.reply).toBe("Goa");
 });

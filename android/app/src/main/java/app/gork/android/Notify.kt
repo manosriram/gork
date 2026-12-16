@@ -69,7 +69,15 @@ class EventService : Service() {
             "approval" -> {
                 if (MainActivity.visible) return // the card is already on screen
                 val a = Approval.of(e.getJSONObject("approval"))
-                nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
+                if (a.kind == "question") {
+                    // The choices become notification actions (Android shows up to three); more, or own words, open the app.
+                    val n = build(CH_ALERTS, "${a.botName} asks", a.command)
+                    if (a.options.size <= 3) a.options.forEachIndexed { i, o ->
+                        val pi = PendingIntent.getBroadcast(this, (a.id + i).hashCode(), Intent(this, AnswerReceiver::class.java).putExtra("id", a.id).putExtra("answer", o), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        n.addAction(Notification.Action.Builder(null, o, pi).build())
+                    }
+                    nm.notify(a.id.hashCode(), n.build())
+                } else nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
             }
             "approval_done" -> nm.cancel(e.optString("id").hashCode())
             "notify" -> {
@@ -105,6 +113,21 @@ class EventService : Service() {
         fun server(c: Context) = c.getSharedPreferences("gork", Context.MODE_PRIVATE).getString("server", null)?.ifEmpty { null }
         fun start(c: Context) { if (server(c) != null) c.startForegroundService(Intent(c, EventService::class.java)) }
         fun stop(c: Context) { c.stopService(Intent(c, EventService::class.java)) }
+    }
+}
+
+/** A choice tapped on a question's notification: sends it to gorkd. */
+class AnswerReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.getStringExtra("id") ?: return
+        val answer = i.getStringExtra("answer") ?: return
+        Api.base = EventService.server(c) ?: return
+        val done = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { Api.obj("api/approvals/$id", "POST", JSONObject().put("answer", answer)) }
+            c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+            done.finish()
+        }
     }
 }
 

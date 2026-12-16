@@ -3,6 +3,7 @@ import type { FileRef } from "./phone";
 import { ModelError, type ChatFn, type ChatMessage, type ModelConfig, type Part, type Tool, type ToolCall } from "./llm";
 import { immich, namedPeople, photoForModel, photosTool, runPhotosTool } from "./photos";
 import { runSearchChats, searchChatsTool } from "./history";
+import { ASK_GUIDE, askTool, runAskUser } from "./ask";
 import { manyMemories, MEMORY_TOOL_NAMES, memoryGuide, memoryTools, recallTool, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
 import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE, lookTool, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
@@ -14,7 +15,7 @@ import { backupsTool, runBackups } from "./backups";
 import { botsTool, runBotsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
-import { runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
+import { notifyTool, runNotify, runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 import type { Trace } from "./trace";
 
 // Runaway guard only. Reaching it doesn't fail the turn: the bot is asked to wrap up and answer.
@@ -57,6 +58,7 @@ type TurnOpts = {
   send: Send;
   signal?: AbortSignal;
   trace?: Trace;
+  scheduled?: boolean; // a task run: the bot can notify the user mid-run
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -270,7 +272,10 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
   const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
-  if (tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name))) tools.push(planTool);
+  // …and a way to ask them to choose, for decisions that cost money or can't be undone.
+  const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
+  if (longJobs) tools.push(planTool, askTool);
+  if (o.scheduled) tools.push(notifyTool);
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -367,7 +372,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       if (r.card) o.send({ task: r.card });
       return { result: r.result, task: r.card };
     }
-    if (call.name === "update_plan" && tools.some((t) => t.function.name === "update_plan")) {
+    if (call.name === "notify" && o.scheduled) return { result: runNotify(now, call, o.conversationId) };
+    if (call.name === "ask_user" && longJobs) return runAskUser(now, call, o.conversationId, card);
+    if (call.name === "update_plan" && longJobs) {
       const r = readPlan(call);
       if (typeof r === "string") return { result: r };
       o.send({ plan: r });
@@ -396,7 +403,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
@@ -729,6 +736,10 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${result ? "Added up" : "Adding up"} spending from your texts`);
     case "update_plan":
       return r(result ? "Updated the plan" : "Updating the plan", result?.match(/\d+ of \d+ done/)?.[0]);
+    case "notify":
+      return r(`${result ? "Notified" : "Notifying"} you${a.urgent ? " (urgent)" : ""}`, short(a.title, 60));
+    case "ask_user":
+      return r(result ? (result.startsWith("The user skipped") ? "You skipped a question" : "You answered") : "Waiting for your choice", result?.match(/^The user (?:picked|wrote): (.*)/)?.[1] ?? short(a.question, 60));
   }
   const label = FILE_TOOL_LABELS[call.name] ?? EVERYDAY_TOOL_LABELS[call.name];
   if (label) return r(label(a, !!result));

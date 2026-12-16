@@ -307,7 +307,7 @@ struct ChatView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
-                                    ApprovalButtons(id: a.id, kind: a.kind)
+                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                                 }
                                 .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
                                 .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -969,7 +969,7 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true) }
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -1015,7 +1015,7 @@ struct ApprovalPrompts: View {
                             .buttonStyle(IconButton()).help("Open its chat")
                     }
                     CommandText(command: a.command, email: a.kind != nil)
-                    ApprovalButtons(id: a.id, kind: a.kind)
+                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                 }
                 .padding(14)
                 .frame(width: 360, alignment: .leading)
@@ -1038,7 +1038,10 @@ struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     let id: String
     var kind: String?
+    var options: [String]? = nil // a question: one button per choice
+    var allowOther = false
     @State private var answered = false
+    @State private var other = ""
 
     private var labels: (String, String) {
         switch kind {
@@ -1050,6 +1053,29 @@ struct ApprovalButtons: View {
     }
 
     var body: some View {
+        if kind == "question" { question } else { yesNo }
+    }
+
+    /// ask_user: the bot waits for one of these, or the user's own words.
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(options ?? [], id: \.self) { o in
+                Button(o) { answered = true; root.answer(id, true, answer: o) }.buttonStyle(SecondaryButton(height: 32))
+            }
+            if allowOther {
+                HStack(spacing: 6) {
+                    TextField("Something else…", text: $other).textFieldStyle(.roundedBorder)
+                        .onSubmit { if !other.trimmingCharacters(in: .whitespaces).isEmpty { answered = true; root.answer(id, true, answer: other) } }
+                    Button("Send") { answered = true; root.answer(id, true, answer: other) }
+                        .buttonStyle(PrimaryButton(height: 32)).disabled(other.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            Button("Skip") { answered = true; root.answer(id, false) }.buttonStyle(.plain).foregroundStyle(.secondary).pointerCursor()
+        }
+        .disabled(answered)
+    }
+
+    private var yesNo: some View {
         HStack(spacing: 8) {
             Button(labels.0) {
                 answered = true

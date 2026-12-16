@@ -239,9 +239,10 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
         }
     }
 
-    suspend fun answer(a: Approval, yes: Boolean) {
-        if (yes && !confirm(if (a.kind == "payment") "Approve this payment?" else "Let ${a.botName} do this?")) return
-        runCatching { Api.obj("api/approvals/${a.id}", "POST", JSONObject().put("approve", yes)) }
+    suspend fun answer(a: Approval, yes: Boolean, choice: String? = null) {
+        // A question's answer is a choice, not a permission: no fingerprint.
+        if (yes && choice == null && !confirm(if (a.kind == "payment") "Approve this payment?" else "Let ${a.botName} do this?")) return
+        runCatching { Api.obj("api/approvals/${a.id}", "POST", if (choice != null) JSONObject().put("answer", choice) else JSONObject().put("approve", yes)) }
             .onFailure { snack.showSnackbar("Couldn't answer: ${it.message}") }
         refreshApprovals()
         GorkWidgets.refresh(ctx)
@@ -332,7 +333,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             }
                         } else {
                             s!!
-                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes -> scope.launch { answer(a, yes) } }
+                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
                             if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
                             val run = s.conversation?.let { liveRuns[it] }
                             Chat(bot, s, run, status, Modifier.weight(1f), bots, ::openChat)
@@ -487,21 +488,31 @@ private fun RunCard(r: LiveRun, bot: Bot?, watch: () -> Unit) {
 }
 
 @Composable
-private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean) -> Unit) {
+private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean, String?) -> Unit) {
     ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (bot != null) Avatar(bot, 40.dp, idle = false) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
                 Column(Modifier.padding(start = 12.dp)) {
-                    Text("${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
+                    Text(if (a.kind == "question") "${a.botName} asks" else "${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
                     if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text(a.command, fontFamily = if (a.kind == null) Mono else null, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClayButton(if (a.kind == "payment") "Don't pay" else "Don't", { answer(false) }, Modifier.weight(1f), ClayKind.Secondary)
-                ClayButton(if (a.kind == "payment") "Pay" else "Do it", { answer(true) }, Modifier.weight(1f), icon = Icons.Outlined.Fingerprint)
+            if (a.kind == "question") Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (o in a.options) ClayButton(o, { answer(true, o) }, Modifier.fillMaxWidth(), ClayKind.Secondary)
+                if (a.allowOther) {
+                    var other by remember(a.id) { mutableStateOf("") }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(other, { other = it }, Modifier.weight(1f), placeholder = { Text("Something else…") }, singleLine = true)
+                        ClayButton("Send", { if (other.isNotBlank()) answer(true, other.trim()) })
+                    }
+                }
+                ClayButton("Skip", { answer(false, null) }, Modifier.fillMaxWidth(), ClayKind.Secondary)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayButton(if (a.kind == "payment") "Don't pay" else "Don't", { answer(false, null) }, Modifier.weight(1f), ClayKind.Secondary)
+                ClayButton(if (a.kind == "payment") "Pay" else "Do it", { answer(true, null) }, Modifier.weight(1f), icon = Icons.Outlined.Fingerprint)
             }
         }
     }
