@@ -29,7 +29,7 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { with(Clay) { drawClay(Clay.lit(bot.clayTone(), dark), bot.clayShape(), Clay.face(bot.clayMood()), Clay.ink(bot.clayTone(), dark)) } }
+    ) { with(Clay) { drawClay(bot.clayTone(), bot.clayShape(), Clay.face(bot.clayMood()), Clay.ink(bot.clayTone(), dark)) } }
     return img.asAndroidBitmap()
 }
 
@@ -37,5 +37,5 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
 @Composable
 fun Logo(size: Dp = 26.dp) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    Canvas(Modifier.size(size)) { with(Clay) { drawClay(Clay.lit(Clay.gork, dark), "circle", Clay.face("attentive")) } }
+    Canvas(Modifier.size(size)) { with(Clay) { drawClay(Clay.gork, "circle", Clay.face("attentive"), Clay.ink(Clay.gork, dark)) } }
 }
