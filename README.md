@@ -10,6 +10,18 @@ You talk to **Gork**. It hands each request to the bot that owns it (Mail, Homel
 
 Bots can read and send email, check your calendar, browse and book, run commands on your machines, pay with a saved card, and read texts and files on your phone. Anything risky waits for your OK.
 
+What bots can do:
+
+- **Split work.** One message for several bots goes to all of them at once, and reads run in parallel.
+- **Long jobs.** A live checklist (`update_plan`), a nudge when a bot keeps repeating itself, and a check of the confirmation page or Sent folder before a bot says it's done.
+- **Ask you to choose.** When a wrong guess would cost money or can't be undone, a bot shows the choices as buttons (and as notification actions on Android).
+- **Browse properly.** Find text on long pages, scroll, wait for spinners, handle more than one tab and JS dialogs, save downloads under the reply, upload your files to forms, type into autocomplete pickers, and look at a screenshot when the model can see pictures.
+- **Read the web better.** Main content only, PDFs, JSON, reading past the cut-off, and news search with dates.
+- **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
+- **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
+- **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
+- **See pictures** you attach, when the model supports images (Settings → Pictures).
+
 ## Parts
 
 | | |
