@@ -119,7 +119,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
           const defaults = { tone: "#FFD166", shape: "circle", mood: "happy", character: "block_cube", skills: [], autonomy: "auto", auto_mode: false, model: null };
-          return json(db.createBot({ ...defaults, ...v } as BotInput), 201);
+          const bot = db.createBot({ ...defaults, ...v } as BotInput);
+          events.emit({ type: "bots_changed" }); // other open apps refresh their sidebars
+          return json(bot, 201);
         },
       },
 
@@ -186,6 +188,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (modelErr) return bad(modelErr);
           const bot = db.updateBot(req.params.id, v);
           if (v.auto_mode === true) approvals.autoApprove(bot.id);
+          events.emit({ type: "bots_changed" });
           return json(bot);
         },
         DELETE: (req) => {
@@ -193,6 +196,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!bot) return bad("Unknown bot", 404);
           if (bot.is_master) return bad("Gork can't be deleted");
           db.deleteBot(bot.id);
+          events.emit({ type: "bots_changed" });
           return json({ ok: true });
         },
       },

@@ -211,6 +211,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     LaunchedEffect(Unit) {
         while (true) {
             refreshApprovals()
+            loadBots() // catch up on bot changes missed while disconnected
             liveRuns.clear() // gorkd replays the runs still going, with their progress so far
             runCatching { Api.stream("api/events").collect { e ->
                 when (e.optString("type")) {

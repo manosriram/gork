@@ -159,6 +159,7 @@ final class RootModel: ObservableObject {
         while !Task.isCancelled {
             do {
                 taskTick += 1 // catch up on anything missed while disconnected
+                await load()
                 if let list: [Approval] = try? await API.get("api/approvals") { approvals = list }
                 // gorkd replays the task runs still going (with their progress) on connect: drop ours, which may have finished meanwhile.
                 for r in liveRuns { helperLive[r.id] = nil }
