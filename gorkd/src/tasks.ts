@@ -268,6 +268,32 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
 
 export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task", "update_task", "pause_task", "resume_task", "run_task_now", "task_history"]);
 
+/** For a bot on a scheduled or watch run: tell the user something now, without ending the run. */
+export const notifyTool: Tool = {
+  type: "function",
+  function: {
+    name: "notify",
+    description: "Send the user a phone and Mac notification now and keep working. urgent only when it can't wait (it interrupts).",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, message: { type: "string" }, urgent: { type: "boolean" } },
+      required: ["title", "message"],
+    },
+  },
+};
+export function runNotify(bot: Bot, call: ToolCall, conversationId: number): string {
+  let a: Record<string, any>;
+  try {
+    a = JSON.parse(call.arguments || "{}");
+  } catch {
+    return "Error: arguments were not valid JSON";
+  }
+  const title = String(a.title ?? "").trim().slice(0, 80), body = String(a.message ?? "").trim().slice(0, 500);
+  if (!title || !body) return "Error: title and message are both required";
+  events.emit({ type: "notify", title, body, urgent: a.urgent === true, bot_id: bot.id, conversation_id: conversationId });
+  return `Notified${a.urgent === true ? " (urgent)" : ""}. Carry on; don't repeat it in your reply.`;
+}
+
 /** Starts a task's run now; set by the scheduler (none in tests without one). */
 let runNow: ((t: Task) => void) | undefined;
 

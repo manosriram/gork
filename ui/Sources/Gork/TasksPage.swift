@@ -460,7 +460,7 @@ struct TodayPanel: View {
                                     .font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(3)
                             }
                             CommandText(command: a.command, email: a.kind != nil)
-                            ApprovalButtons(id: a.id, kind: a.kind)
+                            ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                         }
                         .contentShape(Rectangle())
                         .pointerCursor()

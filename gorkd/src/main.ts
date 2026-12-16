@@ -94,7 +94,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
     };
     try {
-      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal });
+      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
       return { text: r.message?.content ?? "", error: r.error };
     } finally {
       if (running.get(conversationId) === stop) running.delete(conversationId);
@@ -514,7 +514,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       "/api/approvals/:id": {
         // {approve: true|false}. 404 when it was already answered or expired.
         POST: async (req) => {
-          const body = (await req.json().catch(() => null)) as { approve?: unknown } | null;
+          // A question (ask_user) is answered with {answer: "…"}: one of its options, or the user's own words.
+          const body = (await req.json().catch(() => null)) as { approve?: unknown; answer?: unknown } | null;
+          if (typeof body?.answer === "string") {
+            const a = approvals.get(req.params.id), answer = body.answer.trim().slice(0, 500);
+            if (!a) return bad("No such pending approval", 404);
+            if (!answer) return bad("answer is empty");
+            if (a.options?.length && !a.allow_other && !a.options.includes(answer)) return bad("answer must be one of the options");
+            return approvals.answer(a.id, true, answer) ? json({ ok: true }) : bad("No such pending approval", 404);
+          }
           if (typeof body?.approve !== "boolean") return bad("approve must be true or false");
           return approvals.answer(req.params.id, body.approve) ? json({ ok: true }) : bad("No such pending approval", 404);
         },

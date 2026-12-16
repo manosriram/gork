@@ -140,3 +140,42 @@ test("with a model that takes pictures, attached photos go as images and browser
     process.env.GORK_DATA = prev;
   }
 });
+
+test("a browser bot is told to check the result and quote the booking ID before saying it's done; it can ask the user to choose", async () => {
+  const db = openDb(":memory:", { starters: true });
+  let first: ChatMessage[] = [], tools: string[] = [];
+  const chat: ChatFn = async function* (_c, messages, t) {
+    first = messages;
+    tools = (t ?? []).map((x) => x.function.name);
+    yield { text: "ok" };
+  };
+  const convo = db.createConversation("concierge");
+  db.addMessage(convo.id, "user", "book two tickets for Dune");
+  await runTurn({ db, chat, cfgFor, bot: db.bot("concierge")!, conversationId: convo.id, send: () => {} });
+  const system = String(first[0].content);
+  expect(system).toContain("read the confirmation before telling the user it's done, and quote the booking ID or order number");
+  expect(system).toContain("use it only when guessing would cost money or can't be undone");
+  expect(tools).toContain("ask_user");
+  expect(tools).not.toContain("notify"); // only on scheduled runs
+});
+
+test("a scheduled run can notify the user without ending the run", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const { events: bus } = await import("./tasks");
+  const seen: any[] = [];
+  const off = bus.on((e) => e.type === "notify" && seen.push(e));
+  let tools: string[] = [];
+  const chat: ChatFn = async function* (_c, messages, t) {
+    tools = (t ?? []).map((x) => x.function.name);
+    if (messages.at(-1)!.role === "tool") return void (yield { text: "Checked." });
+    yield { toolCalls: [call("n", "notify", { title: "Disk at 93%", message: "/ on homelab is nearly full", urgent: true })] };
+  };
+  const convo = db.createConversation("homelab");
+  db.addMessage(convo.id, "user", "Scheduled task: check the disk");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, scheduled: true });
+  off();
+  expect(tools.at(-1)).toBe("notify");
+  expect(seen).toEqual([{ type: "notify", title: "Disk at 93%", body: "/ on homelab is nearly full", urgent: true, bot_id: "homelab", conversation_id: convo.id }]);
+  expect(message!.content).toBe("Checked.");
+  expect(message!.steps![0]).toMatchObject({ label: "Notified you (urgent)", detail: "Disk at 93%" });
+});
