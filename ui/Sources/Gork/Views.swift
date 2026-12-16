@@ -312,7 +312,7 @@ struct ChatView: View {
                                 .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
                                 .frame(maxWidth: Reply.cardWidth, alignment: .leading)
                                 .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-                                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+                                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.attention.opacity(0.7), lineWidth: 1.5))
                                 .padding(.leading, Reply.indent)
                             }
                         }
@@ -345,6 +345,13 @@ struct ChatView: View {
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 300 } action: { _, near in if near { model.loadOlder() } }
                 .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
+                // Anything that grows the chat (text, cards, a plan, a question) keeps it at the bottom, if it was there
+                // before it grew: scrolled up to read, it stays put. The anchor above doesn't always hold on its own.
+                .onScrollGeometryChange(for: ChatGeometry.self) { g in
+                    ChatGeometry(height: g.contentSize.height, gap: g.contentSize.height - g.contentOffset.y - g.containerSize.height)
+                } action: { old, new in
+                    if new.height > old.height, old.gap < 80 { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
             }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -1032,6 +1039,9 @@ struct ApprovalPrompts: View {
         .animation(.spring(duration: 0.3), value: waiting.map(\.id))
     }
 }
+
+/// The chat's height and how far its bottom is below the view: enough to tell growth from the user scrolling.
+private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 
 /// Yes / no for a pending command or email action. Used in chat and in the Today panel.
 struct ApprovalButtons: View {

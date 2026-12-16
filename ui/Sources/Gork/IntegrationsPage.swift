@@ -14,7 +14,7 @@ struct IntegrationsPage: View {
     @State private var editing: Integration?
 
     // Filled, to match the solid brand logos (BrandLogo) on the other cards.
-    private static let icons = ["brain": "brain.fill", "email": "envelope.fill", "backrest": "externaldrive.fill.badge.checkmark", "cards": "creditcard.fill"]
+    private static let icons = ["email": "envelope.fill", "backrest": "externaldrive.fill.badge.checkmark", "cards": "creditcard.fill"]
 
     // Cards edited from here; the rest (phone, Backrest) are set up where they run.
     private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards"]

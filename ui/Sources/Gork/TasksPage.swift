@@ -462,6 +462,10 @@ struct TodayPanel: View {
                             CommandText(command: a.command, email: a.kind != nil)
                             ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                         }
+                        // A card with the attention outline, like the floating prompt: it has to stand out from the panel.
+                        .padding(12)
+                        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention.opacity(0.7), lineWidth: 1.5))
                         .contentShape(Rectangle())
                         .pointerCursor()
                         .onTapGesture { root.open(bot: a.bot_id, conversation: a.conversation_id) }
