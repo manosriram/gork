@@ -3,6 +3,7 @@
 </p>
 <h1 align="center">gork</h1>
 <p align="center">A personal assistant with a team of bots. Runs on your own machines, over your tailnet.</p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="Gork sets a reminder, finds sky photos from a flight in Immich, and checks the homelab backups"></p>
 
 ---
 
