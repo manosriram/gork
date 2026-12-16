@@ -410,6 +410,7 @@ struct BotEditor: View {
                     } pick: { m.face($0) }
                 }
                 colours("Pastel", Clay.pastels)
+                colours("Bright", Clay.brights)
                 colours("Matte", Clay.mattes)
             } }
         } }

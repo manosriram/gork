@@ -14,6 +14,7 @@ test("manage_bots: create, recolour, refuse Gork's avatar, delete only after app
   expect((await run({ action: "update", bots: ["mail"], tone: "#FF0000" })).result).toContain("colour #FF0000");
   expect(db.bot("mail")!.tone).toBe("#FF0000");
   expect((await run({ action: "update", bots: ["mail"], character: "block_screen" })).result).toContain("Gork's own");
+  expect((await run({ action: "update", bots: ["mail"], tone: "#98c6f5" })).result).toContain("Gork's own colour");
   expect((await run({ action: "delete", bots: ["gork"] })).result).toContain("no such bot");
 
   const all = db.bots().filter((b) => !b.is_master).map((b) => b.id);
