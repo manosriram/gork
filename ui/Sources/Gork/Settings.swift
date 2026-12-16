@@ -93,7 +93,7 @@ struct SettingsPage: View {
                     Text("Gork").font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
                     Spacer()
                     AvatarView(bot: gork, size: 36)
-                    Text("Black · Circle · Attentive, its own look").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+                    Text("\(Clay.gork.name) · Circle · Attentive, its own look").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
         }

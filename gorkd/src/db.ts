@@ -15,6 +15,8 @@ export const BLOCKS = ["block_cube", "block_obsidian", "block_dozy", "block_sunn
   "block_party", "block_mohawk", "block_smug", "block_nervous", "block_ouch", "block_diver", "block_dapper", "block_pirate",
   "block_smooch", "block_snoozy", "block_melty", "block_propeller", "block_sandwich"] as const;
 export const GORK_BLOCK = "block_screen";
+/** Gork's light blue (the apps' Sky): no other bot may wear it. */
+export const GORK_TONE = "#98C6F5";
 /** Gork's character before block_screen: given to whichever bot wore block_screen, so the two swap. */
 const OLD_GORK_BLOCK = "block_obsidian";
 export const CHARACTERS = [
@@ -114,6 +116,7 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
   if (has("persona")) out.persona = body.persona.trim();
   if (has("tone")) {
     if (!/^#[0-9a-f]{6}$/i.test(body.tone)) return "tone must be a hex color like #FF9F5A";
+    if (body.tone.toUpperCase() === GORK_TONE) return "light blue is Gork's own colour: pick another";
     out.tone = body.tone;
   }
   for (const [k, list] of [["shape", SHAPES], ["mood", MOODS], ["character", CHARACTERS], ["autonomy", AUTONOMY]] as const) {

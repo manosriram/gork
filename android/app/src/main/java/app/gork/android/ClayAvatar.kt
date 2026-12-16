@@ -41,33 +41,32 @@ import kotlin.math.sqrt
  *  Units: a 224×224 box centred on 0. Same spec as the Mac's ClayAvatar.swift; keep the two in step. */
 object Clay {
     class Tone(val name: String, val stops: List<String>) { val hex get() = stops[2] }
-    /** Five glossy pastels, then five flat mattes. A bot's tone is one of these hexes. */
+    /** Four glossy pastels, three shiny brights, then two flat mattes. A bot's tone is one of these hexes. Sky is Gork's alone (see `gork`).
+     *  stops: highlight, light, base, rim. The shine is a near-white highlight; a matte's highlight sits close to its base. */
     val pastels = listOf(
-        Tone("Sky", listOf("#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0")),
         Tone("Mint", listOf("#E2F7EC", "#B3EAD0", "#8FDDB9", "#4F9A78")),
         Tone("Lilac", listOf("#EEE8FD", "#D2C4FB", "#B9A5F7", "#7A68B8")),
         Tone("Peach", listOf("#FDEEE2", "#FBD3B4", "#F7BB8F", "#B8794D")),
         Tone("Blush", listOf("#FDE8F1", "#F9C4DA", "#F3A6C5", "#B06486")),
     )
+    val brights = listOf(
+        Tone("Coral", listOf("#FFE1DA", "#FF8C78", "#FF5E4D", "#B8322A")),
+        Tone("Lemon", listOf("#FFF8D2", "#FFE45C", "#FFD21F", "#B88A00")),
+        Tone("Emerald", listOf("#D4FAE4", "#52E092", "#1FC96B", "#0B7F41")),
+    )
     val mattes = listOf(
         Tone("Navy", listOf("#4A5A7A", "#3A4A6A", "#33425F", "#24304A")),
-        Tone("Forest", listOf("#5A7564", "#4A6554", "#42604C", "#2F4637")),
-        Tone("Terracotta", listOf("#C77B62", "#B8694F", "#B05F45", "#7F4130")),
-        Tone("Mustard", listOf("#D3AD4A", "#C79F3C", "#C09635", "#8A6A22")),
         Tone("Graphite", listOf("#5A5A60", "#47474D", "#3D3D42", "#2A2A2E")),
     )
-    val tones = pastels + mattes
-    /** Gork's own colour, which no other bot can pick. */
-    val gork = Tone("Black", listOf("#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"))
-    /** Gork on a dark ground: black would vanish there, so it turns silver and its cut-out eyes read dark, mirroring light mode. */
-    val gorkNight = Tone("Black", listOf("#F2F2F4", "#B4B4BA", "#7A7A82", "#5A5A62"))
-    fun lit(tone: Tone, dark: Boolean): Tone = if (dark && tone.name == gork.name) gorkNight else tone
+    val tones = pastels + brights + mattes
+    /** Gork's own colour, light blue, which no other bot can pick: gorkd refuses its hex, and other bots' tones snap to the rest. */
+    val gork = Tone("Sky", listOf("#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"))
     val shapes = listOf("circle" to "Circle", "pebble" to "Pebble", "squircle" to "Squircle", "capsule" to "Capsule", "cloud" to "Cloud", "hexagon" to "Hexagon", "droplet" to "Droplet")
     /** The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can. */
     val faces = listOf("dots" to "Calm", "happy" to "Happy", "wink" to "Wink", "content" to "Content", "cool" to "Cool",
         "starry" to "Starry", "shy" to "Shy", "blush" to "Blush", "sleepy" to "Sleepy")
 
-    /** The bot's tone, or the nearest of the ten for one saved before clay. Gork is always black. */
+    /** The bot's tone, or the nearest of the nine for one saved before clay. Gork is always light blue. */
     fun tone(hex: String, master: Boolean = false): Tone {
         if (master) return gork
         tones.firstOrNull { it.hex.equals(hex, ignoreCase = true) }?.let { return it }
@@ -142,8 +141,9 @@ object Clay {
     }
 
     /** The face is cut out, so it shows the ground behind. On a light ground that's pale on pale for the pastels:
-     *  there it's painted in dark ink instead. */
-    fun ink(tone: Tone, dark: Boolean): Color? = if (!dark && pastels.any { it.hex == tone.hex }) hex("#26262C") else null
+     *  there it's painted in dark ink instead (Gork is a pastel too). */
+    fun ink(tone: Tone, dark: Boolean): Color? =
+        if (!dark && (tone.name == gork.name || (pastels + brights).any { it.hex == tone.hex })) hex("#26262C") else null // brights are light enough to need it too
 
     /** blink: 1 open … 0 shut. look: -1 … 1, eyes sideways. bob: units up/down. */
     fun DrawScope.drawClay(tone: Tone, shape: String, marks: List<Mark>, ink: Color? = null, blink: Float = 1f, look: Float = 0f, bob: Float = 0f) {
@@ -188,7 +188,7 @@ fun ClayAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: 
     val t = if (working) rememberInfiniteTransition(label = "clay").animateFloat(0f, 3.6f, infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart), label = "t").value else null
     Canvas(modifier.size(size)) {
         with(Clay) {
-            drawClay(Clay.lit(tone, dark), shape, marks, ink, if (shut) 0.08f else 1f,
+            drawClay(tone, shape, marks, ink, if (shut) 0.08f else 1f,
                 look = t?.let { sin(it * 2 * PI / 1.8).toFloat() } ?: 0f, bob = t?.let { sin(it * 2 * PI / 0.9).toFloat() * 7 } ?: 0f)
         }
     }

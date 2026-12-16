@@ -16,7 +16,7 @@ export const botsTool: Tool = {
         bots: { type: "array", items: { type: "string" }, description: "update: the one bot id; delete: every bot id to delete" },
         name: { type: "string" },
         persona: { type: "string", description: "The bot's description: who it is and what its job is, in second person (\"You are …\")" },
-        tone: { type: "string", description: "Avatar colour as hex, e.g. #FF3B30 for red" },
+        tone: { type: "string", description: "Avatar colour as hex, e.g. #FF3B30 for red. Light blue #98C6F5 is Gork's own and is refused." },
         shape: { type: "string", enum: [...SHAPES] },
         mood: { type: "string", enum: [...MOODS] },
         character: { type: "string", enum: BLOCKS.filter((b) => b !== GORK_BLOCK) },
