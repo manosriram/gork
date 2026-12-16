@@ -4,33 +4,32 @@ import SwiftUI
 /// Units: a 224×224 box centred on 0. Same spec as Android's ClayAvatar.kt; keep the two in step.
 enum Clay {
     struct Tone { let name: String; let stops: [String]; var hex: String { stops[2] } }
-    /// Five glossy pastels, then five flat mattes. A bot's tone is one of these hexes.
+    /// Four glossy pastels, three shiny brights, then two flat mattes. A bot's tone is one of these hexes. Sky is Gork's alone (see `gork`).
+    /// stops: highlight, light, base, rim. The shine is a near-white highlight; a matte's highlight sits close to its base.
     static let pastels: [Tone] = [
-        Tone(name: "Sky", stops: ["#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"]),
         Tone(name: "Mint", stops: ["#E2F7EC", "#B3EAD0", "#8FDDB9", "#4F9A78"]),
         Tone(name: "Lilac", stops: ["#EEE8FD", "#D2C4FB", "#B9A5F7", "#7A68B8"]),
         Tone(name: "Peach", stops: ["#FDEEE2", "#FBD3B4", "#F7BB8F", "#B8794D"]),
         Tone(name: "Blush", stops: ["#FDE8F1", "#F9C4DA", "#F3A6C5", "#B06486"]),
     ]
+    static let brights: [Tone] = [
+        Tone(name: "Coral", stops: ["#FFE1DA", "#FF8C78", "#FF5E4D", "#B8322A"]),
+        Tone(name: "Lemon", stops: ["#FFF8D2", "#FFE45C", "#FFD21F", "#B88A00"]),
+        Tone(name: "Emerald", stops: ["#D4FAE4", "#52E092", "#1FC96B", "#0B7F41"]),
+    ]
     static let mattes: [Tone] = [
         Tone(name: "Navy", stops: ["#4A5A7A", "#3A4A6A", "#33425F", "#24304A"]),
-        Tone(name: "Forest", stops: ["#5A7564", "#4A6554", "#42604C", "#2F4637"]),
-        Tone(name: "Terracotta", stops: ["#C77B62", "#B8694F", "#B05F45", "#7F4130"]),
-        Tone(name: "Mustard", stops: ["#D3AD4A", "#C79F3C", "#C09635", "#8A6A22"]),
         Tone(name: "Graphite", stops: ["#5A5A60", "#47474D", "#3D3D42", "#2A2A2E"]),
     ]
-    static let tones = pastels + mattes
-    /// Gork's own colour, which no other bot can pick.
-    static let gork = Tone(name: "Black", stops: ["#A2A2A3", "#3B3B3D", "#0A0A0C", "#0A0A0C"])
-    /// Gork on a dark ground: black would vanish there, so it turns silver and its cut-out eyes read dark, mirroring light mode.
-    static let gorkNight = Tone(name: "Black", stops: ["#F2F2F4", "#B4B4BA", "#7A7A82", "#5A5A62"])
-    static func lit(_ tone: Tone, dark: Bool) -> Tone { dark && tone.name == gork.name ? gorkNight : tone }
+    static let tones = pastels + brights + mattes
+    /// Gork's own colour, light blue, which no other bot can pick: gorkd refuses its hex, and other bots' tones snap to the rest.
+    static let gork = Tone(name: "Sky", stops: ["#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"])
     static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("squircle", "Squircle"), ("capsule", "Capsule"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("droplet", "Droplet")]
     /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
     static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
                         ("starry", "Starry"), ("shy", "Shy"), ("blush", "Blush"), ("sleepy", "Sleepy")]
 
-    /// The bot's tone, or the nearest of the ten for one saved before clay. Gork is always black.
+    /// The bot's tone, or the nearest of the nine for one saved before clay (or wearing a colour since retired). Gork is always light blue.
     static func tone(_ hex: String, master: Bool = false) -> Tone {
         if master { return gork }
         if let t = tones.first(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) { return t }
@@ -44,9 +43,9 @@ enum Clay {
         return SIMD3(Double((v >> 16) & 255), Double((v >> 8) & 255), Double(v & 255))
     }
     /// The face is cut out, so it shows the ground behind. On a light ground that's pale on pale for the pastels:
-    /// there it's painted in dark ink instead.
+    /// there it's painted in dark ink instead (Gork is a pastel too). The brights are light enough to need it as well.
     static func ink(_ tone: Tone, dark: Bool) -> Color? {
-        !dark && pastels.contains { $0.hex == tone.hex } ? Color(hex: "#26262C") : nil
+        !dark && (tone.name == gork.name || (pastels + brights).contains { $0.hex == tone.hex }) ? Color(hex: "#26262C") : nil
     }
     private static func d(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { let x = a - b; return (x * x).sum() }
 
@@ -166,7 +165,7 @@ struct ClayAvatar: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, s in
-                Clay.draw(ctx, size: s.width, tone: Clay.lit(tone, dark: scheme == .dark), shape: shape, marks: marks, ink: Clay.ink(tone, dark: scheme == .dark), blink: shut ? 0.08 : 1,
+                Clay.draw(ctx, size: s.width, tone: tone, shape: shape, marks: marks, ink: Clay.ink(tone, dark: scheme == .dark), blink: shut ? 0.08 : 1,
                           look: moving ? sin(t * 2 * .pi / 1.8) : 0, bob: moving ? sin(t * 2 * .pi / 0.9) * 7 : 0)
             }
         }

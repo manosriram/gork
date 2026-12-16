@@ -111,7 +111,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
                     for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
                 }
             }
-            for ((title, list) in listOf("Pastel" to Clay.pastels, "Matte" to Clay.mattes)) {
+            for ((title, list) in listOf("Pastel" to Clay.pastels, "Bright" to Clay.brights, "Matte" to Clay.mattes)) {
                 Label(title)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (c in list) {
