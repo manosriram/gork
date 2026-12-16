@@ -1,0 +1,42 @@
+# Tests, then Gork.app and the gorkd binaries as build artifacts. macOS runners only: the app needs Xcode 16+ (macOS 15 SDK).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: cd gorkd && bun install --frozen-lockfile
+      - run: make test
+
+  build:
+    needs: test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
+      - uses: oven-sh/setup-bun@v2
+      - run: cd gorkd && bun install --frozen-lockfile
+      - name: Gork.app
+        run: |
+          make app RELEASE=1
+          ditto -c -k --keepParent ui/build/Gork.app Gork.app.zip
+      # ponytail: compiled binaries can't bundle playwright-core, so browser tools need the source run (make deploy does that).
+      - name: gorkd
+        run: |
+          cd gorkd
+          bun build --compile --target=bun-darwin-arm64 src/main.ts --outfile dist/gorkd-darwin-arm64
+          bun build --compile --target=bun-linux-x64 src/main.ts --outfile dist/gorkd-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gork-${{ github.sha }}
+          path: |
+            Gork.app.zip
+            gorkd/dist/*
