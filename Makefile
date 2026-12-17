@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: all run daemon ui app install test evals build apk phone s25 deploy clean
+.PHONY: all run daemon ui app install test evals build apk phone s25 deploy clean release
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -107,6 +107,11 @@ deploy:
 	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
 	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'
+
+# Tag HEAD as v<VERSION> and push the tag. Fails if that version is already tagged: bump VERSION first.
+release:
+	git tag -a v$(VERSION) -m "Gork $(VERSION)"
+	git push origin v$(VERSION)
 
 # Ship everywhere: homelab gorkd, the Mac app, and the APK to the S25.
 all: deploy install s25
