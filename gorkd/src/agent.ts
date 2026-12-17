@@ -352,7 +352,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   };
   const runCall = async (call: ToolCall, now: Bot, card: (c: ShellCard) => void): Promise<Out> => {
     if (call.name === "delegate") {
-      const d = await delegate(o, call, skillBots);
+      const d = await delegate(o, call, skillBots, delegations);
       // Photos the helper found show under Gork's reply too, not only in the helper's chat.
       return { result: d.result, saved: false, delegation: d.delegation, files: d.files };
     }
@@ -534,7 +534,7 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
   }
 }
 
-async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
+async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = []): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
   let args: { bot?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
@@ -559,11 +559,15 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
     return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
 
   // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
-  const earlier = o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []).findLast((x) => x.bot === target.id);
+  // This turn's own hand-offs count too (they're saved at its end), so a retry after a failed one goes back to the same chat.
+  const earlier = [...o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []), ...thisTurn].findLast((x) => x.bot === target.id);
   const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60));
   // What a follow-up like "give its logs" refers to, when Gork answered the earlier turns itself and the bot never saw them.
   const context = typeof (args as any).context === "string" ? (args as any).context.trim().slice(0, 1000) : "";
-  o.db.addMessage(convo.id, "user", context ? `${task}\n\n(Context from the chat with Gork: ${context})` : task, { files: asked?.files });
+  const ask = context ? `${task}\n\n(Context from the chat with Gork: ${context})` : task;
+  // A retry of a request that got no answer is already there as the bot's last message: don't ask twice.
+  const prev = o.db.messagePage(convo.id, 1)[0];
+  if (!(prev?.role === "user" && prev.content === ask)) o.db.addMessage(convo.id, "user", ask, { files: asked?.files });
   const d: Delegation = { id: call.id, bot: target.id, task, conversation_id: convo.id, result: "", ...(part ? { part: true } : {}) };
   o.send({ delegate: { ...d, status: "working" } });
 

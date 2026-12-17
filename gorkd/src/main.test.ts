@@ -493,3 +493,27 @@ test("making, editing or deleting a bot over HTTP tells open apps to refresh the
     server.stop(true);
   }
 });
+
+test("a retried hand-off goes back to the same helper chat, without asking twice", async () => {
+  const mdb = openDb(":memory:", { starters: true });
+  mdb.setSetting("vision", "off");
+  let helper = 0;
+  const chat: ChatFn = async function* (_cfg, messages) {
+    const system = (messages[0] as { content: string }).content;
+    if (system.startsWith("You are Gork")) {
+      const tries = messages.filter((m) => m.role === "tool").length;
+      if (tries < 2) yield { toolCalls: [{ id: `d${tries}`, name: "delegate", arguments: JSON.stringify({ bot: "concierge" }) }] };
+      else yield { text: "done" };
+    } else if (helper++ === 0) throw new ModelError(500, "hiccup"); // not retried inside the helper's turn
+    else yield { text: "Booked" };
+  };
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const api = s.url.href.replace(/\/$/, "") + "/api";
+  const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
+  await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "book it" }) })).text();
+  s.stop(true);
+  const ds = mdb.messages(convo.id).at(-1)!.delegations!;
+  expect(ds.map((d) => d.result)).toEqual(["Error: The model provider refused the request (500): hiccup", "Booked"]);
+  expect(ds[0].conversation_id).toBe(ds[1].conversation_id);
+  expect(mdb.messages(ds[1].conversation_id).map((m) => [m.role, m.content])).toEqual([["user", "book it"], ["assistant", "Booked"]]);
+});
