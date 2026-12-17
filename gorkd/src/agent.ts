@@ -303,6 +303,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   let text = ""; // everything shown to the user so far, across rounds
   let error: string | undefined;
   let nudged = false;
+  let tagged: Bot[] = []; // the bot the user @-tagged: it gets the message, whatever the model decides
+  let forced = false;
   const delegations: Delegation[] = [];
   const records: ToolRecord[] = [];
   const cards: TaskCard[] = [];
@@ -416,6 +418,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     // The time goes with the message it answers, once: saved, so later turns send exactly the same words.
     const asked = recent.findLast((m) => m.role === "user");
     if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
+    tagged = taggedBots(asked?.content ?? "", skillBots);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
     // A model that takes pictures sees attached ones, and can look at the browser tab.
     const vision = !!cfg.vision;
@@ -428,13 +431,23 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
         if (url) pictures.set(f.url, url);
       }
     history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
-    mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
+    if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
+        mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
       if (wrapUp) history.push({ role: "user", content: WRAP_UP });
-      const { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
+      let { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
       text += roundText;
+      const owed = calls.length || forced || wrapUp ? [] : tagged.filter((b) => !delegations.some((d) => d.bot === b.id));
+      if (owed.length) {
+        // It answered without a bot the user tagged: take that answer back and hand the message to the bot instead.
+        forced = true;
+        text = text.slice(0, text.length - roundText.length);
+        if (roundText) o.send({ rewind: text });
+        roundText = "";
+        calls = owed.map((b, i) => ({ id: `tagged_${round}_${i}`, name: "delegate", arguments: JSON.stringify({ bot: b.id }) }));
+      }
       // Pictures from tools were seen once: later calls get a line instead, so they aren't paid for again.
       for (const i of shownPictures) history[i] = { role: "user", content: "(the pictures from those tools were shown here)" };
       shownPictures.length = 0;
@@ -535,6 +548,15 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
     }
   }
 }
+
+/** The bot named first as "@Name" in the message, as a list of one (or none). Later tags are just text. */
+export function taggedBots(message: string, bots: Bot[]): Bot[] {
+  const at = (b: Bot) => message.search(new RegExp(`(^|\\s)@${b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu"));
+  return bots.filter((b) => at(b) >= 0).sort((a, b) => at(a) - at(b)).slice(0, 1);
+}
+
+const taggedGuide = (bots: Bot[]) =>
+  `The user tagged ${bots[0].name}: delegate to it. Don't do its part yourself, and don't answer before it has.`;
 
 async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = [], alone = false): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
   let args: { bot?: unknown; needs?: unknown };

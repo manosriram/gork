@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { capResult, loopCatcher, mostOf, mustWait, runTurn, stepLabel } from "./agent";
+import { capResult, loopCatcher, mostOf, mustWait, runTurn, stepLabel, taggedBots } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn, ChatMessage, ToolCall } from "./llm";
 
@@ -195,4 +195,26 @@ test("a hand-off part that is most of the message counts as the whole message", 
   expect(mostOf("check disk space on the homelab", "how's the disk space on the homelab?")).toBe(true);
   expect(mostOf("how's the disk on the homelab", "how's the disk on the homelab, and do I have any unread mail?")).toBe(false);
   expect(mostOf("anything", "")).toBe(false);
+});
+
+test("only the first @-tagged bot counts, found by name, not inside words or emails", () => {
+  const db = openDb(":memory:", { starters: true });
+  const bots = db.bots().filter((b) => !b.is_master);
+  expect(taggedBots("@homelab and @Mail: lunch Thursday", bots).map((b) => b.id)).toEqual(["homelab"]);
+  expect(taggedBots("write to me@mail.com, @Mailer", bots)).toEqual([]);
+});
+
+test("the bot the user tagged gets the message even when Gork answers itself", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const events: any[] = [];
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    if (!JSON.stringify(tools ?? []).includes('"delegate"')) return void (yield { text: `${messages.at(-1)!.content} → done` }); // the helper
+    yield { text: "I'll do it myself." }; // ignores the tags
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "@Mail @Homelab check the backups mail");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
+  expect(message!.delegations!.map((d) => d.bot)).toEqual(["mail"]); // @Homelab, tagged second, is just text
+  expect(message!.content).toBe("@Mail @Homelab check the backups mail → done"); // the lone hand-off is the reply
+  expect(events.some((e) => e.rewind === "")).toBe(true); // its own answer was taken back
 });

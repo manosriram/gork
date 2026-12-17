@@ -376,13 +376,14 @@ enum API {
         URL(string: base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + ref.url)
     }
 
-    private struct ChatBody: Encodable { let content: String; let attachments: [FileRef] }
+    private struct ChatBody: Encodable { let content: String; let attachments: [FileRef]; var fresh: Bool? = nil }
 
-    static func chat(conversation: Int, content: String, files: [FileRef] = []) -> AsyncThrowingStream<StreamEvent, Error> {
+    /// fresh: the model's context starts at this message (the quick bar's first ask); the chat keeps the earlier ones.
+    static func chat(conversation: Int, content: String, files: [FileRef] = [], fresh: Bool = false) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    var req = try request("POST", "api/conversations/\(conversation)/messages", body: ChatBody(content: content, attachments: files))
+                    var req = try request("POST", "api/conversations/\(conversation)/messages", body: ChatBody(content: content, attachments: files, fresh: fresh ? true : nil))
                     req.timeoutInterval = 300 // idle limit; gorkd sends a heartbeat every 15s during long work
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     if let http = resp as? HTTPURLResponse, http.statusCode != 200 {

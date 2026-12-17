@@ -131,6 +131,22 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
   expect(db.conversation(convo.id)!.title).toBe("hello");
 });
 
+test("a conversation made with a title keeps it after its first message", async () => {
+  const convo = await (await call("/bots/mail/conversations", "POST", { title: "Quick chat" })).json();
+  await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
+  expect(db.conversation(convo.id)!.title).toBe("Quick chat");
+});
+
+test("a fresh message starts the model's context at it; the chat keeps the earlier ones", async () => {
+  const convo = await (await call("/bots/mail/conversations", "POST", { title: "Quick chat" })).json();
+  await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "first ask" })).text();
+  await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "second ask", fresh: true })).text();
+  const c = db.conversation(convo.id)!;
+  expect(db.messages(convo.id, c.summary_upto)[0].content).toBe("second ask");
+  expect(c.summary).toBe("");
+  expect(db.messages(convo.id).length).toBe(4);
+});
+
 test("Gork delegates to Concierge, records the handoff and replays it as tool history", async () => {
   calls = [];
   const convo = await (await call("/bots/gork/conversations", "POST")).json();

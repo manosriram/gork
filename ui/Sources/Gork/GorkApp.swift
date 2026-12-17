@@ -14,6 +14,7 @@ struct GorkApp: App {
                 .environmentObject(root.helpers)
                 // NSApp.appearance, not preferredColorScheme: going back to nil there doesn't restore System.
                 .onAppear(perform: applyAppearance)
+                .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
                 .frame(minWidth: 960, minHeight: 620)
         }

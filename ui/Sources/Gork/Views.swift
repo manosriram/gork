@@ -449,7 +449,13 @@ struct ChatView: View {
             .accessibilityLabel("Open the browser")
             // This chat's title is the label of the past-chats menu, so it reads as "which chat am I in".
             Menu {
-                ForEach(model.conversations) { c in
+                // The quick bar's chat for this bot sits on top, marked: it's in use more than its age says.
+                let quick = QuickModel.quickChats[bot.id]
+                if let c = model.conversations.first(where: { $0.id == quick }) {
+                    Button { Task { await model.open(c.id) } } label: { Label(c.title, systemImage: "bolt.fill") }
+                    Divider()
+                }
+                ForEach(model.conversations.filter { $0.id != quick }) { c in
                     Button(c.title) { Task { await model.open(c.id) } }
                 }
             } label: {

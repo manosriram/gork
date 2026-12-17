@@ -203,7 +203,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/bots/:id/conversations": {
         GET: (req) => (db.bot(req.params.id) ? json(db.conversations(req.params.id)) : bad("Unknown bot", 404)),
-        POST: (req) => (db.bot(req.params.id) ? json(db.createConversation(req.params.id), 201) : bad("Unknown bot", 404)),
+        POST: async (req) => {
+          if (!db.bot(req.params.id)) return bad("Unknown bot", 404);
+          const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
+          const title = typeof body?.title === "string" && body.title.trim() ? body.title.trim().slice(0, 60) : undefined;
+          return json(db.createConversation(req.params.id, title), 201);
+        },
       },
 
       "/api/conversations/:id/messages": {
@@ -220,7 +225,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const id = Number(req.params.id);
           const convo = db.conversation(id);
           if (!convo) return bad("Unknown conversation", 404);
-          const body = (await req.json().catch(() => null)) as { content?: unknown; attachments?: unknown } | null;
+          const body = (await req.json().catch(() => null)) as { content?: unknown; attachments?: unknown; fresh?: unknown } | null;
           const content = typeof body?.content === "string" ? body.content.trim() : "";
           const files = Array.isArray(body?.attachments) ? (body.attachments as unknown[]).slice(0, 10) : [];
           if (!files.every((f: any) => f && typeof f.url === "string" && typeof f.name === "string" && fileAt(f.url))) return bad("An attached file is missing; attach it again");
@@ -230,8 +235,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
           const bot = db.bot(convo.bot_id)!;
           const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
+          // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
+          // saved facts about the user still go with it.
+          if (body?.fresh === true) { const last = db.messagePage(id, 1)[0]; if (last) db.setSummary(id, "", last.id); }
           const userMsg = db.addMessage(id, "user", content, { files: refs });
-          if (db.messages(id).length === 1) db.setTitle(id, (content || refs.map((f) => f.name).join(", ")).slice(0, 60));
+          if (convo.title === "New chat" && db.messages(id).length === 1) db.setTitle(id, (content || refs.map((f) => f.name).join(", ")).slice(0, 60));
 
           const enc = new TextEncoder();
           // The turn is not tied to the request: if the app disconnects, the bot keeps going and saves its reply.
