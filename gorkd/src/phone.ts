@@ -49,7 +49,8 @@ export const hasPhone = (bot: Bot) => !!bot.is_master || bot.skills.includes("ph
 
 export const PHONE_GUIDE = `You can use the user's Android phone: read text messages (phone_messages), recent notifications from any app such as WhatsApp or bank alerts (phone_notifications), contacts (phone_contacts) and the phone's calendars, including Samsung-only ones (phone_calendar), and send a text (phone_send_sms, the user approves first).
 When a website sends a one-time code to the phone, call phone_otp right after triggering it and type the code in; don't ask the user for it.
-Photos and files on the phone: find them with phone_files (by name, folder like Camera, Screenshots, Download or WhatsApp, type and date; use contains to search inside PDFs when the name won't say, e.g. a scan), then phone_file_get copies one over, gives you a link, and its text for PDFs. Put that link in your reply as a markdown link so the user can open it.`;
+Photos and files on the phone: find them with phone_files (by name, folder like Camera, Screenshots, Download or WhatsApp, type and date; use contains to search inside PDFs when the name won't say, e.g. a scan), then phone_file_get copies one over, gives you a link, and its text for PDFs. Put that link in your reply as a markdown link so the user can open it.
+Places: "remind me to buy milk when I'm near DMart" is phone_location_reminder (the phone notifies on arrival, even with Gork away). It takes a saved place (phone_places: "save this as Store" saves where the phone is now), a place name or address, or "lat,lng". When it returns several candidates, ask the user which with ask_user, then call again with that candidate's lat,lng and label. A time-based reminder is schedule_task, not this.`;
 /** One line about pictures, by whether the model takes them. */
 export const pictureGuide = (vision: boolean) =>
   vision
@@ -98,6 +99,18 @@ export function phoneTools(phone: boolean, browser: boolean): Tool[] {
     fn("phone_file_get", "Copy one file from the phone to Gork and get a link to it (and its text, for small text files).", {
       id: { type: "string", description: "The file's id from phone_files" },
     }, ["id"]),
+    fn("phone_places", "The user's saved places (Home, Office, Store…): list them, save where the phone is right now under a name, or forget one.", {
+      action: { type: "string", enum: ["list", "save", "forget"] },
+      name: { type: "string", description: "For save and forget" },
+    }, ["action"]),
+    fn("phone_location_reminder", "Remind the user when they arrive near a place: the phone watches for it and notifies once. Also lists or cancels these reminders.", {
+      action: { type: "string", enum: ["add", "list", "cancel"] },
+      text: { type: "string", description: "For add: what to remind, e.g. \"Buy milk\"" },
+      place: { type: "string", description: "For add: a saved place's name, a place name or address (e.g. \"DMart Indiranagar\"), or \"lat,lng\"" },
+      label: { type: "string", description: "For add with lat,lng: the place's name to show" },
+      radius_m: { type: "number", description: "How near counts, in meters (default 200, 100–2000)" },
+      id: { type: "string", description: "For cancel" },
+    }, ["action"]),
     otpTool,
   ];
 }
@@ -172,7 +185,7 @@ export const spendingTool = fn("phone_spending", "Money spent and received, adde
   days: { type: "number", description: "How far back, in days (default 30, max 365)" },
 });
 
-export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get", "phone_spending"]);
+export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_send_sms", "phone_otp", "phone_files", "phone_file_get", "phone_spending", "phone_places", "phone_location_reminder"]);
 
 // ---- Spending, from bank / card / UPI texts ----
 
@@ -300,6 +313,33 @@ export async function runPhoneTool(bot: Bot, call: ToolCall, conversationId: num
         const body = f.text ?? (/^text\/|json|csv|xml/.test(f.mime) && bytes.length <= 200_000 ? bytes.toString("utf8") : "");
         const text = body.trim() ? `\n\nContents:\n${body.slice(0, 12_000)}${body.length > 12_000 ? "\n… (cut off)" : ""}` : f.mime === "application/pdf" ? "\n\n(No text in this PDF: probably a scanned image.)" : "";
         return { result: `Copied ${f.name} (${size(bytes.length)}). Link for the user: ${link}${text}` };
+      }
+      case "phone_places": {
+        const name = String(a.name ?? "").trim();
+        if (a.action === "save" || a.action === "forget") {
+          if (!name) return { result: "Error: name is required" };
+          if (a.action === "forget") return (await askPhone("place_forget", { name }), { result: `Forgot ${name}.` });
+          const p: { lat: number; lng: number; accuracy_m: number } = await askPhone("place_save", { name }, 45_000);
+          return { result: `Saved ${name} at ${p.lat.toFixed(5)},${p.lng.toFixed(5)} (within ${p.accuracy_m} m).` };
+        }
+        const all: Record<string, { lat: number; lng: number }> = await askPhone("places", {});
+        const names = Object.keys(all);
+        return { result: names.length ? names.map((n) => `${n}: ${all[n].lat.toFixed(5)},${all[n].lng.toFixed(5)}`).join("\n") : "No saved places yet." };
+      }
+      case "phone_location_reminder": {
+        if (a.action === "cancel") return (await askPhone("geo_cancel", { id: String(a.id ?? "") }), { result: "Cancelled." });
+        if (a.action === "add") {
+          const text = String(a.text ?? "").trim(), place = String(a.place ?? "").trim();
+          if (!text || !place) return { result: "Error: text and place are required" };
+          const r: { candidates?: { label: string; lat: number; lng: number; km_away?: number }[]; id?: string; place?: string; radius?: number } =
+            await askPhone("geo_add", { text, place, label: String(a.label ?? ""), radius: Math.round(Number(a.radius_m) || 200) }, 60_000);
+          if (r.candidates) return { result: r.candidates.length
+            ? `Several places match, nothing set yet. Ask the user which:\n${r.candidates.map((c) => `- ${c.label} (${c.lat},${c.lng})${c.km_away != null ? `, ${c.km_away} km away` : ""}`).join("\n")}`
+            : `No place called "${place}" found. Ask for a fuller name or address, or have them save it while there (phone_places save).` };
+          return { result: `Set (id ${r.id}): "${text}" when within ${r.radius} m of ${r.place}.` };
+        }
+        const list: { id: string; text: string; place: string; radius: number }[] = await askPhone("geo_list", {});
+        return { result: list.length ? list.map((r) => `id ${r.id}: "${r.text}" near ${r.place} (${r.radius} m)`).join("\n") : "No location reminders." };
       }
       case "phone_otp": {
         const wait = Math.min(180, Math.max(5, Number(a.wait_seconds) || 90)) * 1000;

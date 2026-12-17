@@ -32,6 +32,7 @@ object PhoneBridge {
         "otp" -> otp(c, a.optLong("since"), a.optString("from"))
         "files" -> files(c, a.optString("query"), a.optString("kind"), a.optLong("since"), a.optInt("limit", 30), a.optString("contains"))
         "file_get" -> fileGet(c, a.getString("id").toLong(), a.optLong("max", 20L shl 20))
+        "place_save", "places", "place_forget", "geo_add", "geo_list", "geo_cancel" -> Places.handle(c, op, a)
         else -> throw IllegalArgumentException("The phone app doesn't know \"$op\" yet; update Gork on the phone.")
     }
 

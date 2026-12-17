@@ -133,5 +133,5 @@ class AnswerReceiver : BroadcastReceiver() {
 
 /** Starts listening again after the phone restarts or the app updates. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) = EventService.start(c)
+    override fun onReceive(c: Context, i: Intent) { EventService.start(c); Places.restore(c) }
 }

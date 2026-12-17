@@ -47,5 +47,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended") // R8 keeps only the icons used
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.biometric:biometric:1.4.0")
+    implementation("com.google.android.gms:play-services-location:21.4.0") // geofences for location reminders
     implementation("androidx.glance:glance-appwidget:1.1.1") // home-screen widgets in Compose
 }
