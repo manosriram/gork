@@ -138,7 +138,7 @@ class MainActivity : FragmentActivity() {
     companion object { @Volatile var visible = false }
 
     /** Fingerprint, face or screen lock before saying yes to something a bot wants to do. */
-    private suspend fun confirm(title: String): Boolean = suspendCoroutine { done ->
+    suspend fun confirm(title: String): Boolean = suspendCoroutine { done ->
         // No fingerprint and no screen lock set up: there's nothing to check, so the tap itself is the yes.
         if (BiometricManager.from(this).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return@suspendCoroutine done.resume(true)
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
@@ -403,7 +403,10 @@ private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser:
 @Composable
 private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waiting: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Bots load after the "+" tile, and LazyRow keeps the first item it saw in view, so it opened scrolled to the end: start at Gork.
+    val row = rememberLazyListState()
+    LaunchedEffect(bots.firstOrNull()?.id) { row.scrollToItem(0) }
+    LazyRow(Modifier.fillMaxWidth(), state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(bots, key = { it.id }) { b ->
             val on = b.id == sel
             Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClickLabel = "Talk to ${b.name}", onLongClickLabel = "Edit ${b.name}",

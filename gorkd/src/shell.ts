@@ -92,7 +92,7 @@ const cap = (s: string) => (s.length <= OUTPUT_CAP ? s : `${s.slice(0, OUTPUT_CA
 
 /** Runs a command as the user, in their home folder, with no stdin. Kills its whole process group at the timeout. */
 export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSignal): Promise<{ exit_code: number | null; output: string }> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GORK_"))); // no gork secrets
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GORK_"))); // no Gork secrets
   const p = Bun.spawn(["/bin/sh", "-c", cmd], {
     cwd: process.env.HOME,
     env,
