@@ -23,11 +23,17 @@ export async function integrations(db: Db): Promise<Integration[]> {
   const cards = db.cards();
   const im = await immich().catch(() => null);
   const backrestUrl = (process.env.GORK_BACKREST_URL ?? (await secrets.get("backrest-url").catch(() => null)) ?? "http://127.0.0.1:9898").replace(/\/+$/, "");
-  const [immichStatus, backrestStatus, web] = await Promise.all([
+  const gatusUrl = (process.env.GORK_GATUS_URL ?? (await secrets.get("gatus-url").catch(() => null)))?.replace(/\/+$/, "");
+  const driveUrl = (process.env.GORK_COPYPARTY_URL ?? (await secrets.get("copyparty-url").catch(() => null)))?.replace(/\/+$/, "");
+  const [immichStatus, backrestStatus, web, gatusStatus, driveStatus] = await Promise.all([
     im ? ping(`${im.url}/api/server/ping`) : Promise.resolve(-1),
     ping(`${backrestUrl}/v1.Backrest/GetSummaryDashboard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
     webSecrets.get().catch(() => null),
+    gatusUrl ? ping(`${gatusUrl}/api/v1/endpoints/statuses`) : Promise.resolve(-1),
+    driveUrl ? ping(`${driveUrl}/`) : Promise.resolve(-1),
   ]);
+  const service = (id: string, name: string, url: string | undefined, status: number): Integration =>
+    status === -1 ? { id, name, status: "off", detail: "Not set up" } : { id, name, status: status === 200 ? "connected" : "attention", detail: status === 200 ? new URL(url!).host : `Can't reach ${new URL(url!).host}` };
   const stale = google.filter((a) => a.needs_reconnect).map((a) => a.email);
   return [
     google.length
@@ -45,6 +51,8 @@ export async function integrations(db: Db): Promise<Integration[]> {
       : backrestStatus === 401 || backrestStatus === 403
         ? { id: "backrest", name: "Backrest", status: "attention", detail: "Needs a login: set backrest-user and backrest-pass on the server" }
         : { id: "backrest", name: "Backrest", status: "off", detail: `Can't reach ${new URL(backrestUrl).host}` },
+    service("gatus", "Gatus", gatusUrl, gatusStatus),
+    service("copyparty", "Copyparty", driveUrl, driveStatus),
     { id: "web", name: "Brave Search", status: web ? "connected" : "off", detail: web ? "Web search on" : "Off: bots read pages but can't search" },
     { id: "cards", name: "Payment cards", status: cards.length ? "connected" : "off", detail: cards.length ? cards.map((c) => `${c.brand} ·${c.last4}`).join(", ") : "None added" },
   ];
