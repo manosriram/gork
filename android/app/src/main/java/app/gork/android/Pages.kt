@@ -159,6 +159,8 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         Section("Phone access")
         Text("What your bots can use on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         PermissionList()
+        Section("Security")
+        AppLock()
         if (android.os.Build.VERSION.SDK_INT >= 31) { Section("Appearance"); ThemePicker() }
         Section("About")
         val info = remember { c.packageManager.getPackageInfo(c.packageName, 0) }
@@ -233,6 +235,29 @@ private fun CardList() {
     removing?.let { c ->
         ClayDialog("Remove ${c.getString("label")}?", "Bots won't be able to pay with it. Gork deletes its encrypted copy.", "Remove",
             { removing = null; scope.launch { runCatching { Api.obj("api/cards/${c.getInt("id")}", "DELETE") }; load() } }, { removing = null }, danger = true)
+    }
+}
+
+// ---------- App lock ----------
+// MainActivity asks for the fingerprint, face or screen lock when the app opens, and after a minute away.
+
+@Composable
+private fun AppLock() {
+    val c = LocalContext.current
+    val prefs = remember { c.getSharedPreferences("gork", android.content.Context.MODE_PRIVATE) }
+    var on by remember { mutableStateOf(prefs.getBoolean("lock", false)) }
+    // Without a screen lock there's nothing to unlock with, so the toggle can't turn on.
+    val can = remember { androidx.biometric.BiometricManager.from(c).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS }
+    ClayCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            ClayTile(Icons.Outlined.Fingerprint)
+            Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                Text("Unlock with biometrics", style = MaterialTheme.typography.titleMedium)
+                Text(if (can) "Ask for your fingerprint, face or screen lock when Gork opens" else "Set up a screen lock in Android settings first",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ClaySwitch(on && can) { if (can) { on = it; prefs.edit().putBoolean("lock", it).apply() } }
+        }
     }
 }
 
