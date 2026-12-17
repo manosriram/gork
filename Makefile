@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: run daemon ui app install test evals build apk phone s25 deploy clean
+.PHONY: all run daemon ui app install test evals build apk phone s25 deploy clean
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -43,6 +43,8 @@ install:
 	$(MAKE) app RELEASE=1
 	rm -rf /Applications/Gork.app && cp -R $(APP) /Applications/
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Gork.app
+	@# Notification Center caches app icons; restart it so notifications show the current one.
+	killall usernoted NotificationCenter 2>/dev/null || true
 
 test:
 	cd gorkd && bun test
@@ -105,3 +107,6 @@ deploy:
 	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
 	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'
+
+# Ship everywhere: homelab gorkd, the Mac app, and the APK to the S25.
+all: deploy install s25
