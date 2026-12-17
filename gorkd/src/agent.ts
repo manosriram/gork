@@ -83,7 +83,7 @@ function delegateTool(bots: Bot[]): Tool {
         properties: {
           bot: { type: "string", enum: bots.map((b) => b.id), description: "Which bot" },
           needs: { type: "array", items: { type: "string", enum: Object.keys(TOOL_SKILLS) }, description: "Skills the task needs; empty if none" },
-          part: { type: "string", description: "Only when the message also asks for things other bots or you handle: this bot's part, in the user's words, with any instructions the message gives for it. Empty: the bot gets the whole message." },
+          part: { type: "string", description: "Only when the message also asks for things other bots or you handle: this bot's part, in the user's words, with any instructions the message gives for it and nothing added (no new conditions or steps). Empty: the bot gets the whole message." },
           context: { type: "string", description: "Only when the message leans on earlier messages in this chat (it, that, its logs, the second one): one or two sentences saying what it refers to, using only what the chat says. Empty when the message stands on its own." },
         },
         required: ["bot", "needs"],
@@ -350,9 +350,10 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     send({ step: { id: call.id, ...stepLabel(call, allBots, r.result), status: /^Error/.test(r.result) ? "error" : "done" } });
     return r;
   };
+  let alone = false; // this round is a single call: a hand-off then carries the whole message
   const runCall = async (call: ToolCall, now: Bot, card: (c: ShellCard) => void): Promise<Out> => {
     if (call.name === "delegate") {
-      const d = await delegate(o, call, skillBots, delegations);
+      const d = await delegate(o, call, skillBots, delegations, alone);
       // Photos the helper found show under Gork's reply too, not only in the helper's chat.
       return { result: d.result, saved: false, delegation: d.delegation, files: d.files };
     }
@@ -452,6 +453,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       // at a time and in order, and a read never overtakes a write in the same area. Results go back in call order.
       const at = text.length; // where in the reply this round happened, so its cards show between the text around it
       const started: Promise<Out>[] = [];
+      alone = calls.length === 1;
       calls.forEach((call, i) => {
         const deps = calls.slice(0, i).map((c, j) => (mustWait(call, c) ? started[j] : null)).filter(Boolean) as Promise<Out>[];
         started.push(Promise.allSettled(deps).then(() => exec(call, at)));
@@ -534,7 +536,7 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
   }
 }
 
-async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = []): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
+async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = [], alone = false): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
   let args: { bot?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
@@ -549,7 +551,11 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
   const given = typeof (args as any).part === "string" ? (args as any).part.trim().slice(0, 4000) : "";
   // A "part" that is most of the message is the whole message: the bot gets it as written, and its answer is the reply
   // (no extra model call for Gork to reword it).
-  const part = given && !mostOf(given, asked?.content ?? "") ? given : "";
+  // A short follow-up that leans on the chat ("around 30th oct") is never a part: the bot gets it as written plus the
+  // context, so Gork can't rewrite the job or add conditions, and the bot's answer (or question) reaches the user as is.
+  // Only when it's the round's one call: a follow-up split across bots keeps its parts.
+  const followUp = alone && typeof (args as any).context === "string" && (args as any).context.trim() && (asked?.content.match(/[\p{L}\p{N}]+/gu) ?? []).length <= 8;
+  const part = given && !followUp && !mostOf(given, asked?.content ?? "") ? given : "";
   const task = part || (asked?.content.trim() ?? "");
   if (!task && !asked?.files?.length) return { result: "Error: there's no user message to hand over" };
   // Don't hand work to a bot that lacks the tools for it.

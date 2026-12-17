@@ -517,3 +517,45 @@ test("a retried hand-off goes back to the same helper chat, without asking twice
   expect(ds[0].conversation_id).toBe(ds[1].conversation_id);
   expect(mdb.messages(ds[1].conversation_id).map((m) => [m.role, m.content])).toEqual([["user", "book it"], ["assistant", "Booked"]]);
 });
+
+test("a short follow-up goes to the bot as written, and its question is the reply", async () => {
+  const mdb = openDb(":memory:", { starters: true });
+  mdb.setSetting("vision", "off");
+  let gork = 0;
+  const chat: ChatFn = async function* (_cfg, messages) {
+    const system = (messages[0] as { content: string }).content;
+    if (system.startsWith("You are Gork")) {
+      gork++;
+      const args = { bot: "concierge", part: "Find the receipt around 30 October and resend it; if several, ask me first", context: "They asked to resend the IndiGo receipt." };
+      yield { toolCalls: [{ id: "d", name: "delegate", arguments: JSON.stringify(args) }] };
+    } else yield { text: "Which one: the itinerary or the overview?" };
+  };
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const api = s.url.href.replace(/\/$/, "") + "/api";
+  const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
+  await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "around 30th oct" }) })).text();
+  s.stop(true);
+  const last = mdb.messages(convo.id).at(-1)!;
+  expect(gork).toBe(1); // no rewording call
+  expect(last.content).toBe("Which one: the itinerary or the overview?");
+  expect(mdb.messages(last.delegations![0].conversation_id)[0].content).toBe("around 30th oct\n\n(Context from the chat with Gork: They asked to resend the IndiGo receipt.)");
+});
+
+test("a short follow-up split across two bots keeps each bot's part", async () => {
+  const mdb = openDb(":memory:", { starters: true });
+  mdb.setSetting("vision", "off");
+  const chat: ChatFn = async function* (_cfg, messages) {
+    const system = (messages[0] as { content: string }).content;
+    if (!system.startsWith("You are Gork")) return void (yield { text: "ok" });
+    if (messages.some((m) => m.role === "tool")) return void (yield { text: "done" });
+    const d = (id: string, bot: string, part: string) => ({ id, name: "delegate", arguments: JSON.stringify({ bot, part, context: "The homelab disk was full." }) });
+    yield { toolCalls: [d("a", "concierge", "check its logs"), d("b", "mail", "mail me")] };
+  };
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const api = s.url.href.replace(/\/$/, "") + "/api";
+  const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
+  await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "check its logs and mail me" }) })).text();
+  s.stop(true);
+  const ds = mdb.messages(convo.id).at(-1)!.delegations!;
+  expect(ds.map((x) => [x.task, x.part])).toEqual([["check its logs", true], ["mail me", true]]);
+});
