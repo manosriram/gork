@@ -256,7 +256,11 @@ private fun AppLock() {
                 Text(if (can) "Ask for your fingerprint, face or screen lock when Gork opens" else "Set up a screen lock in Android settings first",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ClaySwitch(on && can) { if (can) { on = it; prefs.edit().putBoolean("lock", it).apply() } }
+            // Both ways ask first: turning it on proves the prompt works, turning it off can't be done by whoever holds the unlocked phone.
+            val scope = rememberCoroutineScope()
+            ClaySwitch(on && can) { want -> if (can) scope.launch {
+                if ((c as MainActivity).confirm(if (want) "Turn on biometric unlock" else "Turn off biometric unlock")) { on = want; prefs.edit().putBoolean("lock", want).apply() }
+            } }
         }
     }
 }

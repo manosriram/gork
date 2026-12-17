@@ -1,4 +1,4 @@
-// What gork is connected to, for the app's Integrations page. Only names and status: no keys, tokens or URLs with secrets.
+// What Gork is connected to, for the app's Integrations page. Only names and status: no keys, tokens or URLs with secrets.
 import type { Db } from "./db";
 import { googleAccounts } from "./google";
 import { mailAccounts } from "./mail";

@@ -91,7 +91,7 @@ s25: apk
 # gorkd on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
 # The gork user gets passwordless root (sudoers.d/gork), so bots can manage the box; Auto mode runs sudo without asking.
 # ponytail: runs the source with bun, not `bun build --compile`: playwright-core can't be bundled into a binary.
-# gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
+# Gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
 HOST ?= homelab
 deploy:
 	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'

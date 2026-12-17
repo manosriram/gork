@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Integrations: what gork is connected to (gorkd's /api/integrations), at a glance
+// MARK: - Integrations: what Gork is connected to (gorkd's /api/integrations), at a glance
 
 struct Integration: Decodable, Identifiable {
     let id, name, status, detail: String

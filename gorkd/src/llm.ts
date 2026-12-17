@@ -47,7 +47,7 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${cfg.apiKey}`,
-          "user-agent": "gork/0.1",
+          "user-agent": "Gork/0.1",
           ...(cfg.session ? { "x-opencode-session": cfg.session } : {}),
         },
         body,
