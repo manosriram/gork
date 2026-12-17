@@ -43,7 +43,7 @@ object Places {
         "place_save" -> save(c, a.getString("name").trim())
         "places" -> saved(c)
         "place_forget" -> { val s = saved(c); key(s, a.getString("name"))?.let { s.remove(it); store(c, saved = s) } ?: throw IllegalArgumentException("No saved place called \"${a.getString("name")}\"."); "ok" }
-        "geo_add" -> add(c, a.getString("text"), a.getString("place"), a.optString("label"), a.optInt("radius", 200))
+        "geo_add" -> add(c, a.getString("text"), a.getString("place"), a.optString("label"), a.optInt("radius", 200), a.optString("on").ifEmpty { "arrive" })
         "geo_list" -> reminders(c)
         "geo_cancel" -> cancel(c, a.getString("id"))
         else -> throw IllegalArgumentException("Unknown op $op")
@@ -90,7 +90,8 @@ object Places {
     }
 
     @SuppressLint("MissingPermission")
-    private fun add(c: Context, text: String, place: String, label: String, radius: Int): JSONObject {
+    private fun add(c: Context, text: String, place: String, label: String, radius: Int, on: String): JSONObject {
+        require(on == "arrive" || on == "leave") { "on is arrive or leave" }
         need(c, true)
         val s = saved(c)
         val coords = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$""").find(place)
@@ -101,7 +102,7 @@ object Places {
                 Triple(label.ifBlank { hits[0].getString("label") }, hits[0].getDouble("lat"), hits[0].getDouble("lng"))
             }
         val r = JSONObject().put("id", UUID.randomUUID().toString().take(8)).put("text", text).put("place", name)
-            .put("lat", lat).put("lng", lng).put("radius", radius.coerceIn(100, 2000)).put("at", System.currentTimeMillis())
+            .put("lat", lat).put("lng", lng).put("radius", radius.coerceIn(100, 2000)).put("on", on).put("at", System.currentTimeMillis())
         await(register(c, r))
         store(c, reminders = reminders(c).put(r))
         return r
@@ -120,10 +121,12 @@ object Places {
     @SuppressLint("MissingPermission")
     private fun register(c: Context, r: JSONObject): Task<Void> {
         val fence = Geofence.Builder().setRequestId(r.getString("id")).setCircularRegion(r.getDouble("lat"), r.getDouble("lng"), r.getInt("radius").toFloat())
-            .setExpirationDuration(Geofence.NEVER_EXPIRE).setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER).build()
-        // No initial trigger: setting one while you're already there shouldn't go off straight away.
+            .setExpirationDuration(Geofence.NEVER_EXPIRE).setTransitionTypes(transition(r)).build()
+        // No initial trigger: an arrive set while you're already there waits for the next arrival; a leave set at home fires as you go.
         return LocationServices.getGeofencingClient(c).addGeofences(GeofencingRequest.Builder().setInitialTrigger(0).addGeofence(fence).build(), intent(c))
     }
+
+    fun transition(r: JSONObject) = if (r.optString("on") == "leave") Geofence.GEOFENCE_TRANSITION_EXIT else Geofence.GEOFENCE_TRANSITION_ENTER
 
     /** After a reboot or an app update Android has forgotten every geofence. */
     fun restore(c: Context) {
@@ -132,16 +135,17 @@ object Places {
         for (i in 0 until all.length()) runCatching { register(c, all.getJSONObject(i)) }
     }
 
-    fun fire(c: Context, id: String) {
+    fun fire(c: Context, id: String, transition: Int) {
         val all = reminders(c)
         val i = (0 until all.length()).firstOrNull { all.getJSONObject(it).getString("id") == id } ?: return
         val r = all.getJSONObject(i)
+        if (transition(r) != transition) return
         all.remove(i); store(c, reminders = all)
         LocationServices.getGeofencingClient(c).removeGeofences(listOf(id))
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Place reminders", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(id.hashCode(), Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentTitle("Near ${r.getString("place")}")
+        nm.notify(id.hashCode(), Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentTitle(if (r.optString("on") == "leave") "Leaving ${r.getString("place")}" else "Near ${r.getString("place")}")
             .setContentText(r.getString("text")).setStyle(Notification.BigTextStyle().bigText(r.getString("text")))
             .setCategory(Notification.CATEGORY_REMINDER).setContentIntent(open).setAutoCancel(true).build())
     }
@@ -150,7 +154,7 @@ object Places {
 class GeoReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val e = GeofencingEvent.fromIntent(i) ?: return
-        if (e.hasError() || e.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) return
-        e.triggeringGeofences?.forEach { Places.fire(c, it.requestId) }
+        if (e.hasError()) return
+        e.triggeringGeofences?.forEach { Places.fire(c, it.requestId, e.geofenceTransition) }
     }
 }

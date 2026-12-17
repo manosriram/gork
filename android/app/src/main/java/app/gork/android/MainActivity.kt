@@ -66,6 +66,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.coroutines.resume
@@ -582,8 +583,15 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
         }.onFailure { s.error = it.message }
     }
     // Follow new messages and the live reply to the bottom; an older page going in above doesn't move you.
+    // Opening a chat jumps straight to the end; only what arrives after that scrolls into view.
     val last = s.messages.lastOrNull()?.let { it.id.takeIf { id -> id > 0 } ?: s.messages.size } ?: 0
-    LaunchedEffect(last, s.steps.size, s.plan, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) { if (last > 0 || s.busy || run != null) list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1)) }
+    var opened by remember(bot.id, s.conversation) { mutableStateOf(false) }
+    LaunchedEffect(last, s.steps.size, s.plan, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) {
+        if (last == 0 && !s.busy && run == null) return@LaunchedEffect
+        if (!opened) snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 } // the first messages may not be laid out yet
+        val end = maxOf(0, list.layoutInfo.totalItemsCount - 1)
+        if (opened) list.animateScrollToItem(end) else { list.scrollToItem(end); opened = true }
+    }
     // Near the top: fetch the page before. Keys keep the message you're looking at in place.
     val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= 2 && list.lastScrolledBackward } } // you scrolled up, not just opened it
     LaunchedEffect(nearTop, s.hasOlder, s.conversation, s.messages.firstOrNull()?.id) {

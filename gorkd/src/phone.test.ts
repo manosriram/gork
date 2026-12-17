@@ -61,3 +61,15 @@ test("phone_location_reminder asks the user to pick when several places match, a
   off();
   detach();
 });
+
+test("phone_location_reminder passes on: leave to the phone", async () => {
+  const { runPhoneTool } = await import("./phone");
+  const detach = phone.attach();
+  let sent: any;
+  const off = events.on((e) => { if (e.type === "phone_request") (sent = e.args), phone.answer(e.id, { result: { id: "cd34", place: "Home", radius: 200 } }); });
+  const r = await runPhoneTool({ id: "gork", is_master: true, skills: [] } as any, { id: "c", name: "phone_location_reminder", arguments: '{"action":"add","text":"Take the trash out","place":"Home","on":"leave"}' }, 1, () => {});
+  expect(sent.on).toBe("leave");
+  expect(r.result).toBe('Set (id cd34): "Take the trash out" when leaving Home (200 m around it).');
+  off();
+  detach();
+});
