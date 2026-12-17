@@ -3,13 +3,13 @@ import SwiftUI
 struct BotsPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
-    /// The grid's width: three columns need ~280pt cards, or skill tags get squeezed.
+    /// The grid's width: a compact card needs ~230pt, or skill tags get squeezed.
     @State private var width: CGFloat = 1000
 
     var body: some View {
-        let cols = width >= 876 ? 3 : 2
+        let cols = width >= 960 ? 4 : width >= 700 ? 3 : 2
         return ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Your bots").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
@@ -23,7 +23,7 @@ struct BotsPage: View {
                 }
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 let cells = [nil] + root.bots.map(Optional.some) // nil = the "Create a bot" card, first
-                Grid(horizontalSpacing: 18, verticalSpacing: 18) {
+                Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                     ForEach(Array(stride(from: 0, to: cells.count, by: cols)), id: \.self) { start in
                         GridRow {
                             ForEach(start..<start + cols, id: \.self) { i in
@@ -38,28 +38,28 @@ struct BotsPage: View {
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
+            .padding(.horizontal, 40).padding(.top, 36).padding(.bottom, 32)
             .frame(maxWidth: 1100, alignment: .leading)
         }
     }
 
     private var newCard: some View {
         Button { root.editor = .init(bot: nil) } label: {
-            VStack(spacing: 12) {
+            VStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.ui(size: TextSize.title, weight: .semibold))
-                    .frame(width: 52, height: 52)
+                    .font(.ui(size: TextSize.subhead, weight: .semibold))
+                    .frame(width: 40, height: 40)
                     .background(t.accent.opacity(0.12), in: Circle())
                     .foregroundStyle(t.accent)
-                Text("Create a bot").font(.ui(size: TextSize.lead, weight: .semibold)).foregroundStyle(t.ink)
-                Text("A travel planner, a bill tracker, a news digest — anything you repeat.")
-                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 220)
+                Text("Create a bot").font(.ui(size: TextSize.body, weight: .semibold)).foregroundStyle(t.ink)
+                Text("A bill tracker, a news digest: anything you repeat.")
+                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).multilineTextAlignment(.center)
             }
-            .padding(22)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(t.card.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.sheet))
-            .overlay(RoundedRectangle(cornerRadius: Radius.sheet).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.sheet))
+            .background(t.card.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         }
         .buttonStyle(.plain).pointerCursor()
     }
@@ -81,36 +81,40 @@ private struct BotCard: View {
     var body: some View {
         let busy = root.working.contains(bot.id), waiting = root.waiting(bot.id)
         Button { root.route(to: bot) } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    AvatarView(bot: bot, size: 64, working: busy, waiting: waiting)
-                    Spacer()
-                    StatusPill(text: waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Always on" : "Ready", busy: busy || waiting, ready: true, waiting: waiting)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    AvatarView(bot: bot, size: 40, working: busy, waiting: waiting)
+                    Text(bot.name).font(.ui(size: TextSize.subhead, weight: .bold)).tracking(-0.2).lineLimit(1)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(bot.name).font(.ui(size: TextSize.heading, weight: .bold)).tracking(-0.2)
-                    Text(summary).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(2).lineSpacing(2)
-                        .frame(minHeight: 38, alignment: .top)
-                }
+                Text(summary).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     if bot.isMaster {
                         Tag(text: "Everything"); Tag(text: "Delegates")
                     } else if bot.skills.isEmpty {
                         Tag(text: "Chat")
                     } else {
-                        ForEach(bot.skills.prefix(3), id: \.self) { Tag(text: skillName($0)) }
+                        // Two fit a four-column card; the rest show as a count.
+                        ForEach(bot.skills.prefix(2), id: \.self) { Tag(text: skillName($0)) }
+                        if bot.skills.count > 2 { Tag(text: "+\(bot.skills.count - 2)").help(bot.skills.dropFirst(2).map(skillName).joined(separator: ", ")) }
                     }
                 }
-                Rectangle().fill(t.line).frame(height: 1)
-                Text(bot.isMaster ? "Main bot · talks to all helpers" : autonomyLabel)
-                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+                // What it's doing when that matters, else how much it asks first.
+                HStack(spacing: 6) {
+                    if waiting { Circle().fill(Theme.attention).frame(width: 7, height: 7) }
+                    Text(waiting ? "Needs your OK" : busy ? "Working now" : bot.isMaster ? "Main bot · always on" : autonomyLabel)
+                        .font(.ui(size: TextSize.meta, weight: waiting || busy ? .semibold : .regular))
+                        .foregroundStyle(waiting || busy ? t.ink : t.muted)
+                        .lineLimit(1)
+                }
             }
-            .padding(22)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.sheet))
-            .overlay(RoundedRectangle(cornerRadius: Radius.sheet).strokeBorder(t.line))
-            .shadow(color: .black.opacity(t.isDark ? 0 : 0.03), radius: 8, y: 2)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.sheet))
+            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
+            .shadow(color: .black.opacity(t.isDark ? 0 : 0.03), radius: 6, y: 1)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         }
         .buttonStyle(.plain).pointerCursor()
         .contextMenu {

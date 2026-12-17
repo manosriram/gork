@@ -377,24 +377,6 @@ struct Tag: View {
     }
 }
 
-struct StatusPill: View {
-    @Environment(\.theme) private var t
-    let text: String
-    let busy: Bool
-    /// Not busy and good to go: green.
-    var ready = false
-    /// Busy and waiting on you, rather than working: amber.
-    var waiting = false
-    /// A dot and a word, so the state never rests on colour alone.
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(waiting ? Theme.attention : busy || ready ? Theme.ok : t.line).frame(width: 8, height: 8)
-            Text(text).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(busy ? t.ink : t.muted)
-        }
-        .padding(.vertical, 4)
-    }
-}
-
 /// Text field drawn like the designs: card background, hairline border.
 struct FieldBox<C: View>: View {
     @Environment(\.theme) private var t
