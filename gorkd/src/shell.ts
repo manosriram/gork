@@ -2,11 +2,12 @@ import { hostname } from "node:os";
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { events } from "./tasks";
+import { secrets } from "./secrets";
 
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question"; // an email/calendar/browser action instead of a command; `command` holds its summary
+  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question" | "files"; // an email/calendar/browser action instead of a command; `command` holds its summary
   options?: string[]; // question: the choices the user picks from
   allow_other?: boolean; // question: the user may write their own answer
   command: string;
@@ -198,7 +199,7 @@ export const healthTool: Tool = {
   type: "function",
   function: {
     name: "server_health",
-    description: "A quick health check of the machine gorkd runs on: uptime and load, disk, memory, temperatures, failed services, and Docker containers and k3s pods that aren't running. Read-only.",
+    description: "A quick health check of the machine gorkd runs on: which homelab services are up or down (Gatus uptime checks), uptime and load, disk, memory, temperatures, failed services, and Docker containers and k3s pods that aren't running. Read-only.",
     parameters: { type: "object", properties: {} },
   },
 };
@@ -213,9 +214,36 @@ const HEALTH: [string, string][] = [
   ["k3s pods not running", "{ kubectl get pods -A --no-headers 2>/dev/null || sudo -n k3s kubectl get pods -A --no-headers 2>/dev/null; } | awk '$4 != \"Running\" && $4 != \"Completed\"'"],
 ];
 export async function runHealth(): Promise<string> {
-  const parts = await Promise.all(HEALTH.map(async ([title, cmd]) => [title, (await runShell(cmd, 20)).output.trim()] as const));
+  const [parts, services] = await Promise.all([Promise.all(HEALTH.map(async ([title, cmd]) => [title, (await runShell(cmd, 20)).output.trim()] as const)), gatus()]);
   const shown = parts.map(([t, o]) => `${t}:\n${o || (/not running|Failed/.test(t) ? "none" : "(not available)")}`);
-  return cap(shown.join("\n\n"));
+  return cap([...(services ? [services] : []), ...shown].join("\n\n"));
+}
+
+/** Swapped in tests. */
+export const gatusHttp = { fetch: (url: string) => fetch(url, { signal: AbortSignal.timeout(8000) }) };
+
+/** Gatus's uptime checks, when "gatus-url" is set: what's down and since when, what's flaky, and the rest. */
+export async function gatus(): Promise<string | null> {
+  const url = (process.env.GORK_GATUS_URL ?? (await secrets.get("gatus-url").catch(() => null)))?.replace(/\/+$/, "");
+  if (!url) return null;
+  const r = await gatusHttp.fetch(`${url}/api/v1/endpoints/statuses`).catch(() => null);
+  if (!r?.ok) return `Services (Gatus):\nCan't reach Gatus at ${url}${r ? ` (it answered ${r.status})` : ""}`;
+  const list: { name: string; group?: string; results?: { success: boolean; timestamp: string; duration: number; errors?: string[]; conditionResults?: { condition: string; success: boolean }[] }[] }[] = await r.json();
+  const down: string[] = [], flaky: string[] = [], up: string[] = [];
+  for (const e of list) {
+    const rs = e.results ?? [], last = rs.at(-1), name = e.group ? `${e.group}/${e.name}` : e.name;
+    if (!last) continue;
+    const failed = rs.filter((x) => !x.success).length;
+    if (!last.success) {
+      let i = rs.length - 1;
+      while (i > 0 && !rs[i - 1].success) i--;
+      const why = last.errors?.[0] ?? last.conditionResults?.find((c) => !c.success)?.condition ?? "check failed";
+      const since = i > 0 ? `since ${new Date(rs[i].timestamp).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : `for all of the last ${rs.length} checks`;
+      down.push(`- ${name}: DOWN ${since} (${why})`);
+    } else if (failed) flaky.push(`- ${name}: up, but ${failed} of the last ${rs.length} checks failed`);
+    else up.push(`${name} (${Math.round(last.duration / 1e6)} ms)`);
+  }
+  return ["Services (Gatus):", ...down, ...flaky, up.length ? `Up: ${up.join(", ")}` : ""].filter(Boolean).join("\n");
 }
 
 export async function runShellTool(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<{ result: string; card?: ShellCard }> {

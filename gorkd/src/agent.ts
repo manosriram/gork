@@ -12,6 +12,7 @@ import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./
 import { approvals, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
 import { backupsTool, runBackups } from "./backups";
+import { driveTool, hasDrive, runDriveTool } from "./drive";
 import { botsTool, runBotsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
@@ -31,9 +32,9 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot has it, delegate to that bot right away: just pick the bot. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
-When several bots have the skill, pick the one whose description fits best.
-Do it yourself only when no listed bot has the skill, or the request needs no skill (answering, web search, reminders).
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; files for the home file server (find, share, save, move files); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When several bots fit, pick the one whose description fits best.
+Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, reminders).
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
 When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate.
@@ -62,7 +63,7 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), tools: (b) => !!b.is_master || b.skills.includes("tools") };
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), files: (b) => !!b.is_master || b.skills.includes("files"), tools: (b) => !!b.is_master || b.skills.includes("tools") };
 // The Tools skill: everyday utilities. Gork has them until a bot takes the skill, like Photos.
 const UTILITY_TOOLS = [...fileTools, ...everydayTools, spendingTool, healthTool];
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
@@ -266,11 +267,12 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   mark("turn.start");
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
-  // Gork routes: a skill some bot has is that bot's job, start to end, so Gork doesn't get its tools.
-  const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some(TOOL_SKILLS[k]);
+  // Gork routes: a skill that a bot is built around (its only skill) is that bot's job, start to end, so Gork doesn't
+  // get its tools. A bot that only has the skill among others (Finance with files) gets just what fits its description.
+  const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some((b) => TOOL_SKILLS[k](b) && canDo(b).length === 1);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -361,6 +363,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     if (FILE_TOOL_NAMES.has(call.name) && own("tools")) return runFileTool(call);
     if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
     if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };
+    if (call.name === "drive" && own("files")) return runDriveTool(now, call, o.conversationId, card);
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
     if (call.name === "server_health" && own("tools")) return short(await runHealth());
@@ -728,6 +731,13 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r("Cancelling a task");
     case "backups":
       return r(result ? "Checked the backups" : "Checking the backups");
+    case "drive": {
+      const p = short(a.path ?? a.to ?? a.name ?? "", 50);
+      const done = !!result;
+      const words: Record<string, [string, string]> = { search: ["Searched", "Searching"], list: ["Looked in", "Looking in"], get: ["Fetched", "Fetching"], save: ["Saved to", "Saving to"], share: ["Shared", "Sharing"], shares: ["Checked", "Checking"], unshare: ["Removed a link", "Removing a link"], move: ["Moved", "Moving"], delete: ["Deleted", "Deleting"] };
+      const [d, ing] = words[a.action as string] ?? ["Used", "Using"];
+      return r(`${done ? d : ing} ${a.action === "shares" ? "share links" : a.action === "search" ? `the file server${p ? ` for “${p}”` : ""}` : a.action === "unshare" ? "" : p || "files"}`.trim());
+    }
     case "manage_bots":
       return r({ list: result ? "Looked at your bots" : "Looking at your bots", create: `${result ? "Made" : "Making"} ${short(a.name ?? "a bot", 30)}`, delete: result ? "Deleted bots" : "Deleting bots" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
     case "server_health":
