@@ -106,6 +106,9 @@ private val perms = listOf(
     Perm(Icons.Outlined.Send, "Send texts", "Send a text when you approve it.", listOf(Manifest.permission.SEND_SMS), { has(it, Manifest.permission.SEND_SMS) }),
     Perm(Icons.Outlined.Contacts, "Contacts", "Know who “text Mom” means.", listOf(Manifest.permission.READ_CONTACTS), { has(it, Manifest.permission.READ_CONTACTS) }),
     Perm(Icons.Outlined.CalendarMonth, "Calendars", "See every calendar on this phone, Samsung ones included.", listOf(Manifest.permission.READ_CALENDAR), { has(it, Manifest.permission.READ_CALENDAR) }),
+    Perm(Icons.Outlined.LocationOn, "Location", "Save places like Home or Store.", listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), { has(it, Manifest.permission.ACCESS_FINE_LOCATION) }),
+    // Its own row, after the one above: Android asks for "all the time" separately, on its location page.
+    Perm(Icons.Outlined.WhereToVote, "Location all the time", "Remind you when you reach a place, with Gork closed.", listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), { has(it, Manifest.permission.ACCESS_BACKGROUND_LOCATION) }),
     Perm(Icons.Outlined.PhotoLibrary, "Photos & files", "Find a photo, PDF or download and share it when you ask.", emptyList(), { Environment.isExternalStorageManager() }) { c ->
         c.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${c.packageName}")))
     },

@@ -767,6 +767,11 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":
       return r(`${result ? "Added up" : "Adding up"} spending from your texts`);
+    case "phone_places":
+      return r(a.action === "save" ? `${result ? "Saved" : "Saving"} this spot as ${short(a.name, 30)}` : a.action === "forget" ? `${result ? "Forgot" : "Forgetting"} ${short(a.name, 30)}` : result ? "Looked at your places" : "Looking at your places");
+    case "phone_location_reminder":
+      return r(a.action === "add" ? (result ? (result.startsWith("Set") ? "Set a place reminder" : "Looked up the place") : "Setting a place reminder") : a.action === "cancel" ? "Cancelled a place reminder" : "Looked at place reminders",
+        a.action === "add" ? short(`${a.text} · ${a.place}`, 60) : undefined);
     case "update_plan":
       return r(result ? "Updated the plan" : "Updating the plan", result?.match(/\d+ of \d+ done/)?.[0]);
     case "notify":
