@@ -46,7 +46,10 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, open: (bot: String, con
     var refreshing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<TaskItem?>(null) }
     val scope = rememberCoroutineScope()
-    suspend fun load() { runCatching { Api.arr("api/tasks").list(TaskItem::of) }.onSuccess { tasks = it; error = null }.onFailure { error = it.message } }
+    suspend fun load() { runCatching { Api.arr("api/tasks").list(TaskItem::of) }.onSuccess { fresh ->
+        // The server puts enabled tasks first: keep the order on screen so a toggle doesn't move the card. New ones go last.
+        val at = tasks.orEmpty().withIndex().associate { (i, t) -> t.id to i }
+        tasks = fresh.sortedBy { at[it.id] ?: Int.MAX_VALUE }; error = null }.onFailure { error = it.message } }
     fun act(what: String, block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snack.showSnackbar("Couldn't $what: ${it.message}") }; load() }
     LaunchedEffect(Unit) { load() }
 
@@ -135,6 +138,14 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
     }
     PageHeader("Settings", back)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) { Section("Appearance"); ThemePicker() }
+        Section("Phone access")
+        Text("What your bots can use on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        PermissionList()
+        Section("Security")
+        AppLock()
+        Section("Cards")
+        CardList()
         Section("Gork server")
         ClayCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -154,14 +165,6 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
                 ClayButton("Connect to a different Gork", { confirmDisconnect = true }, Modifier.padding(top = 14.dp).fillMaxWidth(), ClayKind.Tint, height = 46.dp)
             }
         }
-        Section("Cards")
-        CardList()
-        Section("Phone access")
-        Text("What your bots can use on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-        PermissionList()
-        Section("Security")
-        AppLock()
-        if (android.os.Build.VERSION.SDK_INT >= 31) { Section("Appearance"); ThemePicker() }
         Section("About")
         val info = remember { c.packageManager.getPackageInfo(c.packageName, 0) }
         val server = health?.optString("version")?.takeIf { it.isNotEmpty() }?.let { " · gorkd $it (build ${health?.optString("build")})" } ?: ""
