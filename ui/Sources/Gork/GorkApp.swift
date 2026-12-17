@@ -274,7 +274,7 @@ struct Shell: View {
         .foregroundStyle(t.ink)
         .tint(t.accent)
         .environment(\.theme, t)
-        .scrollIndicators(.hidden) // macOS shows always-on bars with a mouse attached; pages scroll fine without them
+        .scrollIndicators(.never) // .hidden still shows macOS's always-on bars with a mouse attached; pages scroll fine without them
         .ignoresSafeArea()
         .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
             Task { await root.delete(bot) }
