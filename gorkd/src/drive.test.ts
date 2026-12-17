@@ -15,6 +15,14 @@ test("drive: builds copyparty's search language", () => {
     .toBe('name like "*lease*" and path like "docs*" and size >= 2 and date >= 2025-01-01 and artist like "*raja*"');
 });
 
+test("drive: a search the file server gave up on says to narrow it, not a raw 500", async () => {
+  driveHttp.fetch = async () => new Response("<pre>OperationalError('interrupted') URL: /?srch", { status: 500 });
+  const db = openDb(":memory:", { starters: true });
+  const out = await runDriveTool(db.bot("gork")!, call({ action: "search", name: "*lease*" }), 1, () => {});
+  expect(out.result).toStartWith("Error: the file server gave up on that search: it took too long");
+  expect(out.result).toContain("search under a folder");
+});
+
 test("drive: search reads hits, share finds folders, delete waits for a yes even in Auto mode", async () => {
   const seen: { url: string; method: string; body?: string; pw?: string }[] = [];
   driveHttp.fetch = async (url: string, init?: RequestInit) => {

@@ -130,7 +130,11 @@ async function act(bot: Bot, call: ToolCall, a: any, conversationId: number, car
       const q = query(a);
       if (!q) return { result: "Error: give at least one of name, path, min_mb, max_mb, after, before or tags" };
       const n = Math.min(100, Math.max(1, Number(a.limit) || 30));
-      const r = await (await cp("?srch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q, n }) })).json();
+      // copyparty stops a search that runs past its --srch-time (45 s by default) and answers 500 OperationalError('interrupted').
+      const r = await (await cp("?srch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q, n }) }).catch((e: Error) => {
+        if (/interrupted/.test(e.message)) throw new Error(`the file server gave up on that search: it took too long (${q}). Narrow it: search under a folder (path), or use a name without a leading *, then try again.`);
+        throw e;
+      })).json();
       const hits: { rp: string; sz: number; ts: number; tags?: Record<string, unknown> }[] = r.hits ?? [];
       if (!hits.length) return { result: `Nothing matched (${q}).` };
       const lines = hits.map((h) => `- ${decodeURIComponent(h.rp)} (${mb(h.sz)}, ${day(h.ts)})${tags(h.tags)}`);
