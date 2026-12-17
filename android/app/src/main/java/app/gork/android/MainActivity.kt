@@ -85,6 +85,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) link.value = intent?.data
         val prefs = getSharedPreferences("gork", Context.MODE_PRIVATE)
+        locked.value = savedInstanceState?.getBoolean("locked") ?: lockOn()
         EventService.start(this)
         setContent {
             GorkTheme {
@@ -109,7 +110,8 @@ class MainActivity : FragmentActivity() {
                             val links = remember(web) { object : androidx.compose.ui.platform.UriHandler {
                                 override fun openUri(uri: String) { if (uri.startsWith("gork://")) link.value = Uri.parse(uri) else web.openUri(uri) }
                             } }
-                            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+                            if (locked.value) LockScreen { if (confirm("Unlock Gork")) locked.value = false }
+                            else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                                 App(onDisconnect = {
                                     prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
                                 }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
@@ -121,8 +123,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); visible = true }
-    override fun onStop() { visible = false; super.onStop() }
+    override fun onStart() {
+        super.onStart(); visible = true
+        // Locks again after a minute away. The grace period covers the screen-lock prompt itself, which stops the activity.
+        if (lockOn() && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 60_000) locked.value = true
+    }
+    override fun onStop() { visible = false; stoppedAt = System.currentTimeMillis(); super.onStop() }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("locked", locked.value) }
+
+    private val locked = mutableStateOf(false)
+    private var stoppedAt = 0L
+    private fun lockOn() = getSharedPreferences("gork", Context.MODE_PRIVATE).getBoolean("lock", false)
 
     companion object { @Volatile var visible = false }
 
@@ -135,6 +146,18 @@ class MainActivity : FragmentActivity() {
             override fun onAuthenticationError(code: Int, msg: CharSequence) = done.resume(false)
         })
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(title).setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build())
+    }
+}
+
+/** Shown instead of the app while it's locked; asks for the fingerprint, face or screen lock straight away. */
+@Composable
+private fun LockScreen(unlock: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { unlock() }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.Lock, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Gork is locked", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
+        ClayButton("Unlock", { scope.launch { unlock() } }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Fingerprint, height = 48.dp)
     }
 }
 
