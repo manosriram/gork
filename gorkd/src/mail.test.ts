@@ -232,3 +232,12 @@ test("email_update moves to another mailbox; email_mailboxes lists them", async 
   expect((await runMailTool(db, gork(db), call("email_update", { account: "me@gmail.com", uids: [7, 8], action: "move", to: "Receipts" }), 1, () => {})).result).toBe("Moved 2 message(s) to Receipts.");
   expect(moved).toEqual(["move:INBOX:7,8"]);
 });
+
+test("a search preview is the start of the text, without links, from plain or HTML bodies", async () => {
+  const { preview } = await import("./mail");
+  const plain = Buffer.from("Content-Type: text/plain; charset=utf-8\r\n\r\nHi Mano, your order shipped. Track it: https://x.example/t?id=1 ~~~~~~ Thanks");
+  expect(await preview(plain)).toBe("Hi Mano, your order shipped. Track it: Thanks");
+  const html = Buffer.from("Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n" + Buffer.from("<style>p{}</style><p>Your <b>invoice</b> is ready</p>").toString("base64"));
+  expect(await preview(html)).toContain("invoice is ready");
+  expect(await preview(Buffer.alloc(0))).toBe("");
+});

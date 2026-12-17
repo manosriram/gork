@@ -73,11 +73,13 @@ export const streamChat: ChatFn = async function* (cfg, messages, tools, signal)
 };
 
 /** A chat completions request. DeepSeek's thinking is turned off: it adds up to ~6s a call (100-400 reasoning tokens
- *  on simple tool steps) and the first token comes no sooner; other models are sent nothing extra. */
+ *  on simple tool steps) and the first token comes no sooner. GPT models think at low effort: their default spent up to
+ *  ~500 reasoning tokens (~4 s) before a one-line mail answer. Other models are sent nothing extra. */
+const GPT = /^gpt-/i;
 export function chatBody(model: string, messages: ChatMessage[], tools?: Tool[], usage = false) {
   const parts = (c: Part[]) => c.map((p) => (p.type === "text" ? p : { type: "image_url", image_url: { url: p.url } }));
   messages = messages.map((m) => (m.role === "user" && Array.isArray(m.content) ? ({ ...m, content: parts(m.content) } as unknown as ChatMessage) : m));
-  return { model, messages, stream: true, ...(usage ? { stream_options: { include_usage: true } } : {}), ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}) };
+  return { model, messages, stream: true, ...(usage ? { stream_options: { include_usage: true } } : {}), ...(tools?.length ? { tools } : {}), ...(/^deepseek/i.test(model) ? { thinking: { type: "disabled" } } : {}), ...(GPT.test(model) ? { reasoning_effort: "low" } : {}) };
 }
 
 /** The same conversation as an OpenAI Responses request: the first system message → instructions, later ones →
@@ -97,6 +99,7 @@ export function responsesBody(model: string, messages: ChatMessage[], tools?: To
   });
   return {
     model, input, stream: true, store: false,
+    ...(GPT.test(model) ? { reasoning: { effort: "low" } } : {}),
     ...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
     ...(instructions ? { instructions } : {}),
     ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })) } : {}),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { capResult, loopCatcher, mustWait, runTurn, stepLabel } from "./agent";
+import { capResult, loopCatcher, mostOf, mustWait, runTurn, stepLabel } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn, ChatMessage, ToolCall } from "./llm";
 
@@ -66,6 +66,16 @@ test("the loop catcher calls out three identical calls, and three errors in a ro
   expect(e.note([call("3", "shell", { command: "c" })], ["Error: z"])).toContain("You're repeating shell");
   const ok = loopCatcher(); // a success in between resets the streak
   for (const r of ["Error: x", "fine", "Error: y", "Error: z"]) expect(ok.note([call("x", "shell", { command: r })], [r])).toBeUndefined();
+});
+
+test("the loop catcher calls out a search in a third round even with other words, but not parallel reads or browsing", () => {
+  const l = loopCatcher();
+  // two searches in one round count once
+  expect(l.note([call("1", "search_chats", { query: "github" }), call("2", "search_chats", { query: "gh" })], ["none", "none"])).toBeUndefined();
+  expect(l.note([call("3", "search_chats", { query: "mail bot github" })], ["none"])).toBeUndefined();
+  expect(l.note([call("4", "search_chats", { query: "github earlier" })], ["none"])).toContain("You're repeating search_chats. Answer now");
+  const b = loopCatcher(); // clicking through a site isn't a search loop
+  for (let i = 0; i < 6; i++) expect(b.note([call(String(i), "browser_click", { ref: String(i) })], ["ok"])).toBeUndefined();
 });
 
 test("a bot stuck repeating a call gets a note before the step limit, and the turn still ends", async () => {
@@ -178,4 +188,11 @@ test("a scheduled run can notify the user without ending the run", async () => {
   expect(seen).toEqual([{ type: "notify", title: "Disk at 93%", body: "/ on homelab is nearly full", urgent: true, bot_id: "homelab", conversation_id: convo.id }]);
   expect(message!.content).toBe("Checked.");
   expect(message!.steps![0]).toMatchObject({ label: "Notified you (urgent)", detail: "Disk at 93%" });
+});
+
+test("a hand-off part that is most of the message counts as the whole message", () => {
+  expect(mostOf("how's the disk space on the homelab", "how's the disk space on the homelab?")).toBe(true);
+  expect(mostOf("check disk space on the homelab", "how's the disk space on the homelab?")).toBe(true);
+  expect(mostOf("how's the disk on the homelab", "how's the disk on the homelab, and do I have any unread mail?")).toBe(false);
+  expect(mostOf("anything", "")).toBe(false);
 });
