@@ -79,8 +79,19 @@ export async function removeMailAccount(db: Db, id: string) {
 
 // ---- Talking to servers. `mailOps` is swapped for a fake in tests. ----
 
-export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean };
+export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean; preview?: string };
 export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; message_id?: string; references?: string[] };
+/** The first ~200 characters of a message's text, from its content headers and the start of its body. */
+export async function preview(raw: Buffer): Promise<string> {
+  if (!raw.length) return "";
+  try {
+    const p = await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true });
+    const text = p.text || (typeof p.html === "string" ? p.html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, " ") : "");
+    return text.replace(/\[?https?:\/\/\S+|\[[^\]]*\.(svg|png|jpe?g|gif)\]|[~=_-]{4,}/gi, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  } catch {
+    return "";
+  }
+}
 export type Search = { mailbox: string; query?: string; from?: string; unread?: boolean; since?: Date; limit: number };
 /** A file to attach: from the files folder (`path`), or the bytes of a forwarded message's attachment (`content`). */
 export type Outgoing = { to: string[]; cc: string[]; subject: string; body: string; reply?: { mailbox: string; uid: number }; files?: { filename: string; path?: string; content?: Buffer }[] };
@@ -184,8 +195,11 @@ export const mailOps = {
         if (s.since) q.since = s.since;
         const uids = ((await c.search(Object.keys(q).length ? q : { all: true }, { uid: true })) || []).slice(-s.limit);
         const out: Summary[] = [];
+        const raw: Buffer[] = [];
+        // The start of each message's text comes in the same request, so a bot can say what mail is about without
+        // opening each one (the slowest part of "summarize my inbox"). BODY.PEEK leaves messages unread.
         if (uids.length)
-          for await (const m of c.fetch(uids, { envelope: true, flags: true }, { uid: true }))
+          for await (const m of c.fetch(uids, { envelope: true, flags: true, headers: ["content-type", "content-transfer-encoding"], bodyParts: [{ key: "text", maxLength: 4000 }] }, { uid: true })) {
             out.push({
               account: a.id,
               mailbox: s.mailbox,
@@ -195,6 +209,9 @@ export const mailOps = {
               date: m.envelope?.date ? new Date(m.envelope.date).toISOString() : "",
               unread: !m.flags?.has("\\Seen"),
             });
+            raw.push(Buffer.concat([m.headers ?? Buffer.alloc(0), m.bodyParts?.get("text") ?? Buffer.alloc(0)]));
+          }
+        await Promise.all(out.map(async (m, i) => (m.preview = await preview(raw[i]))));
         return out.reverse();
       } finally {
         lock.release();
@@ -372,7 +389,7 @@ export function mailTools(db: Db): Tool[] {
   if (!mailAccounts(db).length) return [];
   const fn = (name: string, description: string, properties: object, required: string[]): Tool => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } });
   return [
-    fn("email_search", "List messages, newest first. With no account, searches every account.", {
+    fn("email_search", "List messages, newest first, each with the start of its text: often enough to say what it is about without email_read. With no account, searches every account.", {
       account: acctProp(db),
       mailbox: { type: "string", description: "Default INBOX" },
       query: { type: "string", description: "Words to look for (Gmail accounts take Gmail search syntax)" },
@@ -443,7 +460,7 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
         const results = await Promise.all(targets.map(async (t) => mailOps.search(t!, await pass(t!), s).catch((e) => `${t!.id}: ${(e as Error).message}`)));
         const found = results.flatMap((r) => (typeof r === "string" ? [] : r)).sort((x, y) => y.date.localeCompare(x.date)).slice(0, s.limit);
         const errs = results.filter((r) => typeof r === "string");
-        const lines = found.map((m) => `[${m.account} uid ${m.uid}]${m.unread ? " (unread)" : ""} ${m.date.slice(0, 16).replace("T", " ")} · ${m.from} · ${m.subject || "(no subject)"}`);
+        const lines = found.map((m) => `[${m.account} uid ${m.uid}]${m.unread ? " (unread)" : ""} ${m.date.slice(0, 16).replace("T", " ")} · ${m.from} · ${m.subject || "(no subject)"}${m.preview ? `\n    ${m.preview}` : ""}`);
         return { result: [lines.length ? lines.join("\n") : "No messages found.", ...errs.map((e) => `Error for ${e}`)].join("\n") };
       }
       case "email_read": {

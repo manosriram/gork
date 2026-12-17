@@ -32,8 +32,9 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands; phone; photos; files for the home file server (find, share, save, move files); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather, spending and server health) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots fit, pick the one whose description fits best.
+Having the tools yourself doesn't make a request yours: when a bot's name or description names what the request is about (texts on the phone → the phone bot, the homelab → the homelab bot), delegate to it. This never moves your own work: looking things up (news, scores, facts, weather) and anything you can write yourself (plans, itineraries, advice) stay with you.
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, reminders).
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
@@ -166,14 +167,24 @@ export function capResult(name: string, text: string): string {
   return text.length <= cap ? text : `${text.slice(0, cap)}\n… (cut off: ${text.length - cap} more characters)`;
 }
 
-/** Spots a bot going round in circles: the same call three times in a turn, or three errors in a row from one tool. */
+// Lookups where a third try with other words rarely finds more: by then the answer is what's already in hand.
+const SEARCHES = new Set(["search_chats", "web_search", "email_search", "recall", "weather"]);
+
+/** Spots a bot going round in circles: the same call three times in a turn, three errors in a row from one tool, or
+ *  the same kind of search in three rounds (other words each time). Several calls in one round count as one. */
 export function loopCatcher() {
   const same = new Map<string, number>();
   const errors = new Map<string, number>();
+  const rounds = new Map<string, number>();
   return {
     /** A note for the model, or undefined. Each loop is called out once. */
     note(calls: ToolCall[], results: string[]): string | undefined {
       const hits: string[] = [];
+      for (const name of new Set(calls.map((c) => c.name).filter((n) => SEARCHES.has(n)))) {
+        const n = (rounds.get(name) ?? 0) + 1;
+        rounds.set(name, n);
+        if (n === 3) hits.push(name);
+      }
       calls.forEach((c, i) => {
         const key = `${c.name} ${c.arguments}`;
         const n = (same.get(key) ?? 0) + 1;
@@ -183,9 +194,16 @@ export function loopCatcher() {
         if (n === 3 || e === 3) hits.push(c.name);
       });
       if (!hits.length) return undefined;
-      return `You're repeating ${[...new Set(hits)].join(", ")}; change approach or tell the user what's blocking.`;
+      return `You're repeating ${[...new Set(hits)].join(", ")}. Answer now with what you have, or tell the user what's blocking.`;
     },
   };
+}
+
+/** Does `part` carry most (70%+) of the words of `whole`? */
+export function mostOf(part: string, whole: string): boolean {
+  const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const w = words(whole), p = words(part);
+  return w.size > 0 && [...w].filter((x) => p.has(x)).length / w.size >= 0.7;
 }
 
 // ---- A checklist for long jobs, shown beside the steps ----
@@ -272,7 +290,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some((b) => TOOL_SKILLS[k](b) && canDo(b).length === 1);
   const searchKey = !!(await webSecrets.get());
   const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
-  const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? UTILITY_TOOLS : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  // Server health is the machines bot's job when there is one: with both, Gork checked and also handed off.
+  const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
+  const tools = [...webTools(searchKey), ...memoryTools, ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -366,7 +386,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
     if (call.name === "drive" && own("files")) return runDriveTool(now, call, o.conversationId, card);
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
-    if (call.name === "server_health" && own("tools")) return short(await runHealth());
+    if (call.name === "server_health" && tools.includes(healthTool)) return short(await runHealth());
     if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call, { browser: own("browser"), cache: webCache })); // page text is big: the saved reply keeps a short version
     if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
     if (call.name === "search_chats") return { result: runSearchChats(db, call) };
@@ -526,7 +546,10 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[]): Promise<{ res
   if (!target) return { result: `Error: no bot "${args.bot}". Use one of: ${bots.map((b) => b.id).join(", ")}` };
   // The bot gets the user's own message, word for word (and its files): Gork only picks who handles it.
   const asked = o.db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user");
-  const part = typeof (args as any).part === "string" ? (args as any).part.trim().slice(0, 4000) : "";
+  const given = typeof (args as any).part === "string" ? (args as any).part.trim().slice(0, 4000) : "";
+  // A "part" that is most of the message is the whole message: the bot gets it as written, and its answer is the reply
+  // (no extra model call for Gork to reword it).
+  const part = given && !mostOf(given, asked?.content ?? "") ? given : "";
   const task = part || (asked?.content.trim() ?? "");
   if (!task && !asked?.files?.length) return { result: "Error: there's no user message to hand over" };
   // Don't hand work to a bot that lacks the tools for it.

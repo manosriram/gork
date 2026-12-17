@@ -9,7 +9,7 @@ const fn = (name: string, description: string, properties: Record<string, object
 });
 
 export const everydayTools: Tool[] = [
-  fn("calculate", "Work out arithmetic exactly; use it instead of doing sums in your head. Supports + - * / % ^, parentheses, sqrt, abs, round, floor, ceil, ln, log, sin, cos, tan, pi, e.", {
+  fn("calculate", "Work out arithmetic exactly: long numbers, decimals, compound percentages, functions. Small sums you can do at a glance (17 × 23, 12% of 250) don't need it. Supports + - * / % ^, parentheses, sqrt, abs, round, floor, ceil, ln, log, sin, cos, tan, pi, e.", {
     expression: { type: "string", description: 'e.g. "(1249.50 + 380) * 0.18" or "sqrt(2)^10"' },
   }, ["expression"]),
   fn("convert_units", "Convert an amount between units (length, weight, volume, area, speed, temperature, data, time) or currencies (3-letter codes like INR, USD, EUR, at today's rate).", {
@@ -22,7 +22,7 @@ export const everydayTools: Tool[] = [
     time: { type: "string", description: 'A time to convert, "HH:MM" or "YYYY-MM-DD HH:MM" (optional; default now)' },
     from: { type: "string", description: "The zone that time is in (default: the server's zone)" },
   }, ["zones"]),
-  fn("weather", "Current weather and the daily forecast for a place.", {
+  fn("weather", "Current weather and the daily forecast for a place, in one call: today's weather and the next days both come back, so don't call it twice for one place.", {
     place: { type: "string", description: "A city or town name" },
     days: { type: "number", description: "Days of forecast, 1-7 (default 3)" },
   }, ["place"]),
