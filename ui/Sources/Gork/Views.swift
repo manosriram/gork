@@ -347,7 +347,7 @@ struct ChatView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
-                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
+                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
                                 }
                                 .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
                                 .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -1017,7 +1017,7 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true, taskId: card.task_id) }
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -1063,7 +1063,7 @@ struct ApprovalPrompts: View {
                             .buttonStyle(IconButton()).help("Open its chat")
                     }
                     CommandText(command: a.command, email: a.kind != nil)
-                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
+                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
                 }
                 .padding(14)
                 .frame(width: 360, alignment: .leading)
@@ -1091,8 +1091,10 @@ struct ApprovalButtons: View {
     var kind: String?
     var options: [String]? = nil // a question: one button per choice
     var allowOther = false
+    var taskId: Int? = nil // a task run's question: offer to remember the answer for every run
     @State private var answered = false
     @State private var other = ""
+    @State private var remember = true
 
     private var labels: (String, String) {
         switch kind {
@@ -1111,19 +1113,28 @@ struct ApprovalButtons: View {
     private var question: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(options ?? [], id: \.self) { o in
-                Button(o) { answered = true; root.answer(id, true, answer: o) }.buttonStyle(SecondaryButton(height: 32))
+                Button(o) { reply(o) }.buttonStyle(SecondaryButton(height: 32))
             }
             if allowOther {
                 HStack(spacing: 6) {
                     TextField("Something else…", text: $other).textFieldStyle(.roundedBorder)
-                        .onSubmit { if !other.trimmingCharacters(in: .whitespaces).isEmpty { answered = true; root.answer(id, true, answer: other) } }
-                    Button("Send") { answered = true; root.answer(id, true, answer: other) }
+                        .onSubmit { if !other.trimmingCharacters(in: .whitespaces).isEmpty { reply(other) } }
+                    Button("Send") { reply(other) }
                         .buttonStyle(PrimaryButton(height: 32)).disabled(other.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            }
+            if taskId != nil {
+                Toggle("Remember for every run of this task", isOn: $remember)
+                    .toggleStyle(.checkbox).font(.ui(size: TextSize.meta))
             }
             Button("Skip") { answered = true; root.answer(id, false) }.buttonStyle(.plain).foregroundStyle(.secondary).pointerCursor()
         }
         .disabled(answered)
+    }
+
+    private func reply(_ text: String) {
+        answered = true
+        root.answer(id, true, answer: text, remember: taskId != nil && remember)
     }
 
     private var yesNo: some View {

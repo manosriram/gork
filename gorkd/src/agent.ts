@@ -36,7 +36,7 @@ const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in t
 When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots fit, pick the one whose description fits best.
 Having the tools yourself doesn't make a request yours: when a bot's name or description names what the request is about (texts on the phone → the phone bot, the homelab → the homelab bot), delegate to it. This never moves your own work: looking things up (news, scores, facts, weather) and anything you can write yourself (plans, itineraries, advice) stay with you.
-Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, reminders).
+Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
 When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate.
@@ -61,7 +61,8 @@ type TurnOpts = {
   send: Send;
   signal?: AbortSignal;
   trace?: Trace;
-  scheduled?: boolean; // a task run: the bot can notify the user mid-run
+  scheduled?: boolean; // a task run: the bot can notify the user mid-run, and ask them
+  taskId?: number; // that run's task: an answer to its question can become one of the task's rules
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -299,7 +300,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
   if (longJobs) tools.push(planTool, askTool);
-  if (o.scheduled) tools.push(notifyTool);
+  if (o.scheduled) tools.push(notifyTool, ...(longJobs ? [] : [askTool])); // a run that holds back asks instead of skipping
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -401,7 +402,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       return { result: r.result, task: r.card };
     }
     if (call.name === "notify" && o.scheduled) return { result: runNotify(now, call, o.conversationId) };
-    if (call.name === "ask_user" && longJobs) return runAskUser(now, call, o.conversationId, card);
+    if (call.name === "ask_user" && (longJobs || o.scheduled)) return runAskUser(now, call, o.conversationId, card, o.taskId);
     if (call.name === "update_plan" && longJobs) {
       const r = readPlan(call);
       if (typeof r === "string") return { result: r };

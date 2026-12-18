@@ -184,7 +184,7 @@ test("a scheduled run can notify the user without ending the run", async () => {
   db.addMessage(convo.id, "user", "Scheduled task: check the disk");
   const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, scheduled: true });
   off();
-  expect(tools.at(-1)).toBe("notify");
+  expect(tools.slice(-2)).toEqual(["notify", "ask_user"]); // a scheduled run can also ask instead of skipping
   expect(seen).toEqual([{ type: "notify", title: "Disk at 93%", body: "/ on homelab is nearly full", urgent: true, bot_id: "homelab", conversation_id: convo.id }]);
   expect(message!.content).toBe("Checked.");
   expect(message!.steps![0]).toMatchObject({ label: "Notified you (urgent)", detail: "Disk at 93%" });
