@@ -205,9 +205,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: (req) => (db.bot(req.params.id) ? json(db.conversations(req.params.id)) : bad("Unknown bot", 404)),
         POST: async (req) => {
           if (!db.bot(req.params.id)) return bad("Unknown bot", 404);
-          const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
+          const body = (await req.json().catch(() => null)) as { title?: unknown; incognito?: unknown } | null;
           const title = typeof body?.title === "string" && body.title.trim() ? body.title.trim().slice(0, 60) : undefined;
-          return json(db.createConversation(req.params.id, title), 201);
+          return json(db.createConversation(req.params.id, title, body?.incognito === true), 201);
         },
       },
 
@@ -289,6 +289,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return new Response(stream, {
             headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
           });
+        },
+      },
+
+      "/api/conversations/:id": {
+        // Closing an incognito chat erases it (a reply still going is stopped first). Ordinary chats aren't deleted here.
+        DELETE: (req) => {
+          const id = Number(req.params.id);
+          running.get(id)?.abort();
+          return db.eraseIncognito(id) ? json({ ok: true }) : bad("No incognito chat with that id", 404);
         },
       },
 
@@ -686,6 +695,10 @@ if (import.meta.main) {
   const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
   console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   warmUp(db);
+  // Incognito chats the app couldn't erase (killed, or offline when closed) go once nothing's been said for half an hour.
+  const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) db.eraseIncognito(id); };
+  sweep();
+  setInterval(sweep, 5 * 60_000);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
   const self: Tailnet | null = process.env.GORK_REMOTE === "0" ? null : await tailnet();
   if (self) {
