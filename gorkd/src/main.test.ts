@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer, firstJson } from "./main";
+import { taskStore } from "./tasks";
 
 const sse = (parts: string[]) =>
   new ReadableStream({
@@ -574,4 +575,22 @@ test("a short follow-up split across two bots keeps each bot's part", async () =
   s.stop(true);
   const ds = mdb.messages(convo.id).at(-1)!.delegations!;
   expect(ds.map((x) => [x.task, x.part])).toEqual([["check its logs", true], ["mail me", true]]);
+});
+
+test("answering a task run's question with remember adds it to that task's rules; the app can edit rules and the next-run note", async () => {
+  const t = taskStore(db).create({ bot_id: "gork", title: "Refresh", prompt: "Roll out images", action: "run", cron: "0 3 * * *", run_at: null, next_run_at: null });
+  const q = pendingAsks.ask({ bot_id: "gork", bot_name: "Gork", command: "Restart immich?", reason: "Needs your choice", kind: "question", options: ["Yes", "No"], allow_other: true, task_id: t.id, conversation_id: 1 });
+  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: "Yes, nights are fine", remember: true })).status).toBe(200);
+  expect(await q.reply).toBe("Yes, nights are fine");
+  expect(taskStore(db).task(t.id)!.rules).toBe('Asked "Restart immich?": Yes, nights are fine');
+  // Without remember nothing is saved.
+  const q2 = pendingAsks.ask({ bot_id: "gork", bot_name: "Gork", command: "Prune?", reason: "", kind: "question", options: ["Yes", "No"], task_id: t.id, conversation_id: 1 });
+  await call(`/approvals/${q2.approval.id}`, "POST", { answer: "No" });
+  expect(taskStore(db).task(t.id)!.rules).toBe('Asked "Restart immich?": Yes, nights are fine');
+
+  const res = await call(`/tasks/${t.id}`, "PUT", { rules: " Restarts are fine \n\nNever touch postgres", next_note: "Prune too" });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ rules: "Restarts are fine\nNever touch postgres", next_note: "Prune too" });
+  expect((await call(`/tasks/${t.id}`, "PUT", { next_note: "" }).then((r) => r.json())).next_note).toBeNull();
+  expect((await call(`/tasks/${t.id}`, "PUT", { rules: 5 })).status).toBe(400);
 });

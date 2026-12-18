@@ -211,7 +211,10 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("tasks", "until_at", "INTEGER");
   addColumn("tasks", "last_result", "TEXT");
   addColumn("task_runs", "quiet", "INTEGER NOT NULL DEFAULT 0"); // a watch check that found nothing new: no notification
-  addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0"); // off the lists and out of search; erased when closed or left idle
+  addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0");
+  // A task's rules (one per line, used on every run) and a note for its next run only.
+  addColumn("tasks", "rules", "TEXT NOT NULL DEFAULT ''");
+  addColumn("tasks", "next_note", "TEXT"); // off the lists and out of search; erased when closed or left idle
 
   db.run(
     "INSERT OR IGNORE INTO bots (id, name, persona, tone, shape, mood, is_master) VALUES ('gork', 'Gork', ?, '#FF9F5A', 'blob', 'happy', 1)",

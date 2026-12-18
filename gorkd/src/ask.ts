@@ -24,7 +24,7 @@ export const askTool: Tool = {
 };
 
 /** Asks and waits; the result tells the model what the user chose, or that they skipped. */
-export async function runAskUser(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
+export async function runAskUser(bot: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void, taskId?: number): Promise<{ result: string; card?: ShellCard }> {
   let a: Record<string, any>;
   try {
     a = JSON.parse(call.arguments || "{}");
@@ -36,8 +36,8 @@ export async function runAskUser(bot: Bot, call: ToolCall, conversationId: numbe
   if (!question) return { result: "Error: question is required" };
   if (options.length < 2 && !a.allow_other) return { result: "Error: give at least 2 options, or allow_other for a free answer" };
   const allow_other = a.allow_other === true;
-  const c: ShellCard = { id: call.id, kind: "question", command: question, reason: "Needs your choice", status: "pending", options, allow_other };
-  const { approval, reply } = approvals.ask({ bot_id: bot.id, bot_name: bot.name, command: question, reason: "Needs your choice", kind: "question", options, allow_other, conversation_id: conversationId });
+  const c: ShellCard = { id: call.id, kind: "question", command: question, reason: "Needs your choice", status: "pending", options, allow_other, task_id: taskId };
+  const { approval, reply } = approvals.ask({ bot_id: bot.id, bot_name: bot.name, command: question, reason: "Needs your choice", kind: "question", options, allow_other, task_id: taskId, conversation_id: conversationId });
   card({ ...c, approval: approval.id });
   const answer = await reply;
   // An app from before ask_user can only say yes: that's not a choice.

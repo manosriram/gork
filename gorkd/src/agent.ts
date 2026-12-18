@@ -61,7 +61,8 @@ type TurnOpts = {
   send: Send;
   signal?: AbortSignal;
   trace?: Trace;
-  scheduled?: boolean; // a task run: the bot can notify the user mid-run
+  scheduled?: boolean; // a task run: the bot can notify the user mid-run, and ask them
+  taskId?: number; // that run's task: an answer to its question can become one of the task's rules
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -299,7 +300,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
   if (longJobs) tools.push(planTool, askTool);
-  if (o.scheduled) tools.push(notifyTool);
+  if (o.scheduled) tools.push(notifyTool, ...(longJobs ? [] : [askTool])); // a run that holds back asks instead of skipping
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -401,7 +402,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       return { result: r.result, task: r.card };
     }
     if (call.name === "notify" && o.scheduled) return { result: runNotify(now, call, o.conversationId) };
-    if (call.name === "ask_user" && longJobs) return runAskUser(now, call, o.conversationId, card);
+    if (call.name === "ask_user" && (longJobs || o.scheduled)) return runAskUser(now, call, o.conversationId, card, o.taskId);
     if (call.name === "update_plan" && longJobs) {
       const r = readPlan(call);
       if (typeof r === "string") return { result: r };

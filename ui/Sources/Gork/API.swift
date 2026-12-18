@@ -138,6 +138,7 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var kind: String? = nil // "email" for email actions; "question" for ask_user
     var options: [String]? = nil // question: the choices
     var allow_other: Bool? = nil // question: the user may write their own answer
+    var task_id: Int? = nil // question from a task's run: its answer can be remembered for every run
     var at: Int? = nil // where in the reply's text the call happened (UTF-16 offset); nil = after the text
 }
 
@@ -153,6 +154,7 @@ struct Approval: Codable, Hashable, Identifiable {
     var kind: String? = nil
     var options: [String]? = nil // a question (ask_user): answered with one of these
     var allow_other: Bool? = nil
+    var task_id: Int? = nil // asked during a task's run
 }
 
 /// Shown in chat when a bot schedules something.
@@ -195,6 +197,8 @@ struct GorkTask: Codable, Hashable, Identifiable {
     let when: String
     let last: TaskRun?
     let running: Bool
+    var rules: String? = nil // what the user said is OK, one per line; used on every run
+    var next_note: String? = nil // for the next run only
 
     var isOn: Bool { enabled == 1 }
     var repeats: Bool { cron != nil }

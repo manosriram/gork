@@ -225,13 +225,15 @@ final class RootModel: ObservableObject {
         }
     }
 
-    func answer(_ approvalId: String, _ approve: Bool, answer: String? = nil) {
+    /// `remember`: a task run's question; its answer becomes one of the task's rules.
+    func answer(_ approvalId: String, _ approve: Bool, answer: String? = nil, remember: Bool = false) {
         approvals.removeAll { $0.id == approvalId }
         Task {
             do {
                 // A question is answered with the choice; anything else is a yes or no.
                 if let answer {
-                    let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["answer": answer])
+                    struct Answer: Encodable { let answer: String; let remember: Bool }
+                    let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: Answer(answer: answer, remember: remember))
                     return
                 }
                 let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["approve": approve])
