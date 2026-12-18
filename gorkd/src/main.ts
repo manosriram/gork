@@ -696,6 +696,8 @@ if (import.meta.main) {
     } catch (e) {
       console.log(`Not listening on the tailnet: ${(e as Error).message}`);
     }
+  } else if (process.env.GORK_REMOTE !== "0") {
+    console.log("Not listening on the tailnet: Tailscale isn't running");
   }
   // Take the Gork Chrome down with us.
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => closeBrowser().finally(() => process.exit(0)));

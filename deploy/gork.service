@@ -12,7 +12,8 @@ Environment=GORK_BROWSER_LOCALE=en-IN
 WorkingDirectory=/var/lib/gork
 ExecStart=/usr/local/bin/bun /opt/gork/src/main.ts
 # Tailscale may still be coming up at boot: gorkd only checks once, so wait for its tailnet address first.
-ExecStartPre=/bin/sh -c 'for i in $(seq 60); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 1; done; exit 0'
+# `tailscale ip -4` answers from saved state before Tailscale is up, so wait for BackendState Running instead.
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do tailscale status --json 2>/dev/null | grep -q "\"BackendState\": \"Running\"" && exit 0; sleep 1; done; exit 0'
 Restart=always
 RestartSec=3
 
