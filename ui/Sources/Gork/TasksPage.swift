@@ -250,12 +250,18 @@ struct TasksPage: View {
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
-            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
+            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
+            let prompt = Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
                 .font(.ui(size: TextSize.body)).lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+            ViewThatFits(in: .vertical) {
+                prompt
+                ScrollView { prompt }.scrollIndicators(.automatic)
+            }
+            .frame(maxHeight: 220)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             HStack(spacing: 8) {
                 Button {
                     Task {
