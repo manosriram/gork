@@ -393,7 +393,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     }
 }
 
-/** The bot you're talking to and what it's doing (tap for past chats), then browser, new chat, tasks and settings. */
+/** The bot you're talking to and what it's doing (tap for past chats), then new chat and one menu: incognito, past chats, tasks, browser and settings. */
 @Composable
 private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean,
                     incognito: Boolean, onIncognito: () -> Unit, onNew: () -> Unit) {
@@ -410,12 +410,21 @@ private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser:
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ClayIconButton(Icons.Outlined.Language, "Browser", onBrowser, size = 42.dp)
-            ClayIconButton(Icons.Outlined.VisibilityOff, if (incognito) "Close incognito chat" else "Incognito chat", onIncognito, size = 42.dp, filled = incognito, enabled = newEnabled)
-            ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 42.dp, enabled = newEnabled)
-            ClayIconButton(Icons.Outlined.Schedule, "Tasks", onTasks, size = 42.dp)
-            ClayIconButton(Icons.Outlined.Settings, "Settings", onSettings, size = 42.dp)
+        // New chat, then one menu for the rest, so the bar stays calm.
+        ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 42.dp, enabled = newEnabled)
+        Spacer(Modifier.width(6.dp))
+        Box {
+            var open by remember { mutableStateOf(false) }
+            ClayIconButton(Icons.Outlined.MoreVert, "Menu", { open = true }, size = 42.dp)
+            DropdownMenu(open, { open = false }) {
+                fun pick(f: () -> Unit) = { open = false; f() }
+                DropdownMenuItem({ Text(if (incognito) "Close incognito chat" else "Incognito chat") }, pick(onIncognito), leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, enabled = newEnabled)
+                DropdownMenuItem({ Text("Past chats") }, pick(onHistory), leadingIcon = { Icon(Icons.Outlined.History, null) }, enabled = bot != null)
+                DropdownMenuItem({ Text("Tasks") }, pick(onTasks), leadingIcon = { Icon(Icons.Outlined.Schedule, null) })
+                HorizontalDivider()
+                DropdownMenuItem({ Text("Browser") }, pick(onBrowser), leadingIcon = { Icon(Icons.Outlined.Language, null) })
+                DropdownMenuItem({ Text("Settings") }, pick(onSettings), leadingIcon = { Icon(Icons.Outlined.Settings, null) })
+            }
         }
     }
 }
