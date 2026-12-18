@@ -148,6 +148,7 @@ export function openDb(path: string, { starters = false } = {}) {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
+  db.run("PRAGMA secure_delete = ON"); // deleted rows (an erased incognito chat) are zeroed in the file, not just unlinked
   db.run(`CREATE TABLE IF NOT EXISTS bots (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, persona TEXT NOT NULL,
     tone TEXT NOT NULL, shape TEXT NOT NULL, mood TEXT NOT NULL, character TEXT NOT NULL DEFAULT 'none',
@@ -280,10 +281,17 @@ export function openDb(path: string, { starters = false } = {}) {
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>
       db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,
-    /** Erases an incognito chat and the chats it handed work to. Ordinary chats are kept: false. */
+    /** Erases an incognito chat and the chats it handed work to, and says which chats went and the files they held
+     *  (for the caller to delete). Ordinary chats are kept: null. */
     eraseIncognito: (id: number) => {
-      const ids = [id, ...(db.query("SELECT json_extract(d.value, '$.conversation_id') AS c FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.conversation_id = ?").all(id) as { c: number }[]).map((r) => r.c)];
-      return db.run(`DELETE FROM conversations WHERE incognito = 1 AND id IN (${ids.map(() => "?").join(",")})`, ids).changes > 0;
+      const found = [id, ...(db.query("SELECT json_extract(d.value, '$.conversation_id') AS c FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.conversation_id = ?").all(id) as { c: number }[]).map((r) => r.c)];
+      const marks = found.map(() => "?").join(",");
+      const ids = (db.query(`SELECT id FROM conversations WHERE incognito = 1 AND id IN (${marks})`).all(...found) as { id: number }[]).map((r) => r.id);
+      if (!ids.includes(id)) return null;
+      const files = (db.query(`SELECT json_extract(f.value, '$.url') AS u FROM messages m, json_each(m.meta, '$.files') f WHERE m.conversation_id IN (${ids.map(() => "?").join(",")})`).all(...ids) as { u: string | null }[]).flatMap((r) => (r.u ? [r.u] : []));
+      db.run(`DELETE FROM conversations WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
+      db.run("PRAGMA wal_checkpoint(TRUNCATE)"); // the WAL keeps old copies of the pages too
+      return { ids, files };
     },
     /** Incognito chats with nothing said for `ms`: the app was closed without erasing them. */
     idleIncognito: (ms: number) =>

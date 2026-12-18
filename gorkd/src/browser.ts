@@ -105,6 +105,13 @@ export async function closeBrowser() {
   if (c) await (await c).close().catch(() => {});
 }
 
+/** Closes every tab of a conversation and forgets what it had (an erased incognito chat). */
+export async function closeTabs(conversationId: number) {
+  const tabs = tabSets.get(conversationId) ?? [];
+  for (const m of [pages, tabSets, notes, saving, fetched, shots]) m.delete(conversationId);
+  await Promise.all(tabs.map((p) => p.close().catch(() => {})));
+}
+
 async function pageFor(conversationId: number): Promise<Page> {
   clearTimeout(idle);
   idle = setTimeout(closeBrowser, browserConfig.idleMs);

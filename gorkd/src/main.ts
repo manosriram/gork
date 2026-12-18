@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
@@ -10,7 +10,7 @@ import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
-import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser } from "./browser";
+import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
 import { approvals } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
@@ -81,6 +81,20 @@ function guardRoutes<T extends Record<string, any>>(guard: Guard | undefined, ro
   for (const [path, r] of Object.entries(routes))
     out[path] = typeof r === "function" ? wrap(r) : Object.fromEntries(Object.entries(r).map(([m, h]) => [m, wrap(h as any)]));
   return out as T;
+}
+
+/** Erases an incognito chat and everything it left: replies still going, its hand-offs, attached and fetched
+ *  files, and its browser tabs. False when there's no such incognito chat. */
+export function eraseIncognito(db: Db, id: number) {
+  running.get(id)?.abort();
+  const gone = db.eraseIncognito(id);
+  if (!gone) return false;
+  for (const url of gone.files) {
+    const f = fileAt(url);
+    if (f) for (const path of [f.path, f.path + ".gork.txt"]) rmSync(path, { force: true });
+  }
+  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); }
+  return true;
 }
 
 export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard }) {
@@ -293,11 +307,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       "/api/conversations/:id": {
-        // Closing an incognito chat erases it (a reply still going is stopped first). Ordinary chats aren't deleted here.
+        // Closing an incognito chat erases it, with its files and browser tabs. Ordinary chats aren't deleted here.
         DELETE: (req) => {
           const id = Number(req.params.id);
-          running.get(id)?.abort();
-          return db.eraseIncognito(id) ? json({ ok: true }) : bad("No incognito chat with that id", 404);
+          return eraseIncognito(db, id) ? json({ ok: true }) : bad("No incognito chat with that id", 404);
         },
       },
 
@@ -696,7 +709,7 @@ if (import.meta.main) {
   console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   warmUp(db);
   // Incognito chats the app couldn't erase (killed, or offline when closed) go once nothing's been said for half an hour.
-  const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) db.eraseIncognito(id); };
+  const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) eraseIncognito(db, id); };
   sweep();
   setInterval(sweep, 5 * 60_000);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
