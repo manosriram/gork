@@ -12,11 +12,14 @@ struct AvatarView: View {
     var idle = true
     /// Only blink, even while working (the sidebar): no working motion.
     var blinkOnly = false
+    /// Set for a bot's avatar: it washes out to grey while that bot's chat is incognito.
+    var botId: String?
+    @ObservedObject private var incognito = Incognito.shared
 
     init(bot: Bot, size: CGFloat, working: Bool = false, waiting: Bool = false, idle: Bool = true, blinkOnly: Bool = false) {
         // Waiting on your OK is not working: the bot rests (the sidebar's amber dot says why).
         self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, master: bot.isMaster, size: size, working: working && !waiting)
-        self.idle = idle; self.blinkOnly = blinkOnly
+        self.idle = idle; self.blinkOnly = blinkOnly; self.botId = bot.id
     }
 
     init(tone: String, shape: String, mood: String, master: Bool = false, size: CGFloat, working: Bool = false) {
@@ -25,7 +28,7 @@ struct AvatarView: View {
 
     var body: some View {
         ClayAvatar(tone: Clay.tone(tone, master: master), shape: master ? "circle" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
-                   size: size, working: working && !blinkOnly, idle: idle || working)
+                   size: size, working: working && !blinkOnly, idle: idle || working, incognito: botId.map(incognito.bots.contains) ?? false)
     }
 }
 
