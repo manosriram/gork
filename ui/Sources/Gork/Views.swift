@@ -471,63 +471,49 @@ struct ChatView: View {
             }
             .layoutPriority(1) // the name shortens before it disappears
             Spacer(minLength: 16)
-            // The bots' browser, live and clickable, working or idle: this chat's tab if it has one, else the last used.
-            // Pulses while a bot in this chat is using it.
+            // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
             let chatPage = model.pageChat == model.current ? model.page : nil
-            Button {
-                if let chatPage { BrowserViewer.shared.show(chatPage, nil) }
-                Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
-                openWindow(id: "browser")
-            } label: {
-                GlyphView(glyph: .browser)
-                    .overlay(alignment: .topTrailing) {
-                        if model.sending && chatPage != nil { PulseDot().offset(x: 4, y: -3) }
-                    }
-            }
-            .buttonStyle(IconButton())
-            .help(model.sending && chatPage != nil ? "The bot is using the browser: open it" : "Open the browser")
-            .accessibilityLabel("Open the browser")
-            // This chat's title is the label of the past-chats menu, so it reads as "which chat am I in".
+            Button(action: model.newChat) { GlyphView(glyph: .compose) }
+                .buttonStyle(IconButton()).help("New chat (⌘N)").accessibilityLabel("New chat").keyboardShortcut("n")
             Menu {
-                // The quick bar's chat for this bot sits on top, marked: it's in use more than its age says.
-                let quick = QuickModel.quickChats[bot.id]
-                if let c = model.conversations.first(where: { $0.id == quick }) {
-                    Button { Task { await model.open(c.id) } } label: { Label(c.title, systemImage: "bolt.fill") }
-                    Divider()
-                }
-                ForEach(model.conversations.filter { $0.id != quick }) { c in
-                    Button(c.title) { Task { await model.open(c.id) } }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    GlyphView(glyph: .history)
-                    if model.current != nil {
-                        Text(model.title).font(.ui(size: TextSize.label, weight: .medium)).lineLimit(1).frame(maxWidth: 200, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                        Image(systemName: "chevron.down").font(.ui(size: TextSize.glyph, weight: .bold))
+                Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.sending)
+                Menu("Past chats") {
+                    // The quick bar's chat for this bot sits on top, marked: it's in use more than its age says.
+                    let quick = QuickModel.quickChats[bot.id]
+                    if let c = model.conversations.first(where: { $0.id == quick }) {
+                        Button { Task { await model.open(c.id) } } label: { Label(c.title, systemImage: "bolt.fill") }
+                        Divider()
+                    }
+                    ForEach(model.conversations.filter { $0.id != quick }) { c in
+                        Button(c.title) { Task { await model.open(c.id) } }
                     }
                 }
+                .disabled(model.conversations.isEmpty)
+                Divider()
+                Button(model.sending && chatPage != nil ? "Browser (in use)" : "Browser") {
+                    if let chatPage { BrowserViewer.shared.show(chatPage, nil) }
+                    Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
+                    openWindow(id: "browser")
+                }
+                Button("Edit \(bot.name)…") { root.editor = .init(bot: bot) }
+            } label: {
+                Image(systemName: "ellipsis").font(.ui(size: TextSize.body, weight: .semibold))
+                    .overlay(alignment: .topTrailing) {
+                        if model.sending && chatPage != nil { PulseDot().offset(x: 6, y: -5) }
+                    }
             }
             .menuStyle(.button)
-            .buttonStyle(PillButton())
+            .buttonStyle(IconButton())
             .menuIndicator(.hidden)
             .fixedSize()
-            .disabled(model.conversations.isEmpty)
-            .help("Past chats")
-            .accessibilityLabel(model.current != nil ? "Past chats, now in \(model.title)" : "Past chats")
+            .help("Incognito, past chats, browser, edit")
+            .accessibilityLabel("Chat menu")
             .pointerCursor()
-            Button(action: model.toggleIncognito) {
-                Image(systemName: model.incognito ? "eye.slash.fill" : "eye.slash").font(.ui(size: 14, weight: .semibold))
-                    .foregroundStyle(model.incognito ? t.bg : t.muted)
-                    .frame(width: 30, height: 30)
-                    .background(model.incognito ? t.ink : .clear, in: Circle())
+            // Menu items don't take shortcuts while the menu is closed: this keeps ⇧⌘N working.
+            .background {
+                Button("", action: model.toggleIncognito).keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(model.sending).opacity(0).accessibilityHidden(true)
             }
-            .buttonStyle(IconButton()).disabled(model.sending)
-            .help(model.incognito ? "Close this incognito chat: it's erased" : "Incognito chat: not saved, and erased when you close it")
-            .accessibilityLabel(model.incognito ? "Close incognito chat" : "Incognito chat").keyboardShortcut("n", modifiers: [.command, .shift])
-            Button(action: model.newChat) { GlyphView(glyph: .compose) }
-                .buttonStyle(IconButton()).help("New chat").accessibilityLabel("New chat").keyboardShortcut("n")
-            Button { root.editor = .init(bot: bot) } label: { GlyphView(glyph: .settings) }
-                .buttonStyle(IconButton()).help("Edit \(bot.name)").accessibilityLabel("Edit \(bot.name)")
         }
         .padding(.leading, 28).padding(.trailing, 20)
         .frame(height: 64)
