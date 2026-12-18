@@ -140,6 +140,9 @@ object Clay {
         else -> drawCircle(brush, 100f, Offset.Zero)
     }
 
+    /** Incognito: the bot washes out to plain grey, its face in dark ink. */
+    val incognito = Tone("Incognito", listOf("#F4F4F6", "#DCDCE1", "#C3C4CB", "#80828C"))
+
     /** The face is cut out, so it shows the ground behind. On a light ground that's pale on pale for the pastels:
      *  there it's painted in dark ink instead (Gork is a pastel too). */
     fun ink(tone: Tone, dark: Boolean): Color? =
@@ -175,10 +178,11 @@ object Clay {
 
 /** One clay avatar. Idle ones blink now and then; working ones bob and look around. */
 @Composable
-fun ClayAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier) {
+fun ClayAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier, incognito: Boolean = false) {
     val marks = remember(mood) { Clay.face(mood) }
     val dark = isSystemInDarkTheme()
-    val ink = Clay.ink(tone, dark)
+    val ink = if (incognito) (if (dark) null else hex("#26262C")) else Clay.ink(tone, dark)
+    val tone = if (incognito) Clay.incognito else tone
     var shut by remember { mutableStateOf(false) }
     LaunchedEffect(idle && size.value >= 30f) {
         shut = false

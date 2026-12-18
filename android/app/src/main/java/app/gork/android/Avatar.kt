@@ -17,11 +17,14 @@ fun Bot.clayTone() = Clay.tone(tone, isMaster)
 fun Bot.clayShape() = if (isMaster) "circle" else Clay.shape(shape)
 fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 
+/** Bots whose open chat is incognito: their avatars wash out to grey. */
+val LocalIncognito = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
+
 /** A bot's avatar (ClayAvatar.kt). Working bots bob and look around; the rest blink.
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
-    ClayAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier)
+    ClayAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier, incognito = bot.id in LocalIncognito.current)
 
 /** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
 fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {

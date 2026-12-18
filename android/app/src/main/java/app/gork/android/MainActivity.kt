@@ -130,6 +130,7 @@ class MainActivity : FragmentActivity() {
         if (lockOn() && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 60_000) locked.value = true
     }
     override fun onStop() { visible = false; stoppedAt = System.currentTimeMillis(); super.onStop() }
+    override fun onDestroy() { if (isFinishing) Incognito.eraseAll(); super.onDestroy() } // back out of the app: its incognito chats go
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("locked", locked.value) }
 
     private val locked = mutableStateOf(false)
@@ -178,8 +179,24 @@ class LiveHandoff(val d: Delegation) {
     val steps = mutableStateListOf<Step>()
 }
 
+/** Incognito chats still open on the server: erased when left, or when the app closes (gorkd sweeps any it misses). */
+object Incognito {
+    private val open = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    fun opened(id: Int) { open.add(id) }
+    fun erase(id: Int) { open.remove(id); scope.launch { runCatching { Api.obj("api/conversations/$id", "DELETE") } } }
+    fun eraseAll() = open.toList().forEach(::erase)
+}
+
 class ChatState {
     var conversation by mutableStateOf<Int?>(null)
+    var incognito by mutableStateOf(false) // this chat is erased when you leave it
+    /** Shows chat [id] (null: a new one), erasing the incognito chat it replaces. */
+    fun show(id: Int?, title: String = "New chat", incognito: Boolean = false) {
+        if (this.incognito) conversation?.let(Incognito::erase)
+        conversation = id; this.title = title; this.incognito = incognito
+        messages.clear(); error = null; loaded = true; hasOlder = false
+    }
     val handoffs = mutableStateListOf<LiveHandoff>()
     var title by mutableStateOf("New chat")
     var loaded by mutableStateOf(false) // an unloaded chat isn't an empty one
@@ -284,13 +301,13 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                 val id = l.pathSegments.firstOrNull()?.takeIf { b -> bots.any { it.id == b } } ?: sel ?: return@LaunchedEffect linkDone()
                 sel = id
                 chats.getOrPut(id) { ChatState() }.apply {
-                    if (l.getQueryParameter("new") != null && !busy) { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
+                    if (l.getQueryParameter("new") != null && !busy) show(null)
                     l.getQueryParameter("text")?.let { input = it }
                     focus = l.getQueryParameter("new") != null // Ask, not a tap on a bot
                     // gork://chat/<bot>?conversation=<id>: one past chat (search_chats links to them).
                     l.getQueryParameter("conversation")?.toIntOrNull()?.let { c ->
                         if (!busy) {
-                            conversation = c; title = "Chat"; loaded = true; error = null
+                            show(c, "Chat")
                             runCatching { messagePage(c) }.onSuccess { if (conversation == c) { messages.clear(); messages.addAll(it); hasOlder = it.size == PAGE } }
                         }
                     }
@@ -311,7 +328,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
         sel = botId
         val s = chats.getOrPut(botId) { ChatState() }
         if (s.busy) return
-        s.conversation = id; s.title = title; s.loaded = true // set now, so the chat doesn't load its latest one meanwhile
+        s.show(id, title) // set now, so the chat doesn't load its latest one meanwhile
         scope.launch {
             runCatching { messagePage(id) }
                 .onSuccess { if (s.conversation == id) { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE; s.error = null } }
@@ -336,7 +353,8 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             GorkWidgets.refresh(ctx)
                         }
                     }
-                    Page.Chat -> {
+                    // A bot whose open chat is incognito shows grey here.
+                    Page.Chat -> androidx.compose.runtime.CompositionLocalProvider(LocalIncognito provides chats.filterValues { it.incognito }.keys) {
                         val s = bot?.let { chats.getOrPut(it.id) { ChatState() } }
                         val working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }
                         val waiting = approvals.map { it.botName }.toSet()
@@ -347,10 +365,10 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             else -> Status.Ready
                         }
                         HomeBar(bot, status, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onTasks = { page = Page.Tasks },
-                            onSettings = { page = Page.Settings }, newEnabled = s?.busy == false) {
-                            s?.apply { conversation = null; title = "New chat"; messages.clear(); error = null; loaded = true }
-                        }
+                            onSettings = { page = Page.Settings }, newEnabled = s?.busy == false, incognito = s?.incognito == true,
+                            onIncognito = { s?.apply { show(null, incognito = !incognito) } }) { s?.show(null) }
                         BotStrip(bots, sel, working, waiting, pick = { sel = it }, edit = { editing = it; page = Page.Edit })
+                        if (s?.incognito == true) IncognitoNote()
                         if (bot == null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
@@ -376,7 +394,8 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
 
 /** The bot you're talking to and what it's doing (tap for past chats), then browser, new chat, tasks and settings. */
 @Composable
-private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean, onNew: () -> Unit) {
+private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean,
+                    incognito: Boolean, onIncognito: () -> Unit, onNew: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = bot != null, onClickLabel = "Past chats", onClick = onHistory).padding(4.dp),
@@ -392,11 +411,20 @@ private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser:
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ClayIconButton(Icons.Outlined.Language, "Browser", onBrowser, size = 42.dp)
+            ClayIconButton(Icons.Outlined.VisibilityOff, if (incognito) "Close incognito chat" else "Incognito chat", onIncognito, size = 42.dp, filled = incognito, enabled = newEnabled)
             ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 42.dp, enabled = newEnabled)
             ClayIconButton(Icons.Outlined.Schedule, "Tasks", onTasks, size = 42.dp)
             ClayIconButton(Icons.Outlined.Settings, "Settings", onSettings, size = 42.dp)
         }
     }
+}
+
+/** Under the bots while the chat is incognito. */
+@Composable
+private fun IncognitoNote() = Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Incognito: this chat isn't saved, and it's erased when you close it.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
 }
 
 /** Every bot in a row: tap to talk to it, long-press to edit it. A ring marks the one you're on; a dot, one working or waiting on you. */
@@ -620,7 +648,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
         s.busy = true; s.error = null; s.startedAt = System.currentTimeMillis()
         scope.launch {
             try {
-                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST").getInt("id").also { s.conversation = it; s.title = text.ifEmpty { files.joinToString { f -> f.name } }.take(40) }
+                val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST", JSONObject().put("incognito", s.incognito)).getInt("id").also { if (s.incognito) Incognito.opened(it); s.conversation = it; s.title = text.ifEmpty { files.joinToString { f -> f.name } }.take(40) }
                 Api.stream("api/conversations/$id/messages", JSONObject().put("content", text).put("attachments", org.json.JSONArray(files.map { it.json() }))).collect { e ->
                     e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
