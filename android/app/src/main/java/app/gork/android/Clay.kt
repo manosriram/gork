@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
@@ -47,6 +49,10 @@ fun ClayCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, radiu
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), content = content)
 }
 
+/** [f] with a light key tick first, so a tap is felt even when it's too quick to see. */
+@Composable
+fun tick(f: () -> Unit): () -> Unit { val h = LocalHapticFeedback.current; return { h.performHapticFeedback(HapticFeedbackType.VirtualKey); f() } }
+
 enum class ClayKind { Primary, Secondary, Tint, Danger, Quiet }
 
 /** A flat pill button that squishes a little when pressed. */
@@ -58,7 +64,7 @@ fun ClayButton(
     val cs = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) 0.96f else 1f, label = "press")
+    val scale by animateFloatAsState(if (down) 0.94f else 1f, label = "press")
     val shape = CircleShape
     val (bg, fg) = when (kind) {
         ClayKind.Primary -> cs.primary to cs.onPrimary
@@ -70,7 +76,7 @@ fun ClayButton(
     Box(
         modifier.scale(scale).heightIn(min = height).clip(shape).background(bg)
             .then(if (kind == ClayKind.Secondary) Modifier.border(1.dp, cs.outline, shape) else Modifier).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClick = tick(onClick))
             .padding(horizontal = if (height < 40.dp) 14.dp else 22.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -90,7 +96,7 @@ fun ClayIconButton(icon: ImageVector, label: String, onClick: () -> Unit, size: 
     Box(
         Modifier.scale(if (down) 0.93f else 1f).size(size)
             .clip(CircleShape).background(if (filled) cs.primary else if (down) cs.primaryContainer else Color.Transparent).graphicsLayer { alpha = if (enabled) 1f else 0.5f }
-            .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
+            .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = tick(onClick)),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(22.dp), tint = if (filled) cs.onPrimary else cs.onSurfaceVariant) }
 }
@@ -103,7 +109,7 @@ fun ClayChip(text: String, selected: Boolean, onClick: () -> Unit, icon: ImageVe
     Row(
         Modifier.clip(shape).background(if (selected) cs.primary else cs.surface)
             .then(if (selected) Modifier else Modifier.border(1.dp, cs.outline, shape))
-            .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+            .clickable(enabled = enabled, role = Role.Checkbox, onClick = tick(onClick)).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = if (selected) cs.onPrimary else cs.onSurface); Spacer(Modifier.width(5.dp)) }
@@ -121,7 +127,7 @@ fun ClaySegmented(options: List<Pair<String, String>>, selected: String, onSelec
             Box(
                 Modifier.weight(1f).clip(CircleShape)
                     .background(if (on) cs.surface else Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onSelect(id) }.padding(vertical = 10.dp),
+                    .clickable(role = Role.RadioButton, onClick = tick { onSelect(id) }).padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) cs.onSurface else cs.onSurfaceVariant, maxLines = 1) }
         }
@@ -134,7 +140,7 @@ fun ClaySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val x by animateDpAsState(if (checked) 21.dp else 3.dp, label = "knob")
     val track by animateColorAsState(if (checked) cs.primary else cs.outline, label = "track")
-    Box(Modifier.size(48.dp, 30.dp).clip(CircleShape).background(track).clickable(role = Role.Switch) { onChange(!checked) }) {
+    Box(Modifier.size(48.dp, 30.dp).clip(CircleShape).background(track).clickable(role = Role.Switch, onClick = tick { onChange(!checked) })) {
         Box(Modifier.offset(x = x, y = 3.dp).size(24.dp).background(cs.surface, CircleShape))
     }
 }

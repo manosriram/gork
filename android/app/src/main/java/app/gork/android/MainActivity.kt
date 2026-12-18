@@ -440,7 +440,7 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waitin
         items(bots, key = { it.id }) { b ->
             val on = b.id == sel
             Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = null, indication = null, onClickLabel = "Talk to ${b.name}", onLongClickLabel = "Edit ${b.name}",
-                onLongClick = { edit(b) }) { pick(b.id) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                onLongClick = { edit(b) }, onClick = tick { pick(b.id) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         // The ring hugs the bot's own shape: its silhouette in its colour, a gap of surface, then the bot.
