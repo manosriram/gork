@@ -898,14 +898,14 @@ private struct TextAndTime: Layout {
     }
 }
 
-/// "Pay rent · Repeats monthly…" card shown when a bot schedules something. Opens the Tasks page.
+/// "Pay rent · Repeats monthly…" card shown when a bot schedules something. Opens that task on the Tasks page.
 private struct TaskChip: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     let card: TaskCard
 
     var body: some View {
-        Button { root.route = .tasks } label: {
+        Button { root.open(task: card.id) } label: {
             HStack(spacing: Reply.gap) {
                 Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
                     .font(.ui(size: TextSize.body, weight: .semibold))

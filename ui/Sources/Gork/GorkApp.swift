@@ -150,6 +150,14 @@ final class RootModel: ObservableObject {
         route(to: b)
     }
 
+    /// A task for the Tasks page to select once it shows.
+    @Published var pendingTask: Int?
+
+    func open(task id: Int) {
+        pendingTask = id
+        route = .tasks
+    }
+
     /// Follows gorkd's event stream for as long as the app runs, reconnecting with backoff.
     func listen() async {
         Notifier.shared.onOpen = { [weak self] bot, conversation in
