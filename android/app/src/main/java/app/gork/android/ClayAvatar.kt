@@ -22,7 +22,10 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -128,16 +131,26 @@ object Clay {
         close()
     }
 
-    private fun DrawScope.body(shape: String, brush: Brush) = when (shape) {
-        "pebble" -> rotate(-8f, Offset.Zero) { drawOval(brush, Offset(-108f, -90f), Size(216f, 180f)) }
-        "squircle" -> drawPath(squircle, brush)
-        "capsule" -> drawRoundRect(brush, Offset(-82f, -106f), Size(164f, 212f), CornerRadius(82f))
-        "cloud" -> for ((x, y, r) in listOf(Triple(-58f, 22f, 52f), Triple(58f, 22f, 52f), Triple(-22f, -22f, 62f), Triple(30f, -30f, 56f), Triple(0f, 34f, 62f)))
-            drawCircle(brush, r, Offset(x, y))
-        // Rounded by stroking the outline with a wide round join over the fill.
-        "hexagon" -> { drawPath(hexagon, brush); drawPath(hexagon, brush, style = Stroke(34f, join = StrokeJoin.Round)) }
-        "droplet" -> drawPath(droplet, brush)
-        else -> drawCircle(brush, 100f, Offset.Zero)
+    /** pad > 0 grows the body by that many units all round (stroking every part of it), for a ring that hugs the shape. */
+    private fun DrawScope.body(shape: String, brush: Brush, pad: Float = 0f) {
+        fun both(draw: (DrawStyle) -> Unit) { draw(Fill); if (pad > 0) draw(Stroke(pad * 2, join = StrokeJoin.Round)) }
+        when (shape) {
+            "pebble" -> rotate(-8f, Offset.Zero) { both { drawOval(brush, Offset(-108f, -90f), Size(216f, 180f), style = it) } }
+            "squircle" -> both { drawPath(squircle, brush, style = it) }
+            "capsule" -> both { drawRoundRect(brush, Offset(-82f, -106f), Size(164f, 212f), CornerRadius(82f), style = it) }
+            "cloud" -> for ((x, y, r) in listOf(Triple(-58f, 22f, 52f), Triple(58f, 22f, 52f), Triple(-22f, -22f, 62f), Triple(30f, -30f, 56f), Triple(0f, 34f, 62f)))
+                both { drawCircle(brush, r, Offset(x, y), style = it) }
+            // Rounded by stroking the outline with a wide round join over the fill.
+            "hexagon" -> { drawPath(hexagon, brush); drawPath(hexagon, brush, style = Stroke(34f + pad * 2, join = StrokeJoin.Round)) }
+            "droplet" -> both { drawPath(droplet, brush, style = it) }
+            else -> both { drawCircle(brush, 100f, Offset.Zero, style = it) }
+        }
+    }
+
+    /** The body's silhouette in [color], grown by [pad] units: layered behind an avatar, a ring the shape of the bot. */
+    fun DrawScope.drawHalo(shape: String, color: Color, pad: Float) {
+        val k = size.minDimension / 224f
+        withTransform({ translate(size.width / 2, size.height / 2); scale(k, k, Offset.Zero) }) { body(shape, SolidColor(color), pad) }
     }
 
     /** Incognito: the bot washes out to plain grey, its face in dark ink. */
