@@ -66,6 +66,13 @@ final class TasksModel: ObservableObject {
         }
     }
 
+    /// Selects a task, switching to the tab it lives on.
+    func focus(_ id: Int) {
+        guard let task = tasks.first(where: { $0.id == id }) else { return }
+        tab = task.repeats ? .recurring : task.finished ? .done : .once
+        selected = id
+    }
+
     func loadRuns() async {
         guard let id = selected else { runs = []; return }
         runs = (try? await API.get("api/tasks/\(id)/runs")) ?? []
@@ -134,10 +141,11 @@ struct TasksPage: View {
         }
         .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
         .frame(maxWidth: 1100, maxHeight: .infinity, alignment: .topLeading)
-        .task(id: root.taskTick) { await m.load() }
+        .task(id: root.taskTick) { await m.load(); focusPending() }
+        .onChange(of: root.pendingTask) { focusPending() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
         .onChange(of: m.tab) {
-            m.selected = m.items(m.tab).first?.id
+            if !m.items(m.tab).contains(where: { $0.id == m.selected }) { m.selected = m.items(m.tab).first?.id }
         }
         .sheet(item: $editing) { task in
             ScheduleEditor(task: task) { changed in
@@ -184,6 +192,12 @@ struct TasksPage: View {
             }
         }
         .frame(maxWidth: .infinity).padding(.top, 70)
+    }
+
+    private func focusPending() {
+        guard m.loaded, let id = root.pendingTask else { return }
+        root.pendingTask = nil
+        m.focus(id)
     }
 
     private func row(_ task: GorkTask) -> some View {
@@ -236,12 +250,18 @@ struct TasksPage: View {
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
-            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
+            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
+            let prompt = Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
                 .font(.ui(size: TextSize.body)).lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+            ViewThatFits(in: .vertical) {
+                prompt
+                ScrollView { prompt }.scrollIndicators(.automatic)
+            }
+            .frame(maxHeight: 220)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             HStack(spacing: 8) {
                 Button {
                     Task {
@@ -476,7 +496,7 @@ struct TodayPanel: View {
             section("Coming up") {
                 if let up = today?.upcoming, !up.isEmpty {
                     ForEach(up) { task in
-                        Button { root.route = .tasks } label: {
+                        Button { root.open(task: task.id) } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 if let b = root.bot(task.bot_id) { AvatarView(bot: b, size: 24) }
                                 VStack(alignment: .leading, spacing: 2) {
