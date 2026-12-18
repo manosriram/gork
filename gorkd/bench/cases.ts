@@ -27,6 +27,7 @@ export const CASES: Case[] = [
   // Phone / Android.
   { id: "calendar", kind: "android", text: "what's on my calendar tomorrow?", bot: "android", expect: { tools: ["calendar_events"] } },
   { id: "texts", kind: "android", text: "any new text messages on my phone?", bot: "android" },
+  { id: "geo-remind", kind: "android", text: "when I reach Deepasri hospital, remind me to buy a keyboard", bot: "android", expect: { tools: ["android:phone_location_reminder"] } },
   // Browser.
   { id: "hn", kind: "browser", text: "open news.ycombinator.com in the browser and tell me the top 3 stories", bot: "browser-bot", expect: { tools: ["browser_open"] } },
   // Concierge (no tool skills: writing and planning).
