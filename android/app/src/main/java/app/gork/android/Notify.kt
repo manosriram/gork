@@ -54,6 +54,9 @@ class EventService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
+    // Swiping Gork away from recents closes its incognito chats.
+    override fun onTaskRemoved(rootIntent: Intent?) { Incognito.eraseAll(); super.onTaskRemoved(rootIntent) }
+
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     private fun handle(e: JSONObject) {

@@ -33,7 +33,7 @@ export function searchChats(db: Db, query: string, opts: { bot?: string; days?: 
       `SELECT m.id AS message_id, c.id AS conversation_id, c.title, c.bot_id, b.name AS bot_name, m.role, m.created_at,
               snippet(messages_fts, 0, '**', '**', '…', 24) AS snip
        FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid JOIN conversations c ON c.id = m.conversation_id LEFT JOIN bots b ON b.id = c.bot_id
-       WHERE messages_fts MATCH ? AND (? IS NULL OR c.bot_id = ?) AND m.created_at >= ?
+       WHERE messages_fts MATCH ? AND c.incognito = 0 AND (? IS NULL OR c.bot_id = ?) AND m.created_at >= ?
        ORDER BY bm25(messages_fts), m.id DESC LIMIT ?`,
     )
     .all(match, opts.bot ?? null, opts.bot ?? null, since, opts.limit ?? 8) as Hit[];

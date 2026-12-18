@@ -409,7 +409,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
   const sched = checkSchedule(args);
   if (typeof sched === "string") return { result: `Error: ${sched}` };
   // A watch is a run with a condition.
-  const t = store.create({ bot_id: owner, title, prompt: details, action: watch ? "run" : (args.action as Task["action"]), ...sched, conversation_id: conversationId ?? null, condition: watch ? condition : null, until_at });
+  const t = store.create({ bot_id: owner, title, prompt: details, action: watch ? "run" : (args.action as Task["action"]), ...sched, conversation_id: conversationId && !db.conversation(conversationId)?.incognito ? conversationId : null, condition: watch ? condition : null, until_at });
   const when = describe(t);
   return {
     result: `Scheduled #${t.id} "${t.title}": ${when}${watch ? `, watching for: ${condition}${until_at ? ` until ${fmtTime(until_at)}` : ""}` : ""}. Next: ${fmtTime(t.next_run_at!)}.`,

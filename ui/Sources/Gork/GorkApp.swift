@@ -572,6 +572,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windows.first?.makeKeyAndOrderFront(nil)
     }
 
+    /// Quitting erases the open incognito chats first (a couple of seconds at most; gorkd sweeps any left).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Incognito.shared.any else { return .terminateNow }
+        Task { @MainActor in
+            _ = await withTaskGroup(of: Void.self) { g in
+                g.addTask { await Incognito.shared.eraseAll() }
+                g.addTask { try? await Task.sleep(for: .seconds(2)) }
+                await g.next()
+                g.cancelAll()
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { sender.windows.first?.makeKeyAndOrderFront(nil) }
         return true

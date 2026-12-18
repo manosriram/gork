@@ -24,6 +24,8 @@ enum Clay {
     static let tones = pastels + brights + mattes
     /// Gork's own colour, light blue, which no other bot can pick: gorkd refuses its hex, and other bots' tones snap to the rest.
     static let gork = Tone(name: "Sky", stops: ["#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"])
+    /// Incognito: the bot washes out to plain grey.
+    static let incognito = Tone(name: "Incognito", stops: ["#F4F4F6", "#DCDCE1", "#C3C4CB", "#80828C"])
     static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("squircle", "Squircle"), ("capsule", "Capsule"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("droplet", "Droplet")]
     /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
     static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
@@ -145,6 +147,7 @@ enum Clay {
             c.fill(Path(ellipseIn: CGRect(x: x - 16, y: y - 9, width: 32, height: 18)), with: .color(Color(hex: "#FF7AA8").opacity(0.55)))
         }
     }
+
 }
 
 /// One clay avatar. Idle ones blink now and then; working ones bob and look around.
@@ -155,6 +158,8 @@ struct ClayAvatar: View {
     var size: CGFloat
     var working = false
     var idle = true
+    /// Incognito: plain grey, its face in dark ink.
+    var incognito = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var shut = false
@@ -165,7 +170,8 @@ struct ClayAvatar: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, s in
-                Clay.draw(ctx, size: s.width, tone: tone, shape: shape, marks: marks, ink: Clay.ink(tone, dark: scheme == .dark), blink: shut ? 0.08 : 1,
+                Clay.draw(ctx, size: s.width, tone: incognito ? Clay.incognito : tone, shape: shape, marks: marks,
+                          ink: incognito ? (scheme == .dark ? nil : Color(hex: "#26262C")) : Clay.ink(tone, dark: scheme == .dark), blink: shut ? 0.08 : 1,
                           look: moving ? sin(t * 2 * .pi / 1.8) : 0, bob: moving ? sin(t * 2 * .pi / 0.9) * 7 : 0)
             }
         }

@@ -16,6 +16,9 @@ export const PROVIDERS: Provider[] = [
   },
 ];
 
+/** Incognito chats always use OpenCode Go's Grok, whatever model the bot is set to. */
+export const INCOGNITO_MODEL = "grok-4.7";
+
 export const provider = (id: string | null) => PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
 
 /** Where requests go. GORK_MODEL_BASE_URL overrides it for local testing against a fake server. */

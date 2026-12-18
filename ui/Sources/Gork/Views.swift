@@ -13,6 +13,25 @@ enum Reply {
     static let padV: CGFloat = 12
 }
 
+/// Incognito chats: which bots are in one (their avatars wear the black shield) and which chats to erase on the way out.
+@MainActor
+final class Incognito: ObservableObject {
+    static let shared = Incognito()
+    @Published private(set) var bots: Set<String> = []
+    private var open: Set<Int> = []
+    func set(_ bot: String, _ on: Bool) { if on { bots.insert(bot) } else { bots.remove(bot) } }
+    func opened(_ id: Int) { open.insert(id) }
+    func erase(_ id: Int) { open.remove(id); Task { let _: [String: Bool]? = try? await API.send("DELETE", "api/conversations/\(id)") } }
+    /// Erases every open incognito chat and waits for gorkd, for quitting.
+    func eraseAll() async {
+        let ids = open; open = []
+        await withTaskGroup(of: Void.self) { g in
+            for id in ids { g.addTask { let _: [String: Bool]? = try? await API.send("DELETE", "api/conversations/\(id)") } }
+        }
+    }
+    var any: Bool { !open.isEmpty }
+}
+
 @MainActor
 final class ChatModel: ObservableObject {
     let bot: Bot
@@ -53,7 +72,20 @@ final class ChatModel: ObservableObject {
 
     init(bot: Bot) { self.bot = bot }
 
-    var title: String { conversations.first(where: { $0.id == current })?.title ?? "New chat" }
+    /// This chat is incognito: off the lists, and erased when you leave it or quit (gorkd sweeps any we miss).
+    @Published var incognito = false { didSet { Incognito.shared.set(bot.id, incognito) } }
+
+    /// Erases the incognito chat on screen, if there is one, and leaves incognito.
+    private func leaveIncognito() {
+        guard incognito else { return }
+        if let id = current { Incognito.shared.erase(id) }
+        incognito = false
+    }
+
+    /// A new chat, incognito or not.
+    func toggleIncognito() { let on = !incognito; newChat(); incognito = on }
+
+    var title: String { incognito ? "Incognito chat" : conversations.first(where: { $0.id == current })?.title ?? "New chat" }
 
     /// False until the first load finishes: an unloaded chat isn't an empty one.
     @Published var loaded = false
@@ -62,7 +94,7 @@ final class ChatModel: ObservableObject {
         defer { loaded = true }
         do {
             conversations = try await API.get("api/bots/\(bot.id)/conversations")
-            if let id = prefer ?? conversations.first?.id { await open(id) }
+            if let id = prefer ?? (incognito ? nil : conversations.first?.id) { await open(id) }
         } catch {
             self.error = error.localizedDescription
         }
@@ -74,6 +106,7 @@ final class ChatModel: ObservableObject {
     @Published var loadingOlder = false
 
     func open(_ id: Int) async {
+        if id != current { leaveIncognito() }
         do {
             messages = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
             hasOlder = messages.count == Self.pageSize
@@ -111,6 +144,7 @@ final class ChatModel: ObservableObject {
     }
 
     func newChat() {
+        leaveIncognito()
         current = nil
         hasOlder = false
         messages = []
@@ -156,7 +190,8 @@ final class ChatModel: ObservableObject {
             }
             do {
                 if current == nil {
-                    let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations")
+                    let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations", body: ["incognito": incognito])
+                    if incognito { Incognito.shared.opened(c.id) }
                     current = c.id
                 }
                 for try await event in API.chat(conversation: current!, content: text, files: files) {
@@ -270,6 +305,11 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(t.line).frame(height: 1)
+            if model.incognito {
+                Label("Incognito: this chat isn't saved, and it's erased when you close it.", systemImage: "eye.slash")
+                    .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+            }
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
             if !model.loaded && model.messages.isEmpty && !model.sending {
                 Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -475,6 +515,15 @@ struct ChatView: View {
             .help("Past chats")
             .accessibilityLabel(model.current != nil ? "Past chats, now in \(model.title)" : "Past chats")
             .pointerCursor()
+            Button(action: model.toggleIncognito) {
+                Image(systemName: model.incognito ? "eye.slash.fill" : "eye.slash").font(.ui(size: 14, weight: .semibold))
+                    .foregroundStyle(model.incognito ? t.bg : t.muted)
+                    .frame(width: 30, height: 30)
+                    .background(model.incognito ? t.ink : .clear, in: Circle())
+            }
+            .buttonStyle(IconButton()).disabled(model.sending)
+            .help(model.incognito ? "Close this incognito chat: it's erased" : "Incognito chat: not saved, and erased when you close it")
+            .accessibilityLabel(model.incognito ? "Close incognito chat" : "Incognito chat").keyboardShortcut("n", modifiers: [.command, .shift])
             Button(action: model.newChat) { GlyphView(glyph: .compose) }
                 .buttonStyle(IconButton()).help("New chat").accessibilityLabel("New chat").keyboardShortcut("n")
             Button { root.editor = .init(bot: bot) } label: { GlyphView(glyph: .settings) }
