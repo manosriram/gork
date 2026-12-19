@@ -191,7 +191,7 @@ final class RootModel: ObservableObject {
             Notifier.shared.post(approval: a)
             return
         }
-        if e.type == "google_changed" { googleTick += 1; return }
+        if e.type == "google_changed" || e.type == "integrations_changed" { googleTick += 1; return }
         if e.type == "notify", let title = e.title {
             Notifier.shared.post(notice: title, body: e.body ?? "", urgent: e.urgent == true, bot: e.bot_id ?? "gork", conversation: e.conversation_id ?? -1)
             return

@@ -14,10 +14,10 @@ struct IntegrationsPage: View {
     @State private var editing: Integration?
 
     // Filled, to match the solid brand logos (BrandLogo) on the other cards.
-    private static let icons = ["email": "envelope.fill", "backrest": "externaldrive.fill.badge.checkmark", "cards": "creditcard.fill", "gatus": "waveform.path.ecg", "copyparty": "folder.fill"]
+    private static let icons = ["email": "envelope.fill", "backrest": "externaldrive.fill.badge.checkmark", "cards": "creditcard.fill", "gatus": "waveform.path.ecg", "copyparty": "folder.fill", "swiggy": "fork.knife"]
 
     // Cards edited from here; the rest (phone, Backrest) are set up where they run.
-    private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards"]
+    private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards", "swiggy"]
 
     var body: some View {
         ScrollView {
@@ -62,6 +62,7 @@ struct IntegrationsPage: View {
                     case "brain": BrainSettings()
                     case "email": EmailSettings()
                     case "google": GoogleSettings()
+                    case "swiggy": SwiggySettings()
                     case "immich": ImmichSettings(onSaved: { Task { await load() } })
                     case "web": WebSearchSettings(onSaved: { Task { await load() } })
                     default: CardSettings()

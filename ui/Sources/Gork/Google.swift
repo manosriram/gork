@@ -38,7 +38,7 @@ final class GoogleModel: ObservableObject {
         defer { busy = false }
         do {
             // Google returns the sign-in to 127.0.0.1 on this Mac; gorkd may be on another machine, so catch it here and pass it on.
-            let relay = try GoogleRelay()
+            let relay = try SignInRelay(name: "google", host: "127.0.0.1")
             let r: [String: String] = try await API.send("POST", "api/google/connect", body: ["redirect": relay.redirect])
             if let s = r["url"], let url = URL(string: s) { relay.start(); NSWorkspace.shared.open(url) } else { relay.stop() }
             error = nil
@@ -148,19 +148,22 @@ struct GoogleSettings: View {
     }
 }
 
-/// One-shot loopback listener for Google's sign-in return: forwards the query to gorkd's /api/google/callback and
-/// shows the browser gorkd's answer. Closes after one sign-in, or after 15 minutes.
-final class GoogleRelay {
+/// One-shot loopback listener for a sign-in's return (Google, Swiggy): forwards the query to gorkd's
+/// /api/<name>/callback and shows the browser gorkd's answer. Closes after one sign-in, or after 15 minutes.
+final class SignInRelay {
     private let listener: NWListener
+    private let name: String
     let redirect: String
-    private var keep: GoogleRelay?
+    private var keep: SignInRelay?
 
-    init() throws {
+    /// `host` is what the redirect says: Google wants 127.0.0.1, Swiggy wants localhost. Either way it listens on 127.0.0.1.
+    init(name: String, host: String) throws {
+        self.name = name
         let port = try Self.freePort()
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
         listener = try NWListener(using: params)
-        redirect = "http://127.0.0.1:\(port)/google"
+        redirect = "http://\(host):\(port)/\(name)"
     }
 
     /// The URL has to be known before Google's page opens, so ask the system for a free loopback port up front.
@@ -175,7 +178,7 @@ final class GoogleRelay {
         let ok = withUnsafeMutablePointer(to: &addr) { p in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0 }
         }
-        guard ok, addr.sin_port != 0 else { throw APIError(message: "Couldn't open a local port for the Google sign-in") }
+        guard ok, addr.sin_port != 0 else { throw APIError(message: "Couldn't open a local port for the sign-in") }
         return UInt16(bigEndian: addr.sin_port)
     }
 
@@ -190,12 +193,13 @@ final class GoogleRelay {
                     out.append(body)
                     conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
                 }
-                // Only the sign-in return itself: GET /google?state=…&code=… (browsers also ask for /favicon.ico).
-                guard parts.count >= 2, parts[0] == "GET", parts[1].hasPrefix("/google?") else { return reply("404 Not Found", Data()) }
-                let query = parts[1].dropFirst("/google".count)
+                guard let name = self?.name else { return reply("404 Not Found", Data()) }
+                // Only the sign-in return itself: GET /<name>?state=…&code=… (browsers also ask for /favicon.ico).
+                guard parts.count >= 2, parts[0] == "GET", parts[1].hasPrefix("/\(name)?") else { return reply("404 Not Found", Data()) }
+                let query = parts[1].dropFirst("/\(name)".count)
                 let done = { self?.stop() }
                 Task { @MainActor in
-                    let page = (try? await API.data("api/google/callback\(query)")) ?? Data("<p>Couldn't reach Gork to finish the sign-in. Click Connect Google again.</p>".utf8)
+                    let page = (try? await API.data("api/\(name)/callback\(query)")) ?? Data("<p>Couldn't reach Gork to finish the sign-in. Click Connect again.</p>".utf8)
                     reply("200 OK", page)
                     done()
                 }
