@@ -3,6 +3,7 @@ import { runTurn } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn } from "./llm";
 import { createServer } from "./main";
+import { running } from "./shell";
 import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, nextCron, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
 
 const inAnHour = () => {
@@ -145,6 +146,26 @@ test("a run the user stops is marked stopped by you and isn't retried", async ()
   await sched.tick();
   expect(store.lastRun(daily.id)).toMatchObject({ status: "error", summary: "Stopped by you." });
   expect(store.task(daily.id)!.next_run_at).toBe(nextCron("0 8 * * *")); // its regular time, not a retry in a few minutes
+});
+
+test("stop_task aborts the task's run that's going", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const t = store.create({ bot_id: "mail", title: "Digest", prompt: "Sum up my inbox", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: null });
+  const stop = (from: number) => runTaskTool(db, db.bot("gork")!, { id: "s", name: "stop_task", arguments: JSON.stringify({ id: t.id }) }, from).result;
+  expect(stop(9999)).toContain("isn't running");
+  const c = db.createConversation("mail", "Digest");
+  db.raw.run("INSERT INTO task_runs (task_id, started_at, status, conversation_id) VALUES (?, ?, 'running', ?)", [t.id, Date.now(), c.id]);
+  const ctl = new AbortController();
+  running.set(c.id, ctl);
+  try {
+    expect(stop(c.id)).toContain("that's this run"); // a run can't stop itself
+    expect(ctl.signal.aborted).toBe(false);
+    expect(stop(9999)).toBe(`Stopped #${t.id} "Digest".`);
+    expect(ctl.signal.aborted).toBe(true);
+  } finally {
+    running.delete(c.id);
+  }
 });
 
 test("tasks API: list, pause/resume, reschedule, run now, today, events stream", async () => {

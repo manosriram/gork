@@ -790,6 +790,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${result ? "Resumed" : "Resuming"} task #${a.id}`);
     case "run_task_now":
       return r(`${result ? "Started" : "Starting"} task #${a.id} now`);
+    case "stop_task":
+      return r(`${result ? "Stopped" : "Stopping"} task #${a.id}`);
     case "task_history":
       return r(`${result ? "Checked" : "Checking"} how task #${a.id} has been going`);
     case "list_tasks":

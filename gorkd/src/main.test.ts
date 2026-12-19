@@ -124,7 +124,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history", session: expect.any(String) }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history", session: expect.any(String) }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -157,9 +157,9 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   // Gork routes: skills a bot is built around go to that bot. Android has Phone among other skills, so Gork keeps phone tools for what doesn't fit Android's role. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_find,browser_scroll,browser_wait,browser_tabs,browser_upload,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget,update_memory"; // web_search joins them once a Brave key is set
-  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,search_chats,delegate,phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_files,phone_file_get,phone_places,phone_location_reminder,phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan,ask_user`; // Gork keeps the Tools skill while no bot has it, but not server_health: Homelab owns that
+  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,search_chats,delegate,phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_files,phone_file_get,phone_places,phone_location_reminder,phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`; // Gork keeps the Tools skill while no bot has it, but not server_health: Homelab owns that
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
-  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan,ask_user`]);
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nYou are Concierge done");

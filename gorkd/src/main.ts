@@ -11,7 +11,7 @@ import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
-import { approvals } from "./shell";
+import { approvals, running } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
@@ -72,7 +72,6 @@ const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
 
 // Shared by every listener (local and tailnet), so Stop works whichever one started the reply.
-const running = new Map<number, AbortController>(); // conversation id → its reply in progress
 let remote: { url: string; owner: string } | null = null; // set when gorkd also listens on the tailnet
 
 type Guard = (ip: string | undefined) => Promise<boolean>;
