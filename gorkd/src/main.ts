@@ -7,11 +7,11 @@ import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
-import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
-import { approvals } from "./shell";
+import { approvals, running } from "./shell";
 import { memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
@@ -40,17 +40,6 @@ async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig
   return { baseUrl: baseUrl(p), model, apiKey, api: info?.api ?? "chat", vision: pick === "on" || (pick !== "off" && !!info?.vision) };
 }
 
-/** Returns an error message if `model` isn't offered by the current provider. */
-async function checkModel(db: Db, model: string): Promise<string | null> {
-  const p = provider(db.getSetting("provider"));
-  try {
-    const models = await listModels(db, p);
-    return models.some((m) => m.id === model) ? null : `${p.name} doesn't offer "${model}". Pick one from the list.`;
-  } catch (e) {
-    return (e as Error).message;
-  }
-}
-
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
 
 const TASK_PROMPT = `You write what a personal assistant bot is told each time a scheduled task runs, from the task's title and its current text (which may be rough or empty). Write 2 to 5 short sentences in the second person: what to check or do, and what to report back. Keep every concrete detail from the current text (names, numbers, places, links, accounts). Don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
@@ -72,7 +61,6 @@ const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
 
 // Shared by every listener (local and tailnet), so Stop works whichever one started the reply.
-const running = new Map<number, AbortController>(); // conversation id → its reply in progress
 let remote: { url: string; owner: string } | null = null; // set when gorkd also listens on the tailnet
 
 type Guard = (ip: string | undefined) => Promise<boolean>;
