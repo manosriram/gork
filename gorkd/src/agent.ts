@@ -34,7 +34,7 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); food for ordering on Swiggy (meals, reorders); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); food for ordering on Swiggy (meals, reorders) and Instamart (groceries); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots fit, pick the one whose description fits best.
 Having the tools yourself doesn't make a request yours: when a bot's name or description names what the request is about (texts on the phone → the phone bot, the homelab → the homelab bot), delegate to it. This never moves your own work: looking things up (news, scores, facts, weather) and anything you can write yourself (plans, itineraries, advice) stay with you.
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
@@ -309,7 +309,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
   const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
-  const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy)_|^phone_(?!otp|spending)/.test(t.function.name));
+  const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy|instamart)_|^phone_(?!otp|spending)/.test(t.function.name));
   if (longJobs) tools.push(planTool, ...(o.scheduled ? [] : [askTool]));
   if (o.scheduled) tools.push(notifyTool); // no ask_user: no one is there to answer a scheduled run
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
@@ -664,6 +664,11 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     const what: Record<string, string> = { search_menu: "Searching Swiggy", search_restaurants: "Finding restaurants on Swiggy", update_food_cart: "Filling the Swiggy cart", get_food_cart: "Checking the Swiggy cart", place_food_order: "Placing the Swiggy order", get_food_orders: "Looking at past Swiggy orders", track_food_order: "Tracking the Swiggy order" };
     const n = call.name.slice(7);
     return r(what[n] ?? `Swiggy: ${n.replace(/_/g, " ")}`, a.query ? short(a.query, 40) : undefined);
+  }
+  if (call.name.startsWith("instamart_")) {
+    const what: Record<string, string> = { search_products: "Searching Instamart", your_go_to_items: "Looking at your usual Instamart items", update_cart: "Filling the Instamart cart", get_cart: "Checking the Instamart cart", checkout: "Placing the Instamart order", get_orders: "Looking at past Instamart orders", track_order: "Tracking the Instamart order" };
+    const n = call.name.slice(10);
+    return r(what[n] ?? `Instamart: ${n.replace(/_/g, " ")}`, a.query ? short(a.query, 40) : undefined);
   }
   switch (call.name) {
     case "photos":
