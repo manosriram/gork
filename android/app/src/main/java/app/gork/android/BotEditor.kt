@@ -23,8 +23,13 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val SKILLS = listOf("email" to "Email", "calendar" to "Calendar", "browser" to "Browser", "payments" to "Payments",
-    "reminders" to "Reminders", "machines" to "Machines", "files" to "Files", "phone" to "Phone", "photos" to "Photos", "tools" to "Tools", "swiggy" to "Swiggy")
+// Grouped so related skills sit together. Payments works through the browser, so it's off until Browser is on.
+private val SKILLS = listOf(
+    "People" to listOf("email" to "Email", "calendar" to "Calendar", "phone" to "Phone", "reminders" to "Reminders"),
+    "Web and money" to listOf("browser" to "Browser", "payments" to "Payments"),
+    "Home" to listOf("machines" to "Machines", "files" to "Files", "photos" to "Photos"),
+    "Everyday" to listOf("tools" to "Tools", "swiggy" to "Swiggy"),
+)
 private val AUTONOMY = listOf(
     Triple("ask", "Ask me first", "Checks with you before every action."),
     Triple("balanced", "Balanced", "Acts on its own, asks before anything big."),
@@ -145,8 +150,14 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         }
         if (bot?.isMaster != true) {
             Label("Skills")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((id, label) in SKILLS) ClayChip(label, id in skills, { if (id in skills) skills.remove(id) else skills.add(id) })
+            for ((group, items) in SKILLS) {
+                Text(group, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((id, label) in items) ClayChip(label, id in skills, {
+                        if (id in skills) skills.remove(id) else skills.add(id)
+                        if ("browser" !in skills) skills.remove("payments") // payments goes through the browser
+                    }, enabled = id != "payments" || "browser" in skills)
+                }
             }
         }
         Label("How much to ask")

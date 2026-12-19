@@ -91,6 +91,7 @@ final class BotEditorModel: ObservableObject {
 
     func toggle(_ skill: String) {
         if let i = draft.skills.firstIndex(of: skill) { draft.skills.remove(at: i) } else { draft.skills.append(skill) }
+        if !draft.skills.contains("browser") { draft.skills.removeAll { $0 == "payments" } } // payments goes through the browser
     }
 
     func save() async -> Bot? {
@@ -164,11 +165,12 @@ struct BotEditor: View {
         self.done = done
     }
 
-    private static let skills: [(id: String, label: String, icon: String)] = [
-        ("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("browser", "Browser", "globe"),
-        ("payments", "Payments", "creditcard"), ("reminders", "Reminders", "bell"), ("machines", skillName("machines"), "terminal"),
-        ("files", "Files", "folder"), ("phone", "Phone", "iphone"), ("photos", "Photos", "photo.on.rectangle"),
-        ("tools", "Tools", "wrench.and.screwdriver"), ("swiggy", "Swiggy", "fork.knife"),
+    // Grouped so related skills sit together. Payments works through the browser, so it's off until Browser is on.
+    private static let skills: [(group: String, items: [(id: String, label: String, icon: String)])] = [
+        ("People", [("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("phone", "Phone", "iphone"), ("reminders", "Reminders", "bell")]),
+        ("Web and money", [("browser", "Browser", "globe"), ("payments", "Payments", "creditcard")]),
+        ("Home", [("machines", skillName("machines"), "terminal"), ("files", "Files", "folder"), ("photos", "Photos", "photo.on.rectangle")]),
+        ("Everyday", [("tools", "Tools", "wrench.and.screwdriver"), ("swiggy", "Swiggy", "fork.knife")]),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),
@@ -279,15 +281,24 @@ struct BotEditor: View {
                     }
                     if m.original?.isMaster != true {
                         field("What can it use?") {
-                            FlowRow(spacing: 8) {
-                                ForEach(Self.skills, id: \.id) { s in
-                                    let on = m.draft.skills.contains(s.id)
-                                    Button { m.toggle(s.id) } label: {
-                                        // A skill that is one service (Swiggy) shows its logo; the rest an SF Symbol.
-                                        if let logo = BrandLogo.view(s.id) { Label { Text(s.label) } icon: { logo.frame(width: 13, height: 13) } } else { Label(s.label, systemImage: s.icon) }
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(Self.skills, id: \.group) { g in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(g.group).font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+                                        FlowRow(spacing: 8) {
+                                            ForEach(g.items, id: \.id) { s in
+                                                let on = m.draft.skills.contains(s.id)
+                                                Button { m.toggle(s.id) } label: {
+                                                    // A skill that is one service (Swiggy) shows its logo; the rest an SF Symbol.
+                                                    if let logo = BrandLogo.view(s.id) { Label { Text(s.label) } icon: { logo.frame(width: 13, height: 13) } } else { Label(s.label, systemImage: s.icon) }
+                                                }
+                                                    .buttonStyle(ChipButton(on: on))
+                                                    .disabled(s.id == "payments" && !m.draft.skills.contains("browser"))
+                                                    .help(s.id == "payments" && !m.draft.skills.contains("browser") ? "Turn on Browser first: payments happen in the browser." : "")
+                                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                            }
+                                        }
                                     }
-                                        .buttonStyle(ChipButton(on: on))
-                                        .accessibilityAddTraits(on ? .isSelected : [])
                                 }
                             }
                         }
