@@ -19,8 +19,6 @@ export type Task = {
   condition?: string | null;
   until_at?: number | null;
   last_result?: string | null;
-  rules?: string; // what the user said is OK (or not), one per line; part of every run's instructions
-  next_note?: string | null; // for the next run only; cleared when it starts
 };
 export type TaskRun = {
   id: number;
@@ -173,7 +171,7 @@ export function taskStore(db: Db) {
       events.emit({ type: "tasks_changed" });
       return row;
     },
-    update: (id: number, fields: Partial<Pick<Task, "title" | "prompt" | "cron" | "run_at" | "next_run_at" | "enabled" | "bot_id" | "condition" | "until_at" | "last_result" | "rules" | "next_note">>) => {
+    update: (id: number, fields: Partial<Pick<Task, "title" | "prompt" | "cron" | "run_at" | "next_run_at" | "enabled" | "bot_id" | "condition" | "until_at" | "last_result">>) => {
       for (const [k, v] of Object.entries(fields)) q.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, [v as any, id]); // keys are fixed by the type
       events.emit({ type: "tasks_changed" });
       return task(id)!;
@@ -190,16 +188,6 @@ export function taskStore(db: Db) {
       if (gone) events.emit({ type: "tasks_changed" });
       return gone;
     },
-    /** Adds one rule (a line) to the task's rules. */
-    addRule: (id: number, rule: string) => {
-      const t = task(id);
-      if (!t) return null;
-      const line = rule.replace(/\s+/g, " ").trim().slice(0, 500);
-      if (!line) return t;
-      q.run("UPDATE tasks SET rules = ? WHERE id = ?", [[t.rules, line].filter(Boolean).join("\n").slice(-4000), id]);
-      events.emit({ type: "tasks_changed" });
-      return task(id)!;
-    },
     runs: (id: number, limit = 50) => q.query("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(id, limit) as TaskRun[],
     runsSince: (ms: number) =>
       q.query("SELECT r.*, t.title, t.bot_id, t.action FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.started_at >= ? ORDER BY r.id DESC").all(ms),
@@ -210,7 +198,6 @@ export function taskStore(db: Db) {
 
 export const TASKS_GUIDE = `When the user wants something later or on repeat ("remind me…", "every Monday…", "tomorrow at 9…"), use schedule_task.
 Use action "remind" for a plain reminder, "run" when a bot should actually do work at that time, and "watch" to keep checking something and tell the user only when it comes true or changes ("tell me when tickets open", "ping me if the disk goes over 90%"): give the condition, a repeating cron, and until when it makes sense. Times are the user's local time.
-When the user says what a task may or may not do on its runs ("restarting pods is fine for that one", "never touch postgres"), add it with update_task add_rule; next_note is for its next run only.
 To change a task use update_task; pause_task, resume_task and run_task_now do what they say, and task_history shows how its runs went. After scheduling, confirm in one short sentence.`;
 
 export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
@@ -260,9 +247,6 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
             id: { type: "number" }, title: { type: "string" }, details: { type: "string" }, condition: { type: "string", description: "For a watch task" },
             cron: { type: "string" }, at: { type: "string" }, until: { type: "string", description: 'For a watch task; "" removes it' },
             bot: { type: "string", enum: botIds },
-            add_rule: { type: "string", description: 'A rule the task follows on every run, e.g. "Restarting pods is fine; downtime at night is OK"' },
-            rules: { type: "string", description: 'Replaces all its rules, one per line; "" removes them' },
-            next_note: { type: "string", description: 'For its next run only, e.g. "This time also prune old images"; "" removes it' },
           },
           required: ["id"],
         },
@@ -328,13 +312,11 @@ const watchPrompt = (t: Task) => {
   ].join("\n");
 };
 
-/** What a run's bot is told: the task, the user's rules for it, and this run's note. */
+/** What a run's bot is told: the task, and that no one is there to ask. */
 export function runPrompt(t: Task): string {
   return [
     t.condition ? watchPrompt(t) : `Scheduled task "${t.title}":\n${t.prompt}`,
-    t.rules ? `The user's rules for this task (they decided these; follow them over your own caution):\n${t.rules.split("\n").map((r) => `- ${r}`).join("\n")}` : "",
-    t.next_note ? `For this run only, the user adds: ${t.next_note}` : "",
-    "No one is watching this run, and you have the user's OK for everything it needs: don't stop to ask, finish the job. Where the rules don't cover a choice, pick sensibly, and say in your reply what you picked and why.",
+    "No one is watching this run, and you have the user's OK for everything it needs: don't stop to ask, finish the job. When a choice comes up, pick sensibly, and say in your reply what you picked and why.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -352,7 +334,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
     if (!all.length) return { result: "No tasks scheduled." };
     return {
       result: all
-        .map((t) => `#${t.id} "${t.title}" (${t.condition ? "watch" : t.action}, ${t.bot_id}) · ${describe(t)}${t.condition ? ` · watching for: ${t.condition}${t.until_at ? ` until ${fmtTime(t.until_at)}` : ""}` : ""}${t.rules ? ` · rules: ${t.rules.split("\n").join("; ")}` : ""}${t.next_note ? ` · next run note: ${t.next_note}` : ""}${t.enabled ? "" : " · paused"}${t.next_run_at ? ` · next ${fmtTime(t.next_run_at)}` : " · done"}`)
+        .map((t) => `#${t.id} "${t.title}" (${t.condition ? "watch" : t.action}, ${t.bot_id}) · ${describe(t)}${t.condition ? ` · watching for: ${t.condition}${t.until_at ? ` until ${fmtTime(t.until_at)}` : ""}` : ""}${t.enabled ? "" : " · paused"}${t.next_run_at ? ` · next ${fmtTime(t.next_run_at)}` : " · done"}`)
         .join("\n"),
     };
   }
@@ -405,16 +387,13 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
         fields.until_at = u;
       }
     }
-    if (typeof args.rules === "string") fields.rules = args.rules.split("\n").map((l) => l.trim()).filter(Boolean).join("\n").slice(0, 4000);
-    if (typeof args.next_note === "string") fields.next_note = args.next_note.trim().slice(0, 1000) || null;
     if (args.bot !== undefined) {
       if (!bot.is_master && args.bot !== bot.id) return { result: "Error: you can only schedule tasks for yourself" };
       if (!db.bot(String(args.bot))) return { result: `Error: no bot "${args.bot}"` };
       fields.bot_id = String(args.bot);
     }
-    const ruled = typeof args.add_rule === "string" && args.add_rule.trim() ? store.addRule(t.id, args.add_rule) : null;
-    if (!Object.keys(fields).length && !ruled) return { result: "Error: nothing to change; give title, details, condition, cron, at, until, bot, add_rule, rules or next_note" };
-    const u = Object.keys(fields).length ? store.update(t.id, fields) : ruled!;
+    if (!Object.keys(fields).length) return { result: "Error: nothing to change; give title, details, condition, cron, at, until or bot" };
+    const u = store.update(t.id, fields);
     return { result: `Updated #${u.id} "${u.title}": ${describe(u)}${u.next_run_at ? `. Next: ${fmtTime(u.next_run_at)}` : ""}.`, card: { id: u.id, title: u.title, action: u.action, when: describe(u) } };
   }
   // schedule_task
@@ -471,7 +450,6 @@ export function createScheduler(db: Db, runBot: RunBot) {
     if (t.action === "run" && bot) {
       conversationId = db.createConversation(bot.id, t.title).id;
       messageId = db.addMessage(conversationId, "user", runPrompt(t)).id;
-      if (t.next_note) store.update(t.id, { next_note: null }); // used up by this run
     }
     let quiet = 0;
     let run = q

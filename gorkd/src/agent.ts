@@ -62,7 +62,6 @@ type TurnOpts = {
   signal?: AbortSignal;
   trace?: Trace;
   scheduled?: boolean; // a task run: the bot can notify the user mid-run; nothing waits for their OK
-  taskId?: number; // that run's task: an answer to its question can become one of the task's rules
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -412,7 +411,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
       return { result: r.result, task: r.card };
     }
     if (call.name === "notify" && o.scheduled) return { result: runNotify(now, call, o.conversationId) };
-    if (call.name === "ask_user" && longJobs && !o.scheduled) return runAskUser(now, call, o.conversationId, card, o.taskId);
+    if (call.name === "ask_user" && longJobs && !o.scheduled) return runAskUser(now, call, o.conversationId, card);
     if (call.name === "update_plan" && longJobs) {
       const r = readPlan(call);
       if (typeof r === "string") return { result: r };

@@ -10,7 +10,6 @@ export type ShellCard = {
   kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question" | "files"; // an email/calendar/browser action instead of a command; `command` holds its summary
   options?: string[]; // question: the choices the user picks from
   allow_other?: boolean; // question: the user may write their own answer
-  task_id?: number; // question from a task's run: the app offers to remember the answer
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";
@@ -28,7 +27,6 @@ export type Approval = {
   kind?: ShellCard["kind"];
   options?: string[];
   allow_other?: boolean;
-  task_id?: number; // a question from a task's run: its answer can become one of the task's rules
   conversation_id: number;
   created_at: number;
 };

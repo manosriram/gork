@@ -89,7 +89,7 @@ final class TasksModel: ObservableObject {
         return run
     }
 
-    /// Saves a task's rules or next-run note.
+    /// Saves changed fields.
     func update(_ task: GorkTask, _ body: [String: String]) async {
         await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: body) }
     }
@@ -256,12 +256,8 @@ struct TasksPage: View {
                 }
             }
             // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
-            // What a run is given: the prompt, then the rules and next-run note gorkd adds to it.
-            let rules = (task.rules ?? "").split(separator: "\n").map { "• \($0)" }.joined(separator: "\n")
             let prompt = VStack(alignment: .leading, spacing: 10) {
                 Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
-                if task.action == "run", !rules.isEmpty { Text("Rules for every run:\n\(rules)").foregroundStyle(t.muted) }
-                if task.action == "run", let note = task.next_note, !note.isEmpty { Text("Next run only: \(note)").foregroundStyle(t.muted) }
             }
                 .font(.ui(size: TextSize.body)).lineSpacing(3)
                 .textSelection(.enabled)
@@ -290,10 +286,6 @@ struct TasksPage: View {
                 Button { confirmDelete = task } label: { Image(systemName: "trash") }
                     .buttonStyle(SecondaryButton(height: 34, danger: true))
                     .help("Delete task")
-            }
-            if task.action == "run" {
-                Rectangle().fill(t.line).frame(height: 1)
-                TaskRules(task: task) { body in await m.update(task, body) }.id(task.id)
             }
             Rectangle().fill(t.line).frame(height: 1)
             SectionLabel("Run history")
@@ -331,80 +323,6 @@ struct TasksPage: View {
                     .font(.ui(size: TextSize.label)).lineLimit(4).textSelection(.enabled)
             }
         }
-    }
-}
-
-// MARK: - Rules
-
-/// What the user said a task may or may not do: part of every run's instructions. Plus a note for its next run only.
-private struct TaskRules: View {
-    @Environment(\.theme) private var t
-    let task: GorkTask
-    let save: ([String: String]) async -> Void
-    @State private var newRule = ""
-    @State private var note = ""
-
-    private var rules: [String] { (task.rules ?? "").split(separator: "\n").map(String.init) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel("Rules for every run")
-                Spacer()
-                Text("It follows these over its own caution").font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
-            }
-            ForEach(Array(rules.enumerated()), id: \.offset) { i, rule in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(rule).font(.ui(size: TextSize.label)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        var left = rules
-                        left.remove(at: i)
-                        Task { await save(["rules": left.joined(separator: "\n")]) }
-                    } label: { Image(systemName: "xmark") }
-                        .buttonStyle(IconButton(size: 22)).help("Remove this rule").accessibilityLabel("Remove rule: \(rule)")
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.md))
-            }
-            HStack(spacing: 8) {
-                FieldBox {
-                    TextField("", text: $newRule, prompt: Text("Add a rule, e.g. Restarting pods is fine").foregroundStyle(t.muted))
-                        .onSubmit(addRule)
-                        .accessibilityLabel("Add a rule")
-                }
-                Button("Add", action: addRule).buttonStyle(SecondaryButton(height: 34))
-                    .disabled(newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            HStack(spacing: 8) {
-                FieldBox {
-                    TextField("", text: $note, prompt: Text("Note for the next run only").foregroundStyle(t.muted))
-                        .onSubmit(saveNote)
-                        .accessibilityLabel("Note for the next run only")
-                }
-                Button("Save", action: saveNote).buttonStyle(SecondaryButton(height: 34))
-                    .disabled(!noteChanged)
-            }
-            if task.next_note != nil {
-                Text("Saved for the next run.").font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
-            }
-        }
-        .onAppear { note = task.next_note ?? "" }
-        .onDisappear { addRule(); saveNote() } // leaving the page keeps what was typed
-        .onChange(of: task.next_note) { _, n in note = n ?? "" } // used up by a run: the field empties
-    }
-
-    private var noteChanged: Bool { note.trimmingCharacters(in: .whitespacesAndNewlines) != (task.next_note ?? "") }
-
-    private func saveNote() {
-        guard noteChanged else { return }
-        Task { await save(["next_note": note]) }
-    }
-
-    private func addRule() {
-        let r = newRule.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !r.isEmpty else { return }
-        newRule = ""
-        Task { await save(["rules": (rules + [r]).joined(separator: "\n")]) }
     }
 }
 
@@ -569,7 +487,7 @@ struct TodayPanel: View {
                                     .font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(3)
                             }
                             CommandText(command: a.command, email: a.kind != nil)
-                            ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
+                            ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                         }
                         // A card with the attention outline, like the floating prompt: it has to stand out from the panel.
                         .padding(12)

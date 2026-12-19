@@ -100,7 +100,7 @@ export function eraseIncognito(db: Db, id: number) {
 export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard }) {
   const chat = opts.chat ?? streamChat;
   const tasks = taskStore(db);
-  const scheduler = createScheduler(db, async (bot, conversationId, taskId) => {
+  const scheduler = createScheduler(db, async (bot, conversationId) => {
     // Registered like a chat reply, so the chat's Stop button stops it; its progress goes out as events for the apps.
     const stop = new AbortController();
     running.set(conversationId, stop);
@@ -108,7 +108,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
     };
     try {
-      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true, taskId });
+      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
       return { text: r.message?.content ?? "", error: r.error };
     } finally {
       if (running.get(conversationId) === stop) running.delete(conversationId);
@@ -396,12 +396,6 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             if (typeof sched === "string") return bad(sched);
             Object.assign(fields, sched, { enabled: 1 });
           }
-          for (const k of ["rules", "next_note"] as const) {
-            if (body[k] === undefined) continue;
-            if (typeof body[k] !== "string") return bad(`${k} must be text`);
-            const v = (body[k] as string).split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
-            fields[k] = k === "rules" ? v.slice(0, 4000) : v.slice(0, 1000) || null;
-          }
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== "boolean") return bad("enabled must be true or false");
             fields.enabled = body.enabled ? 1 : 0;
@@ -555,15 +549,13 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         // {approve: true|false}. 404 when it was already answered or expired.
         POST: async (req) => {
           // A question (ask_user) is answered with {answer: "…"}: one of its options, or the user's own words.
-          const body = (await req.json().catch(() => null)) as { approve?: unknown; answer?: unknown; remember?: unknown } | null;
+          const body = (await req.json().catch(() => null)) as { approve?: unknown; answer?: unknown } | null;
           if (typeof body?.answer === "string") {
             const a = approvals.get(req.params.id), answer = body.answer.trim().slice(0, 500);
             if (!a) return bad("No such pending approval", 404);
             if (!answer) return bad("answer is empty");
             if (a.options?.length && !a.allow_other && !a.options.includes(answer)) return bad("answer must be one of the options");
             if (!approvals.answer(a.id, true, answer)) return bad("No such pending approval", 404);
-            // "Remember for every run": the answer becomes one of the task's rules.
-            if (body.remember === true && a.task_id) tasks.addRule(a.task_id, `Asked "${a.command}": ${answer}`);
             return json({ ok: true });
           }
           if (typeof body?.approve !== "boolean") return bad("approve must be true or false");
