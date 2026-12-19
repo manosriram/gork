@@ -44,6 +44,17 @@ beforeEach(async () => {
         if (name === "place_food_order") return reply({ content: [{ type: "text", text: "Order placed" }], structuredContent: { orderId: "o1", status: "CONFIRMED" } });
         return reply({ content: [{ type: "text", text: name + " ok" }], structuredContent: { items: [{ menu_item_id: "m1", price: 120 }] } });
       }
+      if (path === "/im") {
+        const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
+        if (body.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+        if (body.method === "tools/list") return reply({ tools: ["search_products", "update_cart", "get_cart", "checkout", "get_addresses", "delete_address"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })) });
+        const { name, arguments: args } = body.params;
+        calls.push({ name: "im:" + name, args, auth });
+        if (name === "get_cart") return reply({ content: [], structuredContent: { data: { items: [{ itemName: "Amul Milk 500ml", quantity: 2 }], bill: { toPay: 64 } } } });
+        if (name === "get_addresses") return reply({ content: [], structuredContent: { data: { addresses: [{ id: "a1", annotation: "Home", address: "12 MG Road" }] } } });
+        if (name === "checkout") return reply({ content: [{ type: "text", text: "Instamart order placed successfully" }], structuredContent: { data: { orderId: "im1", status: "CONFIRMED" } } });
+        return reply({ content: [{ type: "text", text: "im " + name + " ok" }] });
+      }
       return new Response("not faked", { status: 500 });
     },
   });
@@ -64,7 +75,7 @@ test("sign-in saves the tokens, and the tools leave out address changes and repo
   expect(saved).toMatchObject({ client_id: "cid-1", access: "at-code1", refresh: "rt-1" });
   expect(await swiggyStatus()).toBe("connected");
   const names = (await swiggyTools()).map((t) => t.function.name);
-  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart", "swiggy_check_payment_status", "swiggy_confirm_order"]);
+  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart", "swiggy_check_payment_status", "swiggy_confirm_order", "instamart_search_products", "instamart_update_cart", "instamart_get_cart", "instamart_checkout", "instamart_get_addresses"]);
   await expect(finishSwiggySignIn("old-state", "x")).rejects.toThrow("expired");
 });
 
@@ -144,3 +155,20 @@ test("a UPI payment that fails doesn't confirm the order", async () => {
   expect(r.result).toContain("payment failed");
   expect(calls.some((c) => c.name === "confirm_order")).toBe(false);
 }, 10_000);
+
+test("Instamart tools go to the Instamart server, and checkout waits for the user's OK", async () => {
+  const r = await runSwiggyTool(bot(), call("instamart_search_products", { query: "milk" }), 1, () => {}, false);
+  expect(r.result).toContain("im search_products ok");
+  const pending = runSwiggyTool(bot(), call("instamart_checkout", { addressId: "a1", paymentMethod: "Cash" }), 13, () => {}, false);
+  while (!approvals.list().some((a) => a.conversation_id === 13)) await Bun.sleep(5);
+  const a = approvals.list().find((a) => a.conversation_id === 13)!;
+  expect(a.reason).toBe("Place this Instamart order");
+  expect(a.command).toContain("Instamart order: 2× Amul Milk 500ml");
+  expect(a.command).toContain("₹64");
+  expect(a.command).toContain("Home 12 MG Road");
+  approvals.answer(a.id, true);
+  expect((await pending).result).toContain("Instamart order placed");
+  expect(calls.some((c) => c.name === "place_food_order")).toBe(false);
+  const s = await runSwiggyTool(bot(), call("instamart_checkout", { addressId: "a1" }), 14, () => {}, true);
+  expect(s.result).toContain("place my Instamart order");
+});

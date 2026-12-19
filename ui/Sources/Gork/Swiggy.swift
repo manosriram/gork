@@ -11,7 +11,7 @@ struct SwiggySettings: View {
     @State private var note: String?
 
     var body: some View {
-        SettingsSection("Swiggy", "Lets bots with the Food skill order on Swiggy. Every order waits for your OK, even with Auto mode on.") {
+        SettingsSection("Swiggy", "Lets bots with the Food skill order food on Swiggy and groceries on Instamart. Every order waits for your OK, even with Auto mode on.") {
             HStack(spacing: 8) {
                 Button(busy ? "Opening…" : status == "off" ? "Connect Swiggy" : "Connect again") { connect() }
                     .buttonStyle(PrimaryButton(height: 36)).disabled(busy)
