@@ -55,6 +55,16 @@ beforeEach(async () => {
         if (name === "checkout") return reply({ content: [{ type: "text", text: "Instamart order placed successfully" }], structuredContent: { data: { orderId: "im1", status: "CONFIRMED" } } });
         return reply({ content: [{ type: "text", text: "im " + name + " ok" }] });
       }
+      if (path === "/dineout") {
+        const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
+        if (body.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+        if (body.method === "tools/list") return reply({ tools: ["search_restaurants_dineout", "render_restaurants_dineout", "book_table"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })) });
+        const { name, arguments: args } = body.params;
+        calls.push({ name: "do:" + name, args, auth });
+        if (name === "get_restaurant_details") return reply({ content: [], structuredContent: { data: { name: "Toit" } } });
+        if (name === "book_table") return reply({ content: [{ type: "text", text: "Table booked" }], structuredContent: { data: { orderId: "d1", status: "CONFIRMED" } } });
+        return reply({ content: [{ type: "text", text: "do " + name + " ok" }] });
+      }
       return new Response("not faked", { status: 500 });
     },
   });
@@ -75,7 +85,7 @@ test("sign-in saves the tokens, and the tools leave out address changes and repo
   expect(saved).toMatchObject({ client_id: "cid-1", access: "at-code1", refresh: "rt-1" });
   expect(await swiggyStatus()).toBe("connected");
   const names = (await swiggyTools()).map((t) => t.function.name);
-  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart", "swiggy_check_payment_status", "swiggy_confirm_order", "instamart_search_products", "instamart_update_cart", "instamart_get_cart", "instamart_checkout", "instamart_get_addresses"]);
+  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart", "swiggy_check_payment_status", "swiggy_confirm_order", "instamart_search_products", "instamart_update_cart", "instamart_get_cart", "instamart_checkout", "instamart_get_addresses", "dineout_search_restaurants_dineout", "dineout_book_table"]);
   await expect(finishSwiggySignIn("old-state", "x")).rejects.toThrow("expired");
 });
 
@@ -170,5 +180,21 @@ test("Instamart tools go to the Instamart server, and checkout waits for the use
   expect((await pending).result).toContain("Instamart order placed");
   expect(calls.some((c) => c.name === "place_food_order")).toBe(false);
   const s = await runSwiggyTool(bot(), call("instamart_checkout", { addressId: "a1" }), 14, () => {}, true);
-  expect(s.result).toContain("place my Instamart order");
+  expect(s.result).toContain("Place this Instamart order");
+});
+
+test("booking a Dineout table waits for the user's OK and shows the restaurant, time and guests", async () => {
+  const args = { restaurantId: "r1", slotId: "s1", itemId: "i1", reservationTime: 1798810200, guestCount: 4, latitude: 12.9, longitude: 77.6 };
+  const pending = runSwiggyTool(bot(), call("dineout_book_table", args), 15, () => {}, false);
+  while (!approvals.list().some((a) => a.conversation_id === 15)) await Bun.sleep(5);
+  const a = approvals.list().find((a) => a.conversation_id === 15)!;
+  expect(a.reason).toBe("Book this table");
+  expect(a.command).toContain("Table at Toit");
+  expect(a.command).toContain("Guests: 4");
+  expect(a.command).toContain("free booking");
+  approvals.answer(a.id, true);
+  expect((await pending).result).toContain("Table booked");
+  const s = await runSwiggyTool(bot(), call("dineout_book_table", args), 16, () => {}, true);
+  expect(s.result).toContain("scheduled run can't place an order or a booking");
+  expect(calls.filter((c) => c.name === "do:book_table").length).toBe(1);
 });

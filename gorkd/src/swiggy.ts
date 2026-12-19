@@ -12,17 +12,19 @@ const BASE = "https://mcp.swiggy.com";
 const SECRET = "swiggy";
 // One sign-in covers both servers. Their tool names overlap (get_addresses, confirm_order…), so each gets its own prefix.
 // `order` places a real order: it always waits for your OK, and a scheduled run can't do it.
+// `orders` is where to look when a confirm fails, `ask` is the approval card's title.
 const SERVERS = {
-  swiggy_: { url: `${BASE}/food`, name: "Swiggy", order: "place_food_order", cart: "get_food_cart", orders: "get_food_orders" },
-  instamart_: { url: `${BASE}/im`, name: "Instamart", order: "checkout", cart: "get_cart", orders: "get_orders" },
+  swiggy_: { url: `${BASE}/food`, name: "Swiggy", order: "place_food_order", cart: "get_food_cart", orders: "get_food_orders", ask: "Place this Swiggy order" },
+  instamart_: { url: `${BASE}/im`, name: "Instamart", order: "checkout", cart: "get_cart", orders: "get_orders", ask: "Place this Instamart order" },
+  dineout_: { url: `${BASE}/dineout`, name: "Dineout", order: "book_table", cart: "", orders: "get_booking_status", ask: "Book this table" },
 };
 type Server = (typeof SERVERS)[keyof typeof SERVERS] & { prefix: string };
 const serverFor = (tool: string): Server | undefined => {
   const e = Object.entries(SERVERS).find(([p]) => tool.startsWith(p));
   return e && { ...e[1], prefix: e[0] };
 };
-// You manage addresses in the Swiggy app; report_error only makes a mailto link.
-const SKIP = new Set(["create_address", "delete_address", "report_error"]);
+// You manage addresses in the Swiggy app; report_error only makes a mailto link; Gork can't show Swiggy's widgets.
+const SKIP = new Set(["create_address", "delete_address", "report_error", "render_restaurants_dineout"]);
 
 type Saved = { client_id: string; access: string; refresh: string; until: number; stale?: boolean };
 
@@ -159,7 +161,7 @@ async function listTools(s: Server): Promise<Tool[]> {
   }
 }
 
-/** Swiggy's Food (swiggy_*) and Instamart (instamart_*) tools, as Swiggy describes them. Empty when Swiggy isn't connected. */
+/** Swiggy's Food (swiggy_*), Instamart (instamart_*) and Dineout (dineout_*) tools, as Swiggy describes them. Empty when Swiggy isn't connected. */
 export async function swiggyTools(): Promise<Tool[]> {
   if ((await swiggyStatus()) !== "connected") return [];
   return (await Promise.all(Object.keys(SERVERS).map((p) => listTools(serverFor(p)!)))).flat();
@@ -180,7 +182,13 @@ Groceries and daily needs (milk, eggs, vegetables, household items) come from In
 Usual order: instamart_get_addresses → instamart_search_products (or instamart_your_go_to_items for "the usual") → instamart_update_cart → instamart_get_cart → instamart_checkout → instamart_track_order.
 instamart_update_cart sets the whole cart (spinId, skuId, quantity per item): include what's already in it, or it's removed. Say if Instamart dropped or capped any item.
 Payment works the same way as food: "Cash" unless the user asks for UPI, and instamart_checkout asks the user to approve it, so don't ask in chat, never call it twice, and don't call instamart_check_payment_status or instamart_confirm_order yourself. After an error, check instamart_get_orders first.
-To cancel an Instamart order, the user calls Swiggy customer care.`;
+To cancel an Instamart order, the user calls Swiggy customer care.
+
+Table bookings at restaurants use Dineout with the dineout_* tools. They need latitude and longitude: use the user's address from swiggy_get_addresses, or the area they name.
+Usual booking: dineout_search_restaurants_dineout → dineout_get_restaurant_details → dineout_get_available_slots (for the date) → dineout_book_table with the slot's slotId, itemId and reservationTime, and guestCount.
+Pick a free slot (isFree) unless the user wants a deal. A paid deal (bookingPrice above 0) is a cover charge paid by UPI, never cash: dineout_create_cart with cartType "DEAL_TICKET_PURCHASE" first, then dineout_get_payment_options, then dineout_book_table with paymentMethod "UPI" and the cartKey (plus intentApp or generateUPIQR only when the options say to).
+Make sure the date, time and party size are what the user asked for. dineout_book_table asks the user to approve it, so don't also ask in chat, and never call it twice: after an error, check dineout_get_booking_status with the orderId.
+To cancel a booking, the user does it in the Swiggy Dineout app or calls customer care at 080-67466729.`;
 
 const rupees = (n: unknown) => (typeof n === "number" ? `₹${n}` : String(n ?? "?"));
 /** The first number under a key matching `re`, anywhere in `o`: Food and Instamart carts name the total differently. */
@@ -195,6 +203,7 @@ const find = (o: any, re: RegExp): number | undefined => {
 
 /** What the approval card says: shop, items, total, address and payment, from the live cart. */
 async function orderSummary(s: Server, args: any): Promise<string> {
+  if (!s.cart) return bookingSummary(s, args);
   const addressId = args.addressId ?? args.selectedAddressId;
   const cart = (await call(s, s.cart, { addressId }).catch(() => null))?.structuredContent;
   const c = cart?.data?.data ?? cart?.data ?? cart;
@@ -206,6 +215,20 @@ async function orderSummary(s: Server, args: any): Promise<string> {
     `Total: ${rupees(find(c, /^to_?pay$/i) ?? find(c, /total/i))}`,
     `Deliver to: ${addr ? (addr.annotation ?? addr.label ?? "") + " " + (addr.address ?? addr.addressLine ?? "") : addressId}`.trim(),
     `Pay: ${args.paymentMethod === "Cash" || !args.paymentMethod ? "on delivery (or in the Swiggy app)" : args.paymentMethod === "UPI" ? "now, by UPI" : args.paymentMethod}`,
+  ].join("\n");
+}
+
+/** What the approval card says for a Dineout booking: restaurant, time, guests and what it costs. */
+async function bookingSummary(s: Server, args: any): Promise<string> {
+  const r = (await call(s, "get_restaurant_details", { restaurantId: args.restaurantId, latitude: args.latitude, longitude: args.longitude }).catch(() => null))?.structuredContent;
+  const d = r?.data?.data ?? r?.data ?? r;
+  const t = Number(args.reservationTime);
+  const when = t ? new Date(t < 1e12 ? t * 1000 : t).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : String(args.reservationTime ?? "?");
+  return [
+    `Table at ${d?.name ?? d?.restaurant?.name ?? d?.restaurantName ?? args.restaurantId}`,
+    `When: ${when}`,
+    `Guests: ${args.guestCount ?? "?"}`,
+    `Pay: ${args.paymentMethod === "UPI" ? "the cover charge now, by UPI" : "nothing now (free booking)"}`,
   ].join("\n");
 }
 
@@ -263,8 +286,8 @@ export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: numbe
   }
   let shown: ShellCard | undefined;
   if (name === s.order) {
-    if (scheduled) return { result: `Error: a scheduled run can't place an order. The cart is ready: tell the user to say "place my ${s.name} order" in chat.` };
-    shown = { id: c.id, command: await orderSummary(s, args), reason: `Place this ${s.name} order`, kind: "payment", status: "pending" };
+    if (scheduled) return { result: `Error: a scheduled run can't place an order or a booking. It's ready: tell the user to ask for it in chat (${s.ask}).` };
+    shown = { id: c.id, command: await orderSummary(s, args), reason: s.ask, kind: "payment", status: "pending" };
     if (!(await askApproval(bot, shown, conversationId, card))) return { result: "The user did not approve the order, so it wasn't placed.", card: { ...shown, status: "denied" } };
   }
   const r = await call(s, name, args);
