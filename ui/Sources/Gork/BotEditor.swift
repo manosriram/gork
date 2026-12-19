@@ -168,9 +168,9 @@ struct BotEditor: View {
     // Grouped so related skills sit together. Payments works through the browser, so it's off until Browser is on.
     private static let skills: [(group: String, items: [(id: String, label: String, icon: String)])] = [
         ("People", [("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("phone", "Phone", "iphone"), ("reminders", "Reminders", "bell")]),
-        ("Web and money", [("browser", "Browser", "globe"), ("payments", "Payments", "creditcard"), ("swiggy", "Swiggy", "fork.knife")]),
+        ("Web and money", [("browser", "Browser", "globe"), ("payments", "Payments", "creditcard")]),
         ("Home", [("machines", skillName("machines"), "terminal"), ("files", "Files", "folder"), ("photos", "Photos", "photo.on.rectangle")]),
-        ("Everyday", [("tools", "Tools", "wrench.and.screwdriver")]),
+        ("Everyday", [("tools", "Tools", "wrench.and.screwdriver"), ("swiggy", "Swiggy", "fork.knife")]),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),

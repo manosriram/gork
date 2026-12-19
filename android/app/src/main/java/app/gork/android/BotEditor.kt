@@ -26,9 +26,9 @@ import org.json.JSONObject
 // Grouped so related skills sit together. Payments works through the browser, so it's off until Browser is on.
 private val SKILLS = listOf(
     "People" to listOf("email" to "Email", "calendar" to "Calendar", "phone" to "Phone", "reminders" to "Reminders"),
-    "Web and money" to listOf("browser" to "Browser", "payments" to "Payments", "swiggy" to "Swiggy"),
+    "Web and money" to listOf("browser" to "Browser", "payments" to "Payments"),
     "Home" to listOf("machines" to "Machines", "files" to "Files", "photos" to "Photos"),
-    "Everyday" to listOf("tools" to "Tools"),
+    "Everyday" to listOf("tools" to "Tools", "swiggy" to "Swiggy"),
 )
 private val AUTONOMY = listOf(
     Triple("ask", "Ask me first", "Checks with you before every action."),
