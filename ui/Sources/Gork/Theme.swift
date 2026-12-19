@@ -488,3 +488,46 @@ struct ThinScrollbar: ViewModifier {
 extension View {
     func thinScrollbar() -> some View { modifier(ThinScrollbar()) }
 }
+
+/// An ⓘ that explains something. Its note shows quickly on hover; a system tooltip takes over a second.
+/// A bubble drawn in place, so rows below it need a lower zIndex than the row holding it.
+struct InfoTip: View {
+    @Environment(\.theme) private var t
+    let text: String
+    @State private var hovering = false
+    @State private var shown = false
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Image(systemName: "info.circle")
+            .foregroundStyle(shown ? t.ink : t.muted)
+            .onHover { inside in
+                hovering = inside
+                if inside {
+                    Task { try? await Task.sleep(for: .milliseconds(150)); if hovering { shown = true } }
+                } else {
+                    shown = false
+                }
+            }
+            .overlay(alignment: .top) {
+                if shown {
+                    Text(text)
+                        .font(.ui(size: TextSize.meta, weight: .regular))
+                        .foregroundStyle(t.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 240, alignment: .leading)
+                        .padding(10)
+                        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
+                        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                        .fixedSize()
+                        .offset(y: 22)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.1), value: shown)
+            .accessibilityLabel(text)
+    }
+}

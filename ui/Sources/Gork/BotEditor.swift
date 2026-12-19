@@ -360,13 +360,13 @@ struct BotEditor: View {
                 // The ⓘ sits on the text's baseline, the same size as the text, so it lines up with the words.
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("Auto mode")
-                    Image(systemName: "info.circle").foregroundStyle(t.muted)
-                        .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                    InfoTip("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
                 }
                 .font(.ui(size: TextSize.label, weight: .medium))
                 Spacer(minLength: 8)
                 Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).accessibilityLabel("Auto mode")
             }
+            .zIndex(1) // the ⓘ note draws over what's below
             .padding(.top, 4)
             if let error = m.error {
                 Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -397,8 +397,8 @@ struct BotEditor: View {
         .padding(28)
         .frame(width: 320)
         .frame(maxHeight: .infinity)
-        .background(t.panel)
-        .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
+        // The edge line goes with the background, so the ⓘ note can draw over it.
+        .background { t.panel.overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) } }
     }
 
     private func preview(_ size: CGFloat) -> some View {
