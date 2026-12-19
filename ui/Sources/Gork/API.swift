@@ -139,6 +139,7 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var options: [String]? = nil // question: the choices
     var allow_other: Bool? = nil // question: the user may write their own answer
     var at: Int? = nil // where in the reply's text the call happened (UTF-16 offset); nil = after the text
+    var pay_url: String? = nil // a UPI payment: a upi:// link, shown as a QR while it's waiting
 }
 
 /// A command waiting for the user's yes or no.
