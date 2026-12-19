@@ -10,7 +10,7 @@ import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
 import { hasEmail, MAIL_TOOL_NAMES, mailGuide, mailTools, runMailTool } from "./mail";
-import { approvals, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
+import { approvals, unattended, healthTool, runHealth, runShellTool, SHELL_GUIDE, shellTool, type ShellCard } from "./shell";
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
 import { backupsTool, runBackups } from "./backups";
 import { driveTool, hasDrive, runDriveTool } from "./drive";
@@ -61,8 +61,7 @@ type TurnOpts = {
   send: Send;
   signal?: AbortSignal;
   trace?: Trace;
-  scheduled?: boolean; // a task run: the bot can notify the user mid-run, and ask them
-  taskId?: number; // that run's task: an answer to its question can become one of the task's rules
+  scheduled?: boolean; // a task run: the bot can notify the user mid-run; nothing waits for their OK
 };
 
 // The skills that come with tools, and whether a bot has each.
@@ -282,6 +281,16 @@ async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: strin
 
 /** Runs one bot reply for the conversation's latest user message. Streams events via send; saves and returns the reply. */
 export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
+  if (!o.scheduled) return turn(o);
+  unattended.add(o.conversationId);
+  try {
+    return await turn(o);
+  } finally {
+    unattended.delete(o.conversationId);
+  }
+}
+
+async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   const { db, bot } = o;
   const mark = (name: string, extra?: Record<string, unknown>) => o.trace?.mark(name, { bot: bot.id, ...extra });
   mark("turn.start");
@@ -299,8 +308,8 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
-  if (longJobs) tools.push(planTool, askTool);
-  if (o.scheduled) tools.push(notifyTool, ...(longJobs ? [] : [askTool])); // a run that holds back asks instead of skipping
+  if (longJobs) tools.push(planTool, ...(o.scheduled ? [] : [askTool]));
+  if (o.scheduled) tools.push(notifyTool); // no ask_user: no one is there to answer a scheduled run
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
 
   let text = ""; // everything shown to the user so far, across rounds
@@ -402,7 +411,7 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
       return { result: r.result, task: r.card };
     }
     if (call.name === "notify" && o.scheduled) return { result: runNotify(now, call, o.conversationId) };
-    if (call.name === "ask_user" && (longJobs || o.scheduled)) return runAskUser(now, call, o.conversationId, card, o.taskId);
+    if (call.name === "ask_user" && longJobs && !o.scheduled) return runAskUser(now, call, o.conversationId, card);
     if (call.name === "update_plan" && longJobs) {
       const r = readPlan(call);
       if (typeof r === "string") return { result: r };

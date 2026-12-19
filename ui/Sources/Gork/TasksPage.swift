@@ -89,9 +89,13 @@ final class TasksModel: ObservableObject {
         return run
     }
 
-    /// Saves a task's rules or next-run note.
+    /// Saves changed fields (the prompt).
     func update(_ task: GorkTask, _ body: [String: String]) async {
         await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: body) }
+    }
+
+    func stop(_ conversation: Int) async {
+        await act { let _: [String: Bool] = try await API.send("POST", "api/conversations/\(conversation)/stop") }
     }
 
     func delete(_ task: GorkTask) async {
@@ -255,24 +259,7 @@ struct TasksPage: View {
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
-            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
-            // What a run is given: the prompt, then the rules and next-run note gorkd adds to it.
-            let rules = (task.rules ?? "").split(separator: "\n").map { "• \($0)" }.joined(separator: "\n")
-            let prompt = VStack(alignment: .leading, spacing: 10) {
-                Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
-                if task.action == "run", !rules.isEmpty { Text("Rules for every run:\n\(rules)").foregroundStyle(t.muted) }
-                if task.action == "run", let note = task.next_note, !note.isEmpty { Text("Next run only: \(note)").foregroundStyle(t.muted) }
-            }
-                .font(.ui(size: TextSize.body)).lineSpacing(3)
-                .textSelection(.enabled)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ViewThatFits(in: .vertical) {
-                prompt
-                ScrollView { prompt }.scrollIndicators(.automatic)
-            }
-            .frame(maxHeight: 220)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+            TaskPrompt(task: task) { body in await m.update(task, body) }.id(task.id)
             HStack(spacing: 8) {
                 Button {
                     Task {
@@ -282,6 +269,11 @@ struct TasksPage: View {
                 } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
                     .buttonStyle(PrimaryButton(height: 34))
                     .disabled(task.running)
+                // A run in progress stops like a chat reply: by its chat.
+                if task.running, let c = m.runs.first(where: { $0.status == "running" })?.conversation_id {
+                    Button { Task { await m.stop(c) } } label: { Label("Stop", systemImage: "stop.fill") }
+                        .buttonStyle(SecondaryButton(height: 34, danger: true))
+                }
                 if !task.finished {
                     Button { editing = task } label: { Label("Edit schedule", systemImage: "calendar") }
                         .buttonStyle(SecondaryButton(height: 34))
@@ -291,10 +283,6 @@ struct TasksPage: View {
                     .buttonStyle(SecondaryButton(height: 34, danger: true))
                     .help("Delete task")
             }
-            if task.action == "run" {
-                Rectangle().fill(t.line).frame(height: 1)
-                TaskRules(task: task) { body in await m.update(task, body) }.id(task.id)
-            }
             Rectangle().fill(t.line).frame(height: 1)
             SectionLabel("Run history")
             if m.runs.isEmpty {
@@ -302,7 +290,7 @@ struct TasksPage: View {
                     .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(m.runs) { run in runRow(run, task: task) }
                 }
             }
@@ -315,96 +303,108 @@ struct TasksPage: View {
     }
 
     private func runRow(_ run: TaskRun, task: GorkTask) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle().fill(statusColor(run.status)).frame(width: 9, height: 9).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text([friendlyTime(date(run.started_at)), duration(run)].compactMap { $0 }.joined(separator: " · "))
-                        .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
-                    Spacer()
-                    if let convo = run.conversation_id {
-                        Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
-                            .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
-                    }
+        // One line: when, how it went, how long. Hover for its summary; the chat has the rest.
+        let status = run.status == "running" ? "Running" : run.status == "ok" ? (run.quiet == 1 ? "Nothing new" : "Done")
+            : run.summary == "Stopped by you." ? "Stopped" : "Failed"
+        return HStack(spacing: 10) {
+            Circle().fill(statusColor(run.status)).frame(width: 7, height: 7)
+            Text(friendlyTime(date(run.started_at))).frame(maxWidth: .infinity, alignment: .leading)
+            Text(status).foregroundStyle(t.muted).frame(width: 80, alignment: .leading)
+            Text(duration(run) ?? "").monospacedDigit().foregroundStyle(t.muted).frame(width: 64, alignment: .trailing)
+            Group {
+                if let convo = run.conversation_id {
+                    Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
+                        .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
                 }
-                Text(run.status == "running" ? "Running…" : MarkdownBlock.plain(run.summary))
-                    .font(.ui(size: TextSize.label)).lineLimit(4).textSelection(.enabled)
             }
+            .frame(width: 44, alignment: .trailing)
         }
+        .font(.ui(size: TextSize.label))
+        .padding(.vertical, 2)
+        .help(run.status == "running" ? "" : MarkdownBlock.plain(run.summary))
     }
 }
 
-// MARK: - Rules
+// MARK: - Prompt
 
-/// What the user said a task may or may not do: part of every run's instructions. Plus a note for its next run only.
-private struct TaskRules: View {
+/// What a run is given. The pencil edits the prompt, with the wand to write it.
+private struct TaskPrompt: View {
     @Environment(\.theme) private var t
     let task: GorkTask
     let save: ([String: String]) async -> Void
-    @State private var newRule = ""
-    @State private var note = ""
-
-    private var rules: [String] { (task.rules ?? "").split(separator: "\n").map(String.init) }
+    @State private var draft: String?
+    @State private var writing = false
+    @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        if let draft { editor(draft) } else { shown }
+    }
+
+    private var shown: some View {
+        let text = VStack(alignment: .leading, spacing: 10) {
+            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
+        }
+            .font(.ui(size: TextSize.body)).lineSpacing(3)
+            .textSelection(.enabled)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel("Rules for every run")
+                SectionLabel(task.action == "remind" ? "Reminder" : "What the bot is told")
                 Spacer()
-                Text("It follows these over its own caution").font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
+                Button { draft = task.prompt } label: { Label("Edit", systemImage: "pencil") }
+                    .buttonStyle(SecondaryButton(height: 28))
+                    .accessibilityLabel("Edit the task's description")
             }
-            ForEach(Array(rules.enumerated()), id: \.offset) { i, rule in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(rule).font(.ui(size: TextSize.label)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        var left = rules
-                        left.remove(at: i)
-                        Task { await save(["rules": left.joined(separator: "\n")]) }
-                    } label: { Image(systemName: "xmark") }
-                        .buttonStyle(IconButton(size: 22)).help("Remove this rule").accessibilityLabel("Remove rule: \(rule)")
+            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
+            ViewThatFits(in: .vertical) {
+                text
+                ScrollView { text }.scrollIndicators(.automatic)
+            }
+            .frame(maxHeight: 220)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+        }
+    }
+
+    private func editor(_ text: String) -> some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            TextEditor(text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
+                .font(.ui(size: TextSize.body)).lineSpacing(3)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.bottom, 40, for: .scrollContent) // the last line can scroll clear of the wand; the rest scrolls past it
+                .padding(8)
+                .frame(minHeight: 120, maxHeight: 220)
+                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
+                .overlay(alignment: .bottomTrailing) {
+                    Wand(busy: writing, off: false, help: "Write this from the title and what's here", label: "Write the description") { Task { await write() } }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.md))
-            }
+            if let error { Text(error).font(.ui(size: TextSize.caption)).foregroundStyle(Theme.danger) }
             HStack(spacing: 8) {
-                FieldBox {
-                    TextField("", text: $newRule, prompt: Text("Add a rule, e.g. Restarting pods is fine").foregroundStyle(t.muted))
-                        .onSubmit(addRule)
-                        .accessibilityLabel("Add a rule")
+                Button("Save") {
+                    let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { if new != task.prompt { await save(["prompt": new]) }; draft = nil }
                 }
-                Button("Add", action: addRule).buttonStyle(SecondaryButton(height: 34))
-                    .disabled(newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            HStack(spacing: 8) {
-                FieldBox {
-                    TextField("", text: $note, prompt: Text("Note for the next run only").foregroundStyle(t.muted))
-                        .onSubmit(saveNote)
-                        .accessibilityLabel("Note for the next run only")
-                }
-                Button("Save", action: saveNote).buttonStyle(SecondaryButton(height: 34))
-                    .disabled(!noteChanged)
-            }
-            if task.next_note != nil {
-                Text("Saved for the next run.").font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
+                .buttonStyle(PrimaryButton(height: 30)).disabled(empty || writing)
+                Button("Cancel") { draft = nil; error = nil }.buttonStyle(SecondaryButton(height: 30))
             }
         }
-        .onAppear { note = task.next_note ?? "" }
-        .onDisappear { addRule(); saveNote() } // leaving the page keeps what was typed
-        .onChange(of: task.next_note) { _, n in note = n ?? "" } // used up by a run: the field empties
     }
 
-    private var noteChanged: Bool { note.trimmingCharacters(in: .whitespacesAndNewlines) != (task.next_note ?? "") }
-
-    private func saveNote() {
-        guard noteChanged else { return }
-        Task { await save(["next_note": note]) }
-    }
-
-    private func addRule() {
-        let r = newRule.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !r.isEmpty else { return }
-        newRule = ""
-        Task { await save(["rules": (rules + [r]).joined(separator: "\n")]) }
+    /// The wand: replaces the text with one the model writes from the title and what's there now. Nothing is saved until Save.
+    private func write() async {
+        struct Ask: Encodable { let title: String; let prompt: String; let action: String }
+        struct Reply: Decodable { let prompt: String }
+        writing = true
+        defer { writing = false }
+        do {
+            let r: Reply = try await API.send("POST", "api/tasks/describe", body: Ask(title: task.title, prompt: draft ?? "", action: task.action))
+            if draft != nil { draft = r.prompt }
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 
@@ -551,6 +551,9 @@ struct TodayPanel: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var today: Today?
+    // Folded sections stay folded across launches.
+    @AppStorage("today.upcomingFolded") private var upcomingFolded = false
+    @AppStorage("today.doneFolded") private var doneFolded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -569,7 +572,7 @@ struct TodayPanel: View {
                                     .font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(3)
                             }
                             CommandText(command: a.command, email: a.kind != nil)
-                            ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
+                            ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                         }
                         // A card with the attention outline, like the floating prompt: it has to stand out from the panel.
                         .padding(12)
@@ -582,7 +585,7 @@ struct TodayPanel: View {
                 }
             }
 
-            section("Coming up") {
+            section("Coming up", count: today?.upcoming.count, folded: $upcomingFolded) {
                 if let up = today?.upcoming, !up.isEmpty {
                     ForEach(up) { task in
                         Button { root.open(task: task.id) } label: {
@@ -604,7 +607,7 @@ struct TodayPanel: View {
                 }
             }
 
-            section("Done today") {
+            section("Done today", count: today?.done.count, folded: $doneFolded) {
                 if let done = today?.done, !done.isEmpty {
                     ForEach(done.prefix(8)) { run in
                         HStack(alignment: .top, spacing: 10) {
@@ -643,6 +646,27 @@ struct TodayPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title)
             content()
+        }
+    }
+
+    /// A section whose header folds it away; folded, the header says how many it holds.
+    private func section<C: View>(_ title: String, count: Int?, folded: Binding<Bool>, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { folded.wrappedValue.toggle() } } label: {
+                HStack(spacing: 6) {
+                    SectionLabel(title)
+                    if folded.wrappedValue, let count, count > 0 {
+                        Text("\(count)").font(.ui(size: TextSize.caption, weight: .semibold)).monospacedDigit().foregroundStyle(t.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(t.muted)
+                        .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .accessibilityLabel(title).accessibilityValue(folded.wrappedValue ? "Folded" : "Open")
+            if !folded.wrappedValue { content() }
         }
     }
 

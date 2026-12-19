@@ -111,7 +111,7 @@ test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot
   expect(store.lastRun(once.id)).toMatchObject({ status: "ok", summary: "Call Mom", conversation_id: null });
   expect(store.task(daily.id)!.next_run_at).toBeGreaterThan(Date.now());
   expect(ran).toHaveLength(1);
-  expect(ran[0]).toStartWith('mail:Scheduled task "Digest":\nSum up my inbox\n\nIf something makes you hold back');
+  expect(ran[0]).toStartWith('mail:Scheduled task "Digest":\nSum up my inbox\n\nNo one is watching this run');
   expect(store.lastRun(daily.id)).toMatchObject({ status: "ok", summary: "Inbox: 3 new, nothing urgent." });
   expect(store.lastRun(daily.id)!.message_id).toBe(db.messages(store.lastRun(daily.id)!.conversation_id!)[0].id);
   expect(seen.filter((e) => e.type === "task_run").map((e: any) => e.run.status).sort()).toEqual(["ok", "ok", "running", "running"]);
@@ -135,6 +135,16 @@ test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot
   sched.stop();
   const runs = store.runs(daily.id);
   expect(runs.some((r) => r.summary.startsWith("Interrupted"))).toBe(true);
+});
+
+test("a run the user stops is marked stopped by you and isn't retried", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const sched = createScheduler(db, async () => ({ text: "Half done", stopped: true }));
+  const daily = store.create({ bot_id: "mail", title: "Digest", prompt: "Sum up my inbox", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: Date.now() - 1000 });
+  await sched.tick();
+  expect(store.lastRun(daily.id)).toMatchObject({ status: "error", summary: "Stopped by you." });
+  expect(store.task(daily.id)!.next_run_at! - Date.now()).toBeGreaterThan(60 * 60_000); // tomorrow at 8, not a retry
 });
 
 test("tasks API: list, pause/resume, reschedule, run now, today, events stream", async () => {
@@ -302,30 +312,3 @@ test("tasks are changed, paused, resumed and run now in place, not cancelled and
   expect(runTaskTool(db, gork, tool("task_history", { id })).result).toContain("ok · 3 new mails");
 });
 
-test("a task's rules go into every run; its next-run note goes into one", async () => {
-  const db = openDb(":memory:", { starters: true });
-  const store = taskStore(db);
-  const prompts: string[] = [];
-  const sched = createScheduler(db, async (_bot, convId) => (prompts.push(db.messages(convId)[0].content), { text: "done" }));
-  const t = store.create({ bot_id: "gork", title: "k3s refresh", prompt: "Pull new images and roll them out", action: "run", cron: "0 3 * * *", run_at: null, next_run_at: Date.now() - 1 });
-  const gork = db.bot("gork")!;
-  const tool = (a: object) => runTaskTool(db, gork, { id: "c", name: "update_task", arguments: JSON.stringify({ id: t.id, ...a }) });
-  expect(tool({ add_rule: "Restarting pods is fine" }).result).toContain("Updated");
-  tool({ add_rule: "  Never touch   postgres " });
-  tool({ next_note: "Also prune old images" });
-  expect(store.task(t.id)!.rules).toBe("Restarting pods is fine\nNever touch postgres");
-  expect(runTaskTool(db, gork, { id: "l", name: "list_tasks", arguments: "{}" }).result).toContain("rules: Restarting pods is fine; Never touch postgres");
-
-  await sched.tick();
-  expect(prompts[0]).toContain("follow them over your own caution):\n- Restarting pods is fine\n- Never touch postgres");
-  expect(prompts[0]).toContain("For this run only, the user adds: Also prune old images");
-  expect(store.task(t.id)!.next_note).toBeNull(); // used up
-
-  store.update(t.id, { next_run_at: Date.now() - 1 });
-  await sched.tick();
-  expect(prompts[1]).toContain("- Restarting pods is fine");
-  expect(prompts[1]).not.toContain("For this run only");
-
-  tool({ rules: "" });
-  expect(store.task(t.id)!.rules).toBe("");
-});

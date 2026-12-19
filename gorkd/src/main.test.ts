@@ -457,6 +457,17 @@ test("the editor's wand writes a description from the bot's name, and saves noth
   expect(empty.status).toBe(400);
 });
 
+test("the task page's wand writes a task's prompt from its title, a reminder's too, and saves nothing", async () => {
+  const ask = (b: object) => fetch(`${base}/tasks/describe`, { method: "POST", body: JSON.stringify(b) });
+  const r = await ask({ title: "Check the servers", prompt: "look at disk on box1", action: "run" });
+  expect(r.status).toBe(200);
+  expect(((await r.json()) as { prompt: string }).prompt).toStartWith("You write what a personal assistant bot is told");
+  expect(calls.at(-1)!.session).toEndWith("-describe");
+  const remind = await ask({ title: "Call mom", prompt: "", action: "remind" });
+  expect(((await remind.json()) as { prompt: string }).prompt).toStartWith("You write the text of a reminder");
+  expect((await ask({ title: " ", prompt: "" })).status).toBe(400);
+});
+
 test("a bot is drafted from one line: only known skills, a safe independence, nothing saved", async () => {
   const before = db.bots().length;
   const r = await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "plans my weekend trips" }) });
@@ -577,20 +588,3 @@ test("a short follow-up split across two bots keeps each bot's part", async () =
   expect(ds.map((x) => [x.task, x.part])).toEqual([["check its logs", true], ["mail me", true]]);
 });
 
-test("answering a task run's question with remember adds it to that task's rules; the app can edit rules and the next-run note", async () => {
-  const t = taskStore(db).create({ bot_id: "gork", title: "Refresh", prompt: "Roll out images", action: "run", cron: "0 3 * * *", run_at: null, next_run_at: null });
-  const q = pendingAsks.ask({ bot_id: "gork", bot_name: "Gork", command: "Restart immich?", reason: "Needs your choice", kind: "question", options: ["Yes", "No"], allow_other: true, task_id: t.id, conversation_id: 1 });
-  expect((await call(`/approvals/${q.approval.id}`, "POST", { answer: "Yes, nights are fine", remember: true })).status).toBe(200);
-  expect(await q.reply).toBe("Yes, nights are fine");
-  expect(taskStore(db).task(t.id)!.rules).toBe('Asked "Restart immich?": Yes, nights are fine');
-  // Without remember nothing is saved.
-  const q2 = pendingAsks.ask({ bot_id: "gork", bot_name: "Gork", command: "Prune?", reason: "", kind: "question", options: ["Yes", "No"], task_id: t.id, conversation_id: 1 });
-  await call(`/approvals/${q2.approval.id}`, "POST", { answer: "No" });
-  expect(taskStore(db).task(t.id)!.rules).toBe('Asked "Restart immich?": Yes, nights are fine');
-
-  const res = await call(`/tasks/${t.id}`, "PUT", { rules: " Restarts are fine \n\nNever touch postgres", next_note: "Prune too" });
-  expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ rules: "Restarts are fine\nNever touch postgres", next_note: "Prune too" });
-  expect((await call(`/tasks/${t.id}`, "PUT", { next_note: "" }).then((r) => r.json())).next_note).toBeNull();
-  expect((await call(`/tasks/${t.id}`, "PUT", { rules: 5 })).status).toBe(400);
-});

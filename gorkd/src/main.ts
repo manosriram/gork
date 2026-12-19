@@ -53,6 +53,10 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
 
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
 
+const TASK_PROMPT = `You write what a personal assistant bot is told each time a scheduled task runs, from the task's title and its current text (which may be rough or empty). Write 2 to 5 short sentences in the second person: what to check or do, and what to report back. Keep every concrete detail from the current text (names, numbers, places, links, accounts). Don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
+
+const REMINDER_PROMPT = `You write the text of a reminder sent to the user, from its title and its current text (which may be rough or empty). One short, friendly sentence. Keep every concrete detail (names, times, places). Plain text only: no quotes.`;
+
 const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
 Pick only skills the idea needs. Don't invent tools or accounts.`;
@@ -100,7 +104,7 @@ export function eraseIncognito(db: Db, id: number) {
 export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard }) {
   const chat = opts.chat ?? streamChat;
   const tasks = taskStore(db);
-  const scheduler = createScheduler(db, async (bot, conversationId, taskId) => {
+  const scheduler = createScheduler(db, async (bot, conversationId) => {
     // Registered like a chat reply, so the chat's Stop button stops it; its progress goes out as events for the apps.
     const stop = new AbortController();
     running.set(conversationId, stop);
@@ -108,8 +112,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
     };
     try {
-      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true, taskId });
-      return { text: r.message?.content ?? "", error: r.error };
+      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
+      return { text: r.message?.content ?? "", error: r.error, stopped: stop.signal.aborted };
     } finally {
       if (running.get(conversationId) === stop) running.delete(conversationId);
     }
@@ -379,6 +383,29 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: () => json(tasks.tasks().map(tasks.view)),
       },
 
+      // The task page's wand: a task's prompt, written from its title and what's there now. Not saved here.
+      "/api/tasks/describe": {
+        POST: async (req) => {
+          const b = (await req.json().catch(() => null)) as { title?: unknown; prompt?: unknown; action?: unknown } | null;
+          const title = typeof b?.title === "string" ? b.title.trim().slice(0, 200) : "";
+          const now = typeof b?.prompt === "string" ? b.prompt.trim().slice(0, 4000) : "";
+          if (!title && !now) return bad("Give the task a title or some text first");
+          let prompt = "";
+          try {
+            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+            const ask = [
+              { role: "system" as const, content: b?.action === "remind" ? REMINDER_PROMPT : TASK_PROMPT },
+              { role: "user" as const, content: `Title: ${title}\nCurrent text: ${now || "(none)"}` },
+            ];
+            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) prompt += e.text;
+          } catch (e) {
+            return bad((e as Error).message, 502);
+          }
+          prompt = prompt.trim();
+          return prompt ? json({ prompt }) : bad("The model sent nothing back; try again", 502);
+        },
+      },
+
       "/api/tasks/:id": {
         PUT: async (req) => {
           const t = taskOr404(req.params.id);
@@ -395,12 +422,6 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             const sched = checkSchedule(body);
             if (typeof sched === "string") return bad(sched);
             Object.assign(fields, sched, { enabled: 1 });
-          }
-          for (const k of ["rules", "next_note"] as const) {
-            if (body[k] === undefined) continue;
-            if (typeof body[k] !== "string") return bad(`${k} must be text`);
-            const v = (body[k] as string).split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
-            fields[k] = k === "rules" ? v.slice(0, 4000) : v.slice(0, 1000) || null;
           }
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== "boolean") return bad("enabled must be true or false");
@@ -555,15 +576,13 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         // {approve: true|false}. 404 when it was already answered or expired.
         POST: async (req) => {
           // A question (ask_user) is answered with {answer: "…"}: one of its options, or the user's own words.
-          const body = (await req.json().catch(() => null)) as { approve?: unknown; answer?: unknown; remember?: unknown } | null;
+          const body = (await req.json().catch(() => null)) as { approve?: unknown; answer?: unknown } | null;
           if (typeof body?.answer === "string") {
             const a = approvals.get(req.params.id), answer = body.answer.trim().slice(0, 500);
             if (!a) return bad("No such pending approval", 404);
             if (!answer) return bad("answer is empty");
             if (a.options?.length && !a.allow_other && !a.options.includes(answer)) return bad("answer must be one of the options");
             if (!approvals.answer(a.id, true, answer)) return bad("No such pending approval", 404);
-            // "Remember for every run": the answer becomes one of the task's rules.
-            if (body.remember === true && a.task_id) tasks.addRule(a.task_id, `Asked "${a.command}": ${answer}`);
             return json({ ok: true });
           }
           if (typeof body?.approve !== "boolean") return bad("approve must be true or false");

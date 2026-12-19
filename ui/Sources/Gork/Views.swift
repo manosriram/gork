@@ -347,7 +347,7 @@ struct ChatView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold))
                                     CommandText(command: a.command, email: a.kind != nil)
-                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
+                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                                 }
                                 .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
                                 .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -369,7 +369,7 @@ struct ChatView: View {
                     .frame(maxWidth: 820)
                     .frame(maxWidth: .infinity)
                 }
-                .scrollIndicators(.never) // a scroller gutter would shift messages off the composer's edges
+                .thinScrollbar() // drawn over the edge: a scroller gutter would shift messages off the composer's edges
                 // Open at the latest message and stay pinned there as replies grow.
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -567,7 +567,7 @@ private struct MessageRow: View {
     var startedAt: Date? = nil // set while the reply is live
     var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
 
-    private enum Piece { case text(String), card(ShellCard) }
+    private enum Piece { case text(String), card(ShellCard), done([ShellCard]) }
 
     /// The reply's text cut at each card's offset, with the cards in between.
     private var pieces: [Piece] {
@@ -582,7 +582,10 @@ private struct MessageRow: View {
         }
         for c in shell.sorted(by: { ($0.at ?? .max) < ($1.at ?? .max) }) {
             add(min(c.at ?? utf16.count, utf16.count))
-            out.append(.card(c))
+            // Finished ones in a row fold into one list; one waiting for an OK or still running shows in full.
+            if c.status == "pending" || c.status == "running" { out.append(.card(c)) }
+            else if case .done(let run)? = out.last { out[out.count - 1] = .done(run + [c]) }
+            else { out.append(.done([c])) }
         }
         add(utf16.count)
         return out
@@ -623,6 +626,7 @@ private struct MessageRow: View {
                             switch p {
                             case .text(let s): MarkdownText(text: s).padding(.top, 4)
                             case .card(let c): ShellCardView(card: c)
+                            case .done(let cs): CommandList(cards: cs)
                             }
                         }
                         let photos = files.filter { $0.url.hasPrefix("/api/photos/") }
@@ -1017,12 +1021,78 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true, taskId: card.task_id) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true) }
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
         .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
+    }
+}
+
+/// Finished commands and actions, one line each: what ran and how it went. Click a line for the whole command and its output.
+struct CommandList: View {
+    @Environment(\.theme) private var t
+    let cards: [ShellCard]
+    @State private var open: Set<String> = []
+    @State private var all = false
+    private static let shown = 5
+
+    var body: some View {
+        let commands = cards.allSatisfy { $0.kind == nil }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(commands ? "Ran \(cards.count) command\(cards.count == 1 ? "" : "s")" : "\(cards.count) action\(cards.count == 1 ? "" : "s")")
+                .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+                .padding(.bottom, 4)
+            ForEach(all ? cards : Array(cards.prefix(Self.shown)), id: \.id) { row($0) }
+            if !all && cards.count > Self.shown {
+                Button("Show \(cards.count - Self.shown) more") { all = true }
+                    .buttonStyle(.plain).pointerCursor()
+                    .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: Reply.cardWidth, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(t.line))
+    }
+
+    private func row(_ c: ShellCard) -> some View {
+        let isOpen = open.contains(c.id), email = c.kind != nil
+        let ok = c.status == "done" && (email || c.exit_code == 0)
+        let line = c.command.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? c.command
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle().fill(ok ? Theme.ok : c.status == "done" ? Theme.attention : t.muted).frame(width: 6, height: 6)
+                    .help(ok ? "Done" : c.status == "denied" ? "Not run: you said no" : c.status == "stopped" ? "Stopped" : c.exit_code.map { "Exit code \($0)" } ?? "Took too long")
+                Text(line)
+                    .font(email ? .ui(size: TextSize.label) : .code(size: 12))
+                    .lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(c.status == "denied" || c.status == "stopped" ? t.muted : t.ink)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.muted)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+            .onTapGesture { if isOpen { open.remove(c.id) } else { open.insert(c.id) } }
+            .pointerCursor()
+            .help(c.reason.isEmpty ? c.command : c.reason)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+            if isOpen {
+                if !c.reason.isEmpty { Text(c.reason).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted) }
+                CommandText(command: c.command, email: email)
+                if let out = c.output, !out.isEmpty, !email {
+                    ScrollView {
+                        Text(out).font(.code(size: 11.5)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    }
+                    .frame(maxHeight: 200)
+                    .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
+                }
+            }
+        }
     }
 }
 
@@ -1063,7 +1133,7 @@ struct ApprovalPrompts: View {
                             .buttonStyle(IconButton()).help("Open its chat")
                     }
                     CommandText(command: a.command, email: a.kind != nil)
-                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true, taskId: a.task_id)
+                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
                 }
                 .padding(14)
                 .frame(width: 360, alignment: .leading)
@@ -1091,10 +1161,8 @@ struct ApprovalButtons: View {
     var kind: String?
     var options: [String]? = nil // a question: one button per choice
     var allowOther = false
-    var taskId: Int? = nil // a task run's question: offer to remember the answer for every run
     @State private var answered = false
     @State private var other = ""
-    @State private var remember = true
 
     private var labels: (String, String) {
         switch kind {
@@ -1123,10 +1191,6 @@ struct ApprovalButtons: View {
                         .buttonStyle(PrimaryButton(height: 32)).disabled(other.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            if taskId != nil {
-                Toggle("Remember for every run of this task", isOn: $remember)
-                    .toggleStyle(.checkbox).font(.ui(size: TextSize.meta))
-            }
             Button("Skip") { answered = true; root.answer(id, false) }.buttonStyle(.plain).foregroundStyle(.secondary).pointerCursor()
         }
         .disabled(answered)
@@ -1134,7 +1198,7 @@ struct ApprovalButtons: View {
 
     private func reply(_ text: String) {
         answered = true
-        root.answer(id, true, answer: text, remember: taskId != nil && remember)
+        root.answer(id, true, answer: text)
     }
 
     private var yesNo: some View {

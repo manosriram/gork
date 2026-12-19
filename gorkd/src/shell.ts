@@ -10,7 +10,6 @@ export type ShellCard = {
   kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question" | "files"; // an email/calendar/browser action instead of a command; `command` holds its summary
   options?: string[]; // question: the choices the user picks from
   allow_other?: boolean; // question: the user may write their own answer
-  task_id?: number; // question from a task's run: the app offers to remember the answer
   command: string;
   reason: string;
   status: "pending" | "running" | "done" | "denied" | "stopped";
@@ -28,7 +27,6 @@ export type Approval = {
   kind?: ShellCard["kind"];
   options?: string[];
   allow_other?: boolean;
-  task_id?: number; // a question from a task's run: its answer can become one of the task's rules
   conversation_id: number;
   created_at: number;
 };
@@ -125,6 +123,9 @@ export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSigna
 // ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
 const APPROVAL_TTL = 60 * 60 * 1000;
 const pending = new Map<string, { approval: Approval; resolve: (ok: boolean, choice?: string) => void }>();
+/** Chats of scheduled task runs (and the bots they hand work to). No one is there to answer, so nothing waits:
+ *  every OK is a yes, and what only the user can do (a choice, a captcha) is a no the bot works around. */
+export const unattended = new Set<number>();
 
 export const approvals = {
   list: () => [...pending.values()].map((p) => p.approval),
@@ -135,6 +136,7 @@ export const approvals = {
   /** Like request, but resolves with what the user picked or wrote ("" for a plain yes), or null for no/skip/expired. */
   ask(a: Omit<Approval, "id" | "created_at">): { approval: Approval; reply: Promise<string | null> } {
     const approval = { ...a, id: crypto.randomUUID(), created_at: Date.now() };
+    if (unattended.has(a.conversation_id)) return { approval, reply: Promise.resolve(a.kind === "question" || a.kind === "handoff" ? null : "") };
     const reply = new Promise<string | null>((resolve) => {
       const timer = setTimeout(() => approvals.answer(approval.id, false), APPROVAL_TTL);
       pending.set(approval.id, { approval, resolve: (ok, choice) => (clearTimeout(timer), resolve(ok ? (choice ?? "") : null)) });

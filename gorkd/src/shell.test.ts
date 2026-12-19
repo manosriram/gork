@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runTurn } from "./agent";
 import { openDb, validateBot } from "./db";
 import type { ChatFn } from "./llm";
-import { approvals, isReadOnly, runShell } from "./shell";
+import { approvals, isReadOnly, runShell, unattended } from "./shell";
 import { events, type GorkEvent } from "./tasks";
 
 test("read-only commands run without asking; anything that changes or leaks needs a yes", () => {
@@ -291,4 +291,21 @@ test("the Tools skill: Gork has the utilities until a bot takes the skill, then 
   const tools = db.createBot({ name: "Kit", persona: "You do odd jobs.", tone: "#A6F0D6", shape: "egg", mood: "starry", character: "none", skills: ["tools"], autonomy: "balanced", auto_mode: false, model: null } as any);
   expect(await turn(tools.id)).toEqual(expect.arrayContaining(["image_convert", "calculate", "phone_spending", "server_health"]));
   expect(await turn("gork")).not.toContain("image_convert");
+});
+
+test("a scheduled run waits for no one: an OK is a yes, a choice or a captcha is a no, and nothing shows in the app", async () => {
+  const shown: GorkEvent[] = [];
+  const off = events.on((e) => e.type === "approval" && shown.push(e));
+  unattended.add(4242);
+  const base = { bot_id: "homelab", bot_name: "Homelab", command: "kubectl rollout restart deploy/api", reason: "", conversation_id: 4242 };
+  expect(await approvals.request(base).answer).toBe(true);
+  expect(await approvals.request({ ...base, kind: "payment" }).answer).toBe(true);
+  expect(await approvals.ask({ ...base, kind: "question" }).reply).toBeNull();
+  expect(await approvals.request({ ...base, kind: "handoff" }).answer).toBe(false);
+  unattended.delete(4242);
+  const waiting = approvals.request(base);
+  expect(approvals.get(waiting.approval.id)).toBeDefined(); // a chat the user is in still asks
+  approvals.answer(waiting.approval.id, false);
+  off();
+  expect(shown.length).toBe(1);
 });
