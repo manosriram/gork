@@ -282,7 +282,10 @@ struct BotEditor: View {
                             FlowRow(spacing: 8) {
                                 ForEach(Self.skills, id: \.id) { s in
                                     let on = m.draft.skills.contains(s.id)
-                                    Button { m.toggle(s.id) } label: { Label(s.label, systemImage: s.icon) }
+                                    Button { m.toggle(s.id) } label: {
+                                        // A skill that is one service (Swiggy) shows its logo; the rest an SF Symbol.
+                                        if let logo = BrandLogo.view(s.id) { Label { Text(s.label) } icon: { logo.frame(width: 13, height: 13) } } else { Label(s.label, systemImage: s.icon) }
+                                    }
                                         .buttonStyle(ChipButton(on: on))
                                         .accessibilityAddTraits(on ? .isSelected : [])
                                 }
