@@ -858,9 +858,9 @@ private struct Composer: View {
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
                     .font(.ui(size: busy ? TextSize.label : TextSize.lead, weight: .bold))
-                    .frame(width: 40, height: 40)
-                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: Radius.lg))
-                    .foregroundStyle(busy ? t.bg : t.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(busy ? t.ink : Color.accentColor, in: Circle())
+                    .foregroundStyle(busy ? t.bg : .white)
             }
             .buttonStyle(.plain).pointerCursor()
             .disabled(!busy && empty)
