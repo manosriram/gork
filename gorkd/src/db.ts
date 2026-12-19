@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { ShellCard } from "./shell";
 import type { FileRef } from "./phone";
 
-export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall"] as const;
+export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean", "egg", "dome", "cloud", "tall", "capsule", "hexagon", "droplet"] as const;
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
 /** Aura avatars (an earlier style), still accepted from older apps. */
 export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
