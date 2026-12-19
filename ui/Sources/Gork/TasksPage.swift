@@ -290,7 +290,7 @@ struct TasksPage: View {
                     .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(m.runs) { run in runRow(run, task: task) }
                 }
             }
@@ -303,22 +303,25 @@ struct TasksPage: View {
     }
 
     private func runRow(_ run: TaskRun, task: GorkTask) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle().fill(statusColor(run.status)).frame(width: 9, height: 9).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text([friendlyTime(date(run.started_at)), duration(run)].compactMap { $0 }.joined(separator: " · "))
-                        .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
-                    Spacer()
-                    if let convo = run.conversation_id {
-                        Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
-                            .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
-                    }
+        // One line: when, how it went, how long. Hover for its summary; the chat has the rest.
+        let status = run.status == "running" ? "Running" : run.status == "ok" ? (run.quiet == 1 ? "Nothing new" : "Done")
+            : run.summary == "Stopped by you." ? "Stopped" : "Failed"
+        return HStack(spacing: 10) {
+            Circle().fill(statusColor(run.status)).frame(width: 7, height: 7)
+            Text(friendlyTime(date(run.started_at))).frame(maxWidth: .infinity, alignment: .leading)
+            Text(status).foregroundStyle(t.muted).frame(width: 80, alignment: .leading)
+            Text(duration(run) ?? "").monospacedDigit().foregroundStyle(t.muted).frame(width: 64, alignment: .trailing)
+            Group {
+                if let convo = run.conversation_id {
+                    Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
+                        .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
                 }
-                Text(run.status == "running" ? "Running…" : MarkdownBlock.plain(run.summary))
-                    .font(.ui(size: TextSize.label)).lineLimit(4).textSelection(.enabled)
             }
+            .frame(width: 44, alignment: .trailing)
         }
+        .font(.ui(size: TextSize.label))
+        .padding(.vertical, 2)
+        .help(run.status == "running" ? "" : MarkdownBlock.plain(run.summary))
     }
 }
 
