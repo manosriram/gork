@@ -8,6 +8,7 @@ import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn } from "./swiggy";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
@@ -558,6 +559,42 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           try {
             const email = await finishGoogleSignIn(db, q.get("state") ?? "", q.get("code") ?? "");
             return page("Connected ✓", `${email} is connected to Gork. You can close this tab.`);
+          } catch (e) {
+            return page("Not connected", (e as Error).message);
+          }
+        },
+      },
+
+      "/api/swiggy/connect": {
+        // Returns Swiggy's sign-in page for the app to open. Swiggy only sends it back to http://localhost, so a remote
+        // app (the Mac app, over the tailnet) catches it on its own port and passes it to /api/swiggy/callback.
+        POST: async (req) => {
+          try {
+            const origin = new URL(req.url);
+            const own = ((await req.json().catch(() => null)) as { redirect?: unknown } | null)?.redirect;
+            if (typeof own === "string") {
+              if (!/^http:\/\/localhost:\d{1,5}\/[\w/-]*$/.test(own)) return bad("redirect must be http://localhost:<port>/<path>");
+              return json({ url: await startSwiggySignIn(own) });
+            }
+            if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) return bad("Connect Swiggy from the computer Gork runs on, or from the Mac app.");
+            return json({ url: await startSwiggySignIn(`http://localhost:${origin.port}/api/swiggy/callback`) });
+          } catch (e) {
+            return bad((e as Error).message);
+          }
+        },
+        DELETE: async () => (await disconnectSwiggy(), json({ ok: true })),
+      },
+
+      "/api/swiggy/callback": {
+        GET: async (req) => {
+          const q = new URL(req.url).searchParams;
+          const page = (title: string, text: string) =>
+            new Response(`<!doctype html><meta charset=utf-8><title>Gork</title><body style="font:16px -apple-system,system-ui;display:grid;place-items:center;height:90vh;text-align:center"><div><h2>${title}</h2><p>${Bun.escapeHTML(text)}</p></div>`, { headers: { "content-type": "text/html" } });
+          if (q.get("error")) return page("Not connected", q.get("error") === "access_denied" ? "You cancelled the Swiggy sign-in." : q.get("error")!);
+          try {
+            await finishSwiggySignIn(q.get("state") ?? "", q.get("code") ?? "");
+            events.emit({ type: "integrations_changed" });
+            return page("Connected ✓", "Swiggy is connected to Gork. You can close this tab.");
           } catch (e) {
             return page("Not connected", (e as Error).message);
           }
