@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { openDb, type Bot } from "./db";
+import { approvals } from "./shell";
+import { disconnectSwiggy, finishSwiggySignIn, runSwiggyTool, startSwiggySignIn, swiggyHttp, swiggyStatus, swiggyStore, swiggyTools } from "./swiggy";
+
+// A fake Swiggy: the OAuth endpoints and the Food MCP server.
+const real = { ...swiggyHttp }, realStore = { ...swiggyStore };
+let saved: any;
+let calls: { name: string; args: any; auth: string }[];
+let expired: boolean;
+
+beforeEach(async () => {
+  saved = null;
+  calls = [];
+  expired = false;
+  Object.assign(swiggyStore, { get: async () => saved, set: async (s: any) => void (saved = s), delete: async () => ((saved = null), true) });
+  Object.assign(swiggyHttp, {
+    fetch: async (url: string, init: RequestInit = {}) => {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+      const auth = String((init.headers as any)?.authorization ?? "");
+      const path = new URL(url).pathname;
+      if (path === "/auth/register") return Response.json({ client_id: "cid-1" });
+      if (path === "/auth/token")
+        return body.grant_type === "authorization_code"
+          ? Response.json({ access_token: "at-" + body.code, refresh_token: "rt-1", expires_in: 432000 })
+          : Response.json({ access_token: "at-fresh", refresh_token: "rt-2", expires_in: 432000 });
+      if (path === "/auth/logout") return new Response(null, { status: 200 });
+      if (path === "/food") {
+        if (expired && auth !== "Bearer at-fresh") return new Response(null, { status: 401 });
+        const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
+        if (body.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+        if (body.method === "tools/list")
+          return reply({ tools: ["search_menu", "place_food_order", "create_address", "report_error", "get_food_cart"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })) });
+        const { name, arguments: args } = body.params;
+        calls.push({ name, args, auth });
+        if (name === "get_food_cart") return reply({ content: [{ type: "text", text: "cart" }], structuredContent: { data: { data: { restaurant: { name: "Juice Junction" }, items: [{ name: "Mosambi Juice", quantity: 1 }], pricing: { to_pay: 129 } } } } });
+        if (name === "get_addresses") return reply({ content: [], structuredContent: { addresses: [{ id: "a1", annotation: "Home", address: "12 MG Road" }] } });
+        if (name === "place_food_order") return reply({ content: [{ type: "text", text: "Order placed" }], structuredContent: { orderId: "o1", status: "CONFIRMED" } });
+        return reply({ content: [{ type: "text", text: name + " ok" }], structuredContent: { items: [{ menu_item_id: "m1", price: 120 }] } });
+      }
+      return new Response("not faked", { status: 500 });
+    },
+  });
+  // Sign in once for every test.
+  const url = new URL(await startSwiggySignIn("http://localhost:5555/swiggy"));
+  await finishSwiggySignIn(url.searchParams.get("state")!, "code1");
+});
+
+afterEach(() => {
+  Object.assign(swiggyHttp, real);
+  Object.assign(swiggyStore, realStore);
+});
+
+const bot = (): Bot => openDb(":memory:").bot("gork")!;
+const call = (name: string, args: object = {}) => ({ id: "c1", name, arguments: JSON.stringify(args) });
+
+test("sign-in saves the tokens, and the tools leave out address changes and report_error", async () => {
+  expect(saved).toMatchObject({ client_id: "cid-1", access: "at-code1", refresh: "rt-1" });
+  expect(await swiggyStatus()).toBe("connected");
+  const names = (await swiggyTools()).map((t) => t.function.name);
+  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart"]);
+  await expect(finishSwiggySignIn("old-state", "x")).rejects.toThrow("expired");
+});
+
+test("a tool call returns the text and the ids", async () => {
+  const r = await runSwiggyTool(bot(), call("swiggy_search_menu", { query: "mosambi juice" }), 1, () => {}, false);
+  expect(calls[0]).toMatchObject({ name: "search_menu", args: { query: "mosambi juice" } });
+  expect(r.result).toContain("search_menu ok");
+  expect(r.result).toContain('"menu_item_id":"m1"');
+});
+
+test("an expired token is refreshed once, and the new refresh token is kept", async () => {
+  expired = true;
+  await runSwiggyTool(bot(), call("swiggy_search_menu", { query: "dosa" }), 1, () => {}, false);
+  expect(calls.at(-1)?.auth).toBe("Bearer at-fresh");
+  expect(saved.refresh).toBe("rt-2");
+});
+
+test("placing an order waits for the user's OK and shows the cart", async () => {
+  const b = { ...bot(), auto_mode: true }; // Auto mode doesn't skip it
+  const pending = runSwiggyTool(b, call("swiggy_place_food_order", { addressId: "a1", paymentMethod: "Cash" }), 7, () => {}, false);
+  while (!approvals.list().some((a) => a.conversation_id === 7)) await Bun.sleep(5);
+  const a = approvals.list().find((a) => a.conversation_id === 7)!;
+  expect(a.kind).toBe("payment");
+  expect(a.command).toContain("Juice Junction: 1× Mosambi Juice");
+  expect(a.command).toContain("₹129");
+  expect(a.command).toContain("Home 12 MG Road");
+  approvals.answer(a.id, true);
+  expect((await pending).result).toContain("Order placed");
+  expect(calls.some((c) => c.name === "place_food_order")).toBe(true);
+});
+
+test("a no doesn't place the order, and a scheduled run can't place one", async () => {
+  const pending = runSwiggyTool(bot(), call("swiggy_place_food_order", { addressId: "a1" }), 8, () => {}, false);
+  while (!approvals.list().some((a) => a.conversation_id === 8)) await Bun.sleep(5);
+  approvals.answer(approvals.list().find((a) => a.conversation_id === 8)!.id, false);
+  expect((await pending).result).toContain("did not approve");
+  const r = await runSwiggyTool(bot(), call("swiggy_place_food_order", { addressId: "a1" }), 9, () => {}, true);
+  expect(r.result).toContain("scheduled run can't place an order");
+  expect(calls.some((c) => c.name === "place_food_order")).toBe(false);
+});
+
+test("disconnecting removes the tokens and the tools", async () => {
+  await disconnectSwiggy();
+  expect(await swiggyStatus()).toBe("off");
+  expect(await swiggyTools()).toEqual([]);
+});
