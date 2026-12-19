@@ -142,7 +142,7 @@ struct Wand: View {
             .overlay(Circle().strokeBorder(off ? t.line : .clear))
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .foregroundStyle(off ? t.muted : t.onAccent)
         .disabled(off || busy)
         .help(help)

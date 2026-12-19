@@ -247,6 +247,7 @@ struct TasksPage: View {
         .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         .pointerCursor()
         .onTapGesture { m.selected = task.id }
+        .accessibilityAddTraits(.isButton)
         .opacity(task.isOn || task.finished ? 1 : 0.65)
     }
 
@@ -589,6 +590,7 @@ struct TodayPanel: View {
                         .contentShape(Rectangle())
                         .pointerCursor()
                         .onTapGesture { root.open(bot: a.bot_id, conversation: a.conversation_id) }
+                        .accessibilityAddTraits(.isButton)
                     }
                 }
             }
@@ -635,6 +637,7 @@ struct TodayPanel: View {
                             // A run's chat may have gone on since: go to where the run starts (older runs: the chat's start).
                             if let c = run.conversation_id { root.open(bot: b, conversation: c, message: run.message_id ?? (run.action == "run" ? 0 : nil)) } else if let bot = root.bot(b) { root.route(to: bot) }
                         }
+                        .accessibilityAddTraits(.isButton)
                     }
                 } else {
                     hint("Finished tasks and reminders show up here.")

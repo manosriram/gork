@@ -92,6 +92,7 @@ struct PrimaryButton: PrimitiveButtonStyle {
             .controlSize(controlSize(height))
             .tint(danger ? .red : nil)
             .lineLimit(1)
+            .pointerCursor()
     }
 }
 
@@ -106,6 +107,7 @@ struct SecondaryButton: PrimitiveButtonStyle {
             .controlSize(controlSize(height))
             .foregroundStyle(danger ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
             .lineLimit(1)
+            .pointerCursor()
     }
 }
 

@@ -451,10 +451,15 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.waiting(bot.id))
+            // The avatar and name open the bot's settings, like the menu's Edit item.
+            Button { root.editor = .init(bot: bot) } label: {
+                AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.waiting(bot.id))
+            }
+            .buttonStyle(.plain).pointerCursor().help("Edit \(bot.name)").accessibilityLabel("Edit \(bot.name)")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(bot.name).font(.ui(size: TextSize.subhead, weight: .bold)).lineLimit(1)
+                        .onTapGesture { root.editor = .init(bot: bot) }.pointerCursor().help("Edit \(bot.name)")
                     if root.bot(bot.id)?.auto_mode == true {
                         HStack(spacing: 3) {
                             Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
@@ -729,6 +734,7 @@ private struct HandoffCard: View {
         .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         .onTapGesture { root.open(bot: botId, conversation: conversation) }
         .pointerCursor()
+        .accessibilityAddTraits(.isButton)
         .help("Open \(name)'s side of this")
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open \(name)'s side") { root.open(bot: botId, conversation: conversation) }
@@ -1079,6 +1085,7 @@ struct CommandList: View {
             .contentShape(Rectangle())
             .onTapGesture { if isOpen { open.remove(c.id) } else { open.insert(c.id) } }
             .pointerCursor()
+            .accessibilityAddTraits(.isButton)
             .help(c.reason.isEmpty ? c.command : c.reason)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
             if isOpen {
@@ -1400,13 +1407,13 @@ struct BrowserWindow: View {
                         } label: {
                             Label("\(v.tabs.count) tabs", systemImage: "square.on.square").font(.system(size: 11, weight: .semibold))
                         }
-                        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                        .menuStyle(.button).buttonStyle(.plain).fixedSize().pointerCursor()
                     }
                     Button { dismiss(id: "browser") } label: {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22)
                             .background(.white.opacity(0.15), in: Circle())
                     }
-                    .buttonStyle(.plain).help("Close (⌘W)")
+                    .buttonStyle(.plain).pointerCursor().help("Close (⌘W)").accessibilityLabel("Close")
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 22)
