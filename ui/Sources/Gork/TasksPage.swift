@@ -551,6 +551,9 @@ struct TodayPanel: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var today: Today?
+    // Folded sections stay folded across launches.
+    @AppStorage("today.upcomingFolded") private var upcomingFolded = false
+    @AppStorage("today.doneFolded") private var doneFolded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -582,7 +585,7 @@ struct TodayPanel: View {
                 }
             }
 
-            section("Coming up") {
+            section("Coming up", count: today?.upcoming.count, folded: $upcomingFolded) {
                 if let up = today?.upcoming, !up.isEmpty {
                     ForEach(up) { task in
                         Button { root.open(task: task.id) } label: {
@@ -604,7 +607,7 @@ struct TodayPanel: View {
                 }
             }
 
-            section("Done today") {
+            section("Done today", count: today?.done.count, folded: $doneFolded) {
                 if let done = today?.done, !done.isEmpty {
                     ForEach(done.prefix(8)) { run in
                         HStack(alignment: .top, spacing: 10) {
@@ -646,6 +649,26 @@ struct TodayPanel: View {
         }
     }
 
+    /// A section whose header folds it away; folded, the header says how many it holds.
+    private func section<C: View>(_ title: String, count: Int?, folded: Binding<Bool>, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { folded.wrappedValue.toggle() } } label: {
+                HStack(spacing: 6) {
+                    SectionLabel(title)
+                    if folded.wrappedValue, let count, count > 0 {
+                        Text("\(count)").font(.ui(size: TextSize.caption, weight: .semibold)).monospacedDigit().foregroundStyle(t.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(t.muted)
+                        .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .accessibilityLabel(title).accessibilityValue(folded.wrappedValue ? "Folded" : "Open")
+            if !folded.wrappedValue { content() }
+        }
+    }
 
     private func hint(_ s: String) -> some View {
         Text(s).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
