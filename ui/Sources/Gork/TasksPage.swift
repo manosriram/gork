@@ -151,6 +151,7 @@ struct TasksPage: View {
         }
         .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
         .frame(maxWidth: 1100, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading) // left, like the other pages, not centred
         .task(id: root.taskTick) { await m.load(); focusPending() }
         .onChange(of: root.pendingTask) { focusPending() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
@@ -237,8 +238,8 @@ struct TasksPage: View {
             }
             if !task.finished {
                 Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
-                    .toggleStyle(SwitchStyle()).labelsHidden()
-                    .help(task.isOn ? "Pause" : "Resume")
+                    .toggleStyle(SwitchStyle())
+                    .help(task.isOn ? "Pause" : "Resume").accessibilityLabel("Task on")
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)

@@ -357,12 +357,15 @@ struct BotEditor: View {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
             HStack(spacing: 6) {
-                Text("Auto mode").font(.ui(size: TextSize.label, weight: .medium))
-                Image(systemName: "info.circle")
-                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                    .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                // The ⓘ sits on the text's baseline, the same size as the text, so it lines up with the words.
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("Auto mode")
+                    Image(systemName: "info.circle").foregroundStyle(t.muted)
+                        .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                }
+                .font(.ui(size: TextSize.label, weight: .medium))
                 Spacer(minLength: 8)
-                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).labelsHidden()
+                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).accessibilityLabel("Auto mode")
             }
             .padding(.top, 4)
             if let error = m.error {

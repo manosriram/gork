@@ -182,8 +182,9 @@ struct SwitchStyle: ToggleStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
+        // Only the track: every switch sits next to its own text, and drawing the label too printed it twice.
+        // Callers name it with accessibilityLabel.
         HStack(spacing: Space.sm) {
-            configuration.label
             Capsule()
                 .fill(configuration.isOn ? t.accent : t.selected)
                 .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : t.line))
