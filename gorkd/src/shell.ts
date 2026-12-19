@@ -123,6 +123,8 @@ export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSigna
 // ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
 const APPROVAL_TTL = 60 * 60 * 1000;
 const pending = new Map<string, { approval: Approval; resolve: (ok: boolean, choice?: string) => void }>();
+/** Conversation id → its reply in progress, so Stop (in the app or from a bot) can abort it. */
+export const running = new Map<number, AbortController>();
 /** Chats of scheduled task runs (and the bots they hand work to). No one is there to answer, so nothing waits:
  *  every OK is a yes, and what only the user can do (a choice, a captcha) is a no the bot works around. */
 export const unattended = new Set<number>();

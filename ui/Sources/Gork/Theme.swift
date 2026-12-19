@@ -78,56 +78,34 @@ struct Hovering<Content: View>: View {
     }
 }
 
-struct PrimaryButton: ButtonStyle {
-    @Environment(\.theme) private var t
-    @Environment(\.isEnabled) private var enabled
+/// The heights callers ask for, as the Mac's own control sizes.
+private func controlSize(_ height: CGFloat) -> ControlSize { height >= 38 ? .large : height <= 28 ? .small : .regular }
+
+/// The Mac's own filled button (.borderedProminent) in the system accent colour; red for the confirming button of a destructive dialog.
+struct PrimaryButton: PrimitiveButtonStyle {
     var height: CGFloat = ControlHeight.regular
-    /// Filled red, for the confirming button of a destructive dialog.
     var danger = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Hovering { hover in
-            configuration.label
-                .lineLimit(1)
-                .font(.ui(size: TextSize.label, weight: .semibold))
-                .padding(.horizontal, 16)
-                .frame(height: height)
-                .background((danger ? Theme.danger : t.accent).opacity(configuration.isPressed ? 0.8 : hover && enabled ? 0.9 : 1), in: RoundedRectangle(cornerRadius: Radius.md))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(LinearGradient(colors: [.white.opacity(t.isDark ? 0.5 : 0.16), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                .shadow(color: .black.opacity(t.isDark ? 0.4 : 0.14), radius: 6, y: 2)
-                .foregroundStyle(danger ? .white : t.onAccent)
-                .scaleEffect(configuration.isPressed ? 0.98 : 1)
-                .opacity(enabled ? 1 : 0.45)
-                .contentShape(Rectangle())
-                .pointerCursor()
-                .animation(Motion.press, value: configuration.isPressed)
-        }
+        Button(configuration)
+            .buttonStyle(.borderedProminent)
+            .controlSize(controlSize(height))
+            .tint(danger ? .red : nil)
+            .lineLimit(1)
     }
 }
 
-struct SecondaryButton: ButtonStyle {
-    @Environment(\.theme) private var t
-    @Environment(\.isEnabled) private var enabled
+/// The Mac's own plain button (.bordered); red text for destructive ones.
+struct SecondaryButton: PrimitiveButtonStyle {
     var height: CGFloat = ControlHeight.regular
     var danger = false
 
-    /// Capsule with a hairline; it fills softly on hover.
     func makeBody(configuration: Configuration) -> some View {
-        let red = Theme.danger
-        Hovering { hover in
-            configuration.label.lineLimit(1)
-            .font(.ui(size: TextSize.label, weight: .medium))
-            .padding(.horizontal, 16)
-            .frame(height: height)
-            .background(configuration.isPressed ? (danger ? red.opacity(0.14) : t.selected) : hover && enabled ? (danger ? red.opacity(0.07) : t.soft) : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(danger ? red.opacity(0.45) : t.line))
-            .foregroundStyle(danger ? red : t.ink)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(Capsule())
-            .pointerCursor()
-            .animation(Motion.press, value: configuration.isPressed)
-        }
+        Button(configuration)
+            .buttonStyle(.bordered)
+            .controlSize(controlSize(height))
+            .foregroundStyle(danger ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            .lineLimit(1)
     }
 }
 
@@ -142,7 +120,7 @@ struct IconButton: ButtonStyle {
             configuration.label
                 .font(.ui(size: TextSize.body, weight: .medium))
                 .frame(width: size, height: size)
-                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -162,7 +140,7 @@ struct PillButton: ButtonStyle {
                 .font(.ui(size: TextSize.body, weight: .medium))
                 .padding(.horizontal, 9)
                 .frame(minWidth: ControlHeight.small, minHeight: ControlHeight.small)
-                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
+                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())

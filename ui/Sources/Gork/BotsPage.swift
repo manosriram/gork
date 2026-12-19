@@ -18,8 +18,6 @@ struct BotsPage: View {
                     }
                     .textSelection(.enabled)
                     Spacer()
-                    Button { root.editor = .init(bot: nil) } label: { Label("New bot", systemImage: "plus") }
-                        .buttonStyle(PrimaryButton(height: 40))
                 }
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 let cells = [nil] + root.bots.map(Optional.some) // nil = the "Create a bot" card, first
@@ -38,8 +36,9 @@ struct BotsPage: View {
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 40).padding(.top, 36).padding(.bottom, 32)
+            .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 32) // same as the other pages, so titles line up
             .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

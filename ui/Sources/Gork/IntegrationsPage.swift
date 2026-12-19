@@ -31,17 +31,23 @@ struct IntegrationsPage: View {
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
                 }
-                // One card per integration: every row the same height, with or without an Edit button.
-                VStack(spacing: 10) {
-                    ForEach(items) { i in
-                        row(i) { editing = i }
-                            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-                            .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+                // What's working (or needs a look) first, then what isn't set up. One card each, every row the same height.
+                ForEach([("Connected", items.filter { $0.status != "off" }), ("Not set up", items.filter { $0.status == "off" })], id: \.0) { title, list in
+                    if !list.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionLabel(title)
+                            ForEach(list) { i in
+                                row(i) { editing = i }
+                                    .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+                                    .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+                            }
+                        }
                     }
                 }
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
             .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { i in editor(i) }
         // Reload on open, when Google changes, and every 30s while shown (the phone comes and goes).

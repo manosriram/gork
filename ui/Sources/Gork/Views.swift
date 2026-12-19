@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Chat
 
@@ -409,6 +410,7 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         }
+        .dropFiles(attach: model.attach)
         // Tell the app which approvals this chat already shows (its own, streaming or not, and its hand-offs'),
         // so the floating prompt doesn't ask twice.
         .onChange(of: Set(root.approvals.filter { a in a.conversation_id == model.current || model.live.contains { $0.conversation_id == a.conversation_id } }.map(\.id)), initial: true) { _, ids in
@@ -819,12 +821,6 @@ private struct Composer: View {
         .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
         .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            for p in providers {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in if let url { DispatchQueue.main.async { attach([url]) } } }
-            }
-            return true
-        }
     }
 
     private var row: some View {
@@ -858,9 +854,9 @@ private struct Composer: View {
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
                     .font(.ui(size: busy ? TextSize.label : TextSize.lead, weight: .bold))
-                    .frame(width: 40, height: 40)
-                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: Radius.lg))
-                    .foregroundStyle(busy ? t.bg : t.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(busy ? t.ink : Color.accentColor, in: Circle())
+                    .foregroundStyle(busy ? t.bg : .white)
             }
             .buttonStyle(.plain).pointerCursor()
             .disabled(!busy && empty)
@@ -1532,4 +1528,48 @@ private struct ScrollWheel: NSViewRepresentable {
 
 private extension View {
     func onScrollWheel(_ f: @escaping (CGFloat) -> Void) -> some View { overlay(ScrollWheel(onScroll: f)) }
+}
+
+/// Files or pictures dropped anywhere on the view are attached, with a dashed outline while they're over it.
+/// Pictures dragged from a browser or Photos come as data, not files: they're saved to a temporary file first.
+private struct DropFiles: ViewModifier {
+    @Environment(\.theme) private var t
+    let attach: ([URL]) -> Void
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if over {
+                    RoundedRectangle(cornerRadius: Radius.card)
+                        .strokeBorder(t.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(t.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.card))
+                        .overlay(Text("Drop to attach").font(.headline).foregroundStyle(t.accent))
+                        .padding(8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [.fileURL, .image], isTargeted: $over) { providers in
+                for p in providers {
+                    if p.canLoadObject(ofClass: URL.self) {
+                        _ = p.loadObject(ofClass: URL.self) { url, _ in
+                            if let url, url.isFileURL { DispatchQueue.main.async { attach([url]) } }
+                        }
+                    } else {
+                        p.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+                            // The file is gone once this returns, so keep a copy.
+                            guard let url else { return }
+                            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+                            guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
+                            DispatchQueue.main.async { attach([copy]) }
+                        }
+                    }
+                }
+                return true
+            }
+    }
+}
+
+extension View {
+    func dropFiles(attach: @escaping ([URL]) -> Void) -> some View { modifier(DropFiles(attach: attach)) }
 }

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer, firstJson } from "./main";
+import { runBotsTool, runSettingsTool } from "./bots";
 import { taskStore } from "./tasks";
 
 const sse = (parts: string[]) =>
@@ -124,7 +125,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history", session: expect.any(String) }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history", session: expect.any(String) }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -157,9 +158,9 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   // Gork routes: skills a bot is built around go to that bot. Android has Phone among other skills, so Gork keeps phone tools for what doesn't fit Android's role. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_find,browser_scroll,browser_wait,browser_tabs,browser_upload,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget,update_memory"; // web_search joins them once a Brave key is set
-  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,search_chats,delegate,phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_files,phone_file_get,phone_places,phone_location_reminder,phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan,ask_user`; // Gork keeps the Tools skill while no bot has it, but not server_health: Homelab owns that
+  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,app_settings,search_chats,delegate,phone_messages,phone_notifications,phone_contacts,phone_calendar,phone_send_sms,phone_files,phone_file_get,phone_places,phone_location_reminder,phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`; // Gork keeps the Tools skill while no bot has it, but not server_health: Homelab owns that
   // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
-  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,task_history,update_plan,ask_user`]);
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nYou are Concierge done");
@@ -184,6 +185,8 @@ test("bot create / update / delete with validation", async () => {
   const upd = await (await call("/bots/trip-buddy", "PUT", { mood: "wink", model: null })).json();
   expect(upd).toMatchObject({ mood: "wink", persona: "Plan trips.", model: null });
   expect((await call("/bots/trip-buddy", "PUT", { tone: "red" })).status).toBe(400);
+  expect((await call("/bots/trip-buddy", "PUT", { tone: "#98c6f5" })).status).toBe(400); // light blue is Gork's
+  expect((await call("/bots/gork", "PUT", { tone: "#98c6f5", character: "block_gork", mood: "wink" })).status).toBe(200); // the editor sends Gork's own avatar back
 
   expect((await call("/bots/gork", "DELETE")).status).toBe(400);
   expect((await call("/bots/trip-buddy", "DELETE")).status).toBe(200);
@@ -325,6 +328,19 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     expect((await call("/settings", "PUT", { model: "glm-5.3" })).status).toBe(200);
     expect((await call("/bots/mail", "PUT", { model: "emb" })).status).toBe(400);
     expect((await call("/bots/mail", "PUT", { model: "glm-5.3" })).status).toBe(200);
+
+    // Gork can do the same from chat: a bot's model through manage_bots, the defaults through app_settings.
+    const gork = db.bot("gork")!;
+    const tool = (name: string, args: object) => ({ id: "t", name, arguments: JSON.stringify(args) });
+    const bots = (args: object) => runBotsTool(db, gork, tool("manage_bots", args), 1, () => {});
+    expect((await bots({ action: "update", bots: ["mail"], model: "emb" })).result).toContain("doesn't offer");
+    expect((await bots({ action: "update", bots: ["mail"], model: "deepseek-v4.1-flash" })).result).toContain("model deepseek-v4.1-flash");
+    expect((await bots({ action: "update", bots: ["mail"], model: "default" })).result).toContain("model default");
+    expect((await bots({ action: "update", bots: ["mail"], auto_mode: true })).result).toContain("nothing to change"); // auto mode stays in the app
+    expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "claude-x" }))).toContain("doesn't offer");
+    expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "deepseek-v4.1-flash", vision: "off" }))).toContain("Default model: deepseek-v4.1-flash. Pictures: off.");
+    expect(db.getSetting("vision")).toBe("off");
+    db.setSetting("vision", "auto");
 
     // The list endpoint going down falls back to the last good list.
     models.stop(true);

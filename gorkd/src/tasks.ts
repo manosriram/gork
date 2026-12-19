@@ -1,6 +1,6 @@
 import type { Bot, Db, TaskCard } from "./db";
 import type { Tool, ToolCall } from "./llm";
-import type { Approval } from "./shell";
+import { running as replies, type Approval } from "./shell";
 
 export type Task = {
   id: number;
@@ -198,7 +198,7 @@ export function taskStore(db: Db) {
 
 export const TASKS_GUIDE = `When the user wants something later or on repeat ("remind me…", "every Monday…", "tomorrow at 9…"), use schedule_task.
 Use action "remind" for a plain reminder, "run" when a bot should actually do work at that time, and "watch" to keep checking something and tell the user only when it comes true or changes ("tell me when tickets open", "ping me if the disk goes over 90%"): give the condition, a repeating cron, and until when it makes sense. Times are the user's local time.
-To change a task use update_task; pause_task, resume_task and run_task_now do what they say, and task_history shows how its runs went. After scheduling, confirm in one short sentence.`;
+To change a task use update_task; pause_task, resume_task, run_task_now and stop_task do what they say, and task_history shows how its runs went. After scheduling, confirm in one short sentence.`;
 
 export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
   const botIds = bot.is_master ? bots.map((b) => b.id) : [bot.id];
@@ -255,6 +255,7 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
     { type: "function", function: { name: "pause_task", description: "Pause a task until it's resumed.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
     { type: "function", function: { name: "resume_task", description: "Resume a paused task from its next scheduled time.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
     { type: "function", function: { name: "run_task_now", description: "Run a task now, outside its schedule.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
+    { type: "function", function: { name: "stop_task", description: "Stop a task's run that's going right now. It isn't retried; the next run is on schedule.", parameters: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } } },
     {
       type: "function",
       function: {
@@ -266,7 +267,7 @@ export function taskTools(bot: Bot, bots: Bot[]): Tool[] {
   ];
 }
 
-export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task", "update_task", "pause_task", "resume_task", "run_task_now", "task_history"]);
+export const TASK_TOOL_NAMES = new Set(["schedule_task", "list_tasks", "cancel_task", "update_task", "pause_task", "resume_task", "run_task_now", "stop_task", "task_history"]);
 
 /** For a bot on a scheduled or watch run: tell the user something now, without ending the run. */
 export const notifyTool: Tool = {
@@ -344,7 +345,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
     store.remove(t.id);
     return { result: `Cancelled #${t.id} "${t.title}".` };
   }
-  if (["update_task", "pause_task", "resume_task", "run_task_now", "task_history"].includes(call.name)) {
+  if (["update_task", "pause_task", "resume_task", "run_task_now", "stop_task", "task_history"].includes(call.name)) {
     const t = store.task(Number(args.id));
     if (!t) return { result: `Error: no task #${args.id}; list_tasks shows them` };
     if (!bot.is_master && t.bot_id !== bot.id) return { result: "Error: you can only change your own tasks" };
@@ -363,6 +364,14 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
         if (!t.cron) store.update(t.id, { next_run_at: null }); // a one-time task counts as done after this
         runNow(t);
         return { result: `Started #${t.id} "${t.title}". ${t.action === "remind" ? "The reminder goes out now." : "It runs in its own chat; the user is told when it's done."}` };
+      case "stop_task": {
+        const run = db.raw.query("SELECT conversation_id FROM task_runs WHERE task_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1").get(t.id) as { conversation_id: number | null } | null;
+        const stop = run?.conversation_id != null ? replies.get(run.conversation_id) : undefined;
+        if (!stop) return { result: `#${t.id} "${t.title}" isn't running.` };
+        if (run!.conversation_id === conversationId) return { result: "Error: that's this run; just finish your reply" };
+        stop.abort();
+        return { result: `Stopped #${t.id} "${t.title}".` };
+      }
       case "task_history": {
         const runs = store.runs(t.id, Math.min(30, Math.max(1, Number(args.limit) || 10)));
         if (!runs.length) return { result: `#${t.id} "${t.title}" hasn't run yet.${t.next_run_at ? ` Next: ${fmtTime(t.next_run_at)}.` : ""}` };

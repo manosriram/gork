@@ -55,6 +55,7 @@ struct SettingsPage: View {
             }
             .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
             .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading) // left, like the other pages, not centred
         }
     }
 
@@ -87,14 +88,6 @@ struct SettingsPage: View {
                 }
                 .padding(3)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
-            }
-            if let gork = root.bots.first(where: \.isMaster) {
-                HStack(spacing: 10) {
-                    Text("Gork").font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
-                    Spacer()
-                    AvatarView(bot: gork, size: 36)
-                    Text("\(Clay.gork.name) · Circle · Attentive, its own look").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                }
             }
         }
     }
