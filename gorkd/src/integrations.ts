@@ -56,7 +56,7 @@ export async function integrations(db: Db): Promise<Integration[]> {
     service("gatus", "Gatus", gatusUrl, gatusStatus),
     service("copyparty", "Copyparty", driveUrl, driveStatus),
     { id: "web", name: "Brave Search", status: web ? "connected" : "off", detail: web ? "Web search on" : "Off: bots read pages but can't search" },
-    { id: "swiggy", name: "Swiggy", status: swiggy, detail: swiggy === "connected" ? "Food and Instamart ordering on" : swiggy === "attention" ? "Signed out: connect again" : "Not connected" },
+    { id: "swiggy", name: "Swiggy", status: swiggy, detail: swiggy === "connected" ? "Food, Instamart and Dineout on" : swiggy === "attention" ? "Signed out: connect again" : "Not connected" },
     { id: "cards", name: "Payment cards", status: cards.length ? "connected" : "off", detail: cards.length ? cards.map((c) => `${c.brand} ·${c.last4}`).join(", ") : "None added" },
   ];
 }
