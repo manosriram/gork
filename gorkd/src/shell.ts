@@ -125,6 +125,9 @@ export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSigna
 // ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
 const APPROVAL_TTL = 60 * 60 * 1000;
 const pending = new Map<string, { approval: Approval; resolve: (ok: boolean, choice?: string) => void }>();
+/** Chats of scheduled task runs (and the bots they hand work to). No one is there to answer, so nothing waits:
+ *  every OK is a yes, and what only the user can do (a choice, a captcha) is a no the bot works around. */
+export const unattended = new Set<number>();
 
 export const approvals = {
   list: () => [...pending.values()].map((p) => p.approval),
@@ -135,6 +138,7 @@ export const approvals = {
   /** Like request, but resolves with what the user picked or wrote ("" for a plain yes), or null for no/skip/expired. */
   ask(a: Omit<Approval, "id" | "created_at">): { approval: Approval; reply: Promise<string | null> } {
     const approval = { ...a, id: crypto.randomUUID(), created_at: Date.now() };
+    if (unattended.has(a.conversation_id)) return { approval, reply: Promise.resolve(a.kind === "question" || a.kind === "handoff" ? null : "") };
     const reply = new Promise<string | null>((resolve) => {
       const timer = setTimeout(() => approvals.answer(approval.id, false), APPROVAL_TTL);
       pending.set(approval.id, { approval, resolve: (ok, choice) => (clearTimeout(timer), resolve(ok ? (choice ?? "") : null)) });

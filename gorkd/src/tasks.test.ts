@@ -111,7 +111,7 @@ test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot
   expect(store.lastRun(once.id)).toMatchObject({ status: "ok", summary: "Call Mom", conversation_id: null });
   expect(store.task(daily.id)!.next_run_at).toBeGreaterThan(Date.now());
   expect(ran).toHaveLength(1);
-  expect(ran[0]).toStartWith('mail:Scheduled task "Digest":\nSum up my inbox\n\nIf something makes you hold back');
+  expect(ran[0]).toStartWith('mail:Scheduled task "Digest":\nSum up my inbox\n\nNo one is watching this run');
   expect(store.lastRun(daily.id)).toMatchObject({ status: "ok", summary: "Inbox: 3 new, nothing urgent." });
   expect(store.lastRun(daily.id)!.message_id).toBe(db.messages(store.lastRun(daily.id)!.conversation_id!)[0].id);
   expect(seen.filter((e) => e.type === "task_run").map((e: any) => e.run.status).sort()).toEqual(["ok", "ok", "running", "running"]);
