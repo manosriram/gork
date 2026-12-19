@@ -122,6 +122,35 @@ final class BotEditorModel: ObservableObject {
     }
 }
 
+/// The sparkles button in the corner of a text box: has the model write what goes in it. Spins while it writes.
+struct Wand: View {
+    @Environment(\.theme) private var t
+    let busy: Bool
+    let off: Bool
+    let help: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if busy { Spinner() }
+                else { Image(systemName: "sparkles").resizable().scaledToFit().fontWeight(.semibold).symbolRenderingMode(.hierarchical).frame(width: 16, height: 16) }
+            }
+            .frame(width: 34, height: 34)
+            .background(off ? t.soft : t.accent, in: Circle())
+            .overlay(Circle().strokeBorder(off ? t.line : .clear))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(off ? t.muted : t.onAccent)
+        .disabled(off || busy)
+        .help(help)
+        .accessibilityLabel(label)
+        .padding(6)
+    }
+}
+
 struct BotEditor: View {
     @StateObject private var m: BotEditorModel
     @Environment(\.theme) private var t
@@ -150,22 +179,8 @@ struct BotEditor: View {
     /// Writes the description from the name. Needs a name; spins while the model writes.
     private var wand: some View {
         let noName = m.draft.name.trimmingCharacters(in: .whitespaces).isEmpty
-        return Button { Task { await m.describe() } } label: {
-            Group {
-                if m.describing { Spinner() }
-                else { Image(systemName: "sparkles").resizable().scaledToFit().fontWeight(.semibold).symbolRenderingMode(.hierarchical).frame(width: 16, height: 16) }
-            }
-            .frame(width: 34, height: 34)
-            .background(noName ? t.soft : t.accent, in: Circle())
-            .overlay(Circle().strokeBorder(noName ? t.line : .clear))
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(noName ? t.muted : t.onAccent)
-        .disabled(noName || m.describing)
-        .help(noName ? "Name the bot first" : "Write this from the name")
-        .accessibilityLabel("Write the description from the name")
-        .padding(6)
+        return Wand(busy: m.describing, off: noName, help: noName ? "Name the bot first" : "Write this from the name",
+                    label: "Write the description from the name") { Task { await m.describe() } }
     }
 
     var body: some View {
@@ -255,7 +270,8 @@ struct BotEditor: View {
                             .lineSpacing(3)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
-                            .padding(8).padding(.bottom, 32) // room for the wand, so text never runs under it
+                            .contentMargins(.bottom, 40, for: .scrollContent) // the last line can scroll clear of the wand; the rest scrolls past it
+                            .padding(8)
                             .frame(minHeight: 120)
                             .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
                             .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))

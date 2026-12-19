@@ -89,7 +89,7 @@ final class TasksModel: ObservableObject {
         return run
     }
 
-    /// Saves changed fields.
+    /// Saves changed fields (the prompt).
     func update(_ task: GorkTask, _ body: [String: String]) async {
         await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: body) }
     }
@@ -255,20 +255,7 @@ struct TasksPage: View {
                     Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
             }
-            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
-            let prompt = VStack(alignment: .leading, spacing: 10) {
-                Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
-            }
-                .font(.ui(size: TextSize.body)).lineSpacing(3)
-                .textSelection(.enabled)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ViewThatFits(in: .vertical) {
-                prompt
-                ScrollView { prompt }.scrollIndicators(.automatic)
-            }
-            .frame(maxHeight: 220)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+            TaskPrompt(task: task) { body in await m.update(task, body) }.id(task.id)
             HStack(spacing: 8) {
                 Button {
                     Task {
@@ -322,6 +309,89 @@ struct TasksPage: View {
                 Text(run.status == "running" ? "Running…" : MarkdownBlock.plain(run.summary))
                     .font(.ui(size: TextSize.label)).lineLimit(4).textSelection(.enabled)
             }
+        }
+    }
+}
+
+// MARK: - Prompt
+
+/// What a run is given. The pencil edits the prompt, with the wand to write it.
+private struct TaskPrompt: View {
+    @Environment(\.theme) private var t
+    let task: GorkTask
+    let save: ([String: String]) async -> Void
+    @State private var draft: String?
+    @State private var writing = false
+    @State private var error: String?
+
+    var body: some View {
+        if let draft { editor(draft) } else { shown }
+    }
+
+    private var shown: some View {
+        let text = VStack(alignment: .leading, spacing: 10) {
+            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
+        }
+            .font(.ui(size: TextSize.body)).lineSpacing(3)
+            .textSelection(.enabled)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(task.action == "remind" ? "Reminder" : "What the bot is told")
+                Spacer()
+                Button { draft = task.prompt } label: { Label("Edit", systemImage: "pencil") }
+                    .buttonStyle(SecondaryButton(height: 28))
+                    .accessibilityLabel("Edit the task's description")
+            }
+            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
+            ViewThatFits(in: .vertical) {
+                text
+                ScrollView { text }.scrollIndicators(.automatic)
+            }
+            .frame(maxHeight: 220)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+        }
+    }
+
+    private func editor(_ text: String) -> some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            TextEditor(text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
+                .font(.ui(size: TextSize.body)).lineSpacing(3)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.bottom, 40, for: .scrollContent) // the last line can scroll clear of the wand; the rest scrolls past it
+                .padding(8)
+                .frame(minHeight: 120, maxHeight: 220)
+                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
+                .overlay(alignment: .bottomTrailing) {
+                    Wand(busy: writing, off: false, help: "Write this from the title and what's here", label: "Write the description") { Task { await write() } }
+                }
+            if let error { Text(error).font(.ui(size: TextSize.caption)).foregroundStyle(Theme.danger) }
+            HStack(spacing: 8) {
+                Button("Save") {
+                    let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { if new != task.prompt { await save(["prompt": new]) }; draft = nil }
+                }
+                .buttonStyle(PrimaryButton(height: 30)).disabled(empty || writing)
+                Button("Cancel") { draft = nil; error = nil }.buttonStyle(SecondaryButton(height: 30))
+            }
+        }
+    }
+
+    /// The wand: replaces the text with one the model writes from the title and what's there now. Nothing is saved until Save.
+    private func write() async {
+        struct Ask: Encodable { let title: String; let prompt: String; let action: String }
+        struct Reply: Decodable { let prompt: String }
+        writing = true
+        defer { writing = false }
+        do {
+            let r: Reply = try await API.send("POST", "api/tasks/describe", body: Ask(title: task.title, prompt: draft ?? "", action: task.action))
+            if draft != nil { draft = r.prompt }
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -563,6 +633,7 @@ struct TodayPanel: View {
             content()
         }
     }
+
 
     private func hint(_ s: String) -> some View {
         Text(s).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)

@@ -53,6 +53,10 @@ async function checkModel(db: Db, model: string): Promise<string | null> {
 
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
 
+const TASK_PROMPT = `You write what a personal assistant bot is told each time a scheduled task runs, from the task's title and its current text (which may be rough or empty). Write 2 to 5 short sentences in the second person: what to check or do, and what to report back. Keep every concrete detail from the current text (names, numbers, places, links, accounts). Don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
+
+const REMINDER_PROMPT = `You write the text of a reminder sent to the user, from its title and its current text (which may be rough or empty). One short, friendly sentence. Keep every concrete detail (names, times, places). Plain text only: no quotes.`;
+
 const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
 Pick only skills the idea needs. Don't invent tools or accounts.`;
@@ -377,6 +381,29 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/tasks": {
         GET: () => json(tasks.tasks().map(tasks.view)),
+      },
+
+      // The task page's wand: a task's prompt, written from its title and what's there now. Not saved here.
+      "/api/tasks/describe": {
+        POST: async (req) => {
+          const b = (await req.json().catch(() => null)) as { title?: unknown; prompt?: unknown; action?: unknown } | null;
+          const title = typeof b?.title === "string" ? b.title.trim().slice(0, 200) : "";
+          const now = typeof b?.prompt === "string" ? b.prompt.trim().slice(0, 4000) : "";
+          if (!title && !now) return bad("Give the task a title or some text first");
+          let prompt = "";
+          try {
+            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+            const ask = [
+              { role: "system" as const, content: b?.action === "remind" ? REMINDER_PROMPT : TASK_PROMPT },
+              { role: "user" as const, content: `Title: ${title}\nCurrent text: ${now || "(none)"}` },
+            ];
+            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) prompt += e.text;
+          } catch (e) {
+            return bad((e as Error).message, 502);
+          }
+          prompt = prompt.trim();
+          return prompt ? json({ prompt }) : bad("The model sent nothing back; try again", 502);
+        },
       },
 
       "/api/tasks/:id": {

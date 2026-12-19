@@ -457,6 +457,17 @@ test("the editor's wand writes a description from the bot's name, and saves noth
   expect(empty.status).toBe(400);
 });
 
+test("the task page's wand writes a task's prompt from its title, a reminder's too, and saves nothing", async () => {
+  const ask = (b: object) => fetch(`${base}/tasks/describe`, { method: "POST", body: JSON.stringify(b) });
+  const r = await ask({ title: "Check the servers", prompt: "look at disk on box1", action: "run" });
+  expect(r.status).toBe(200);
+  expect(((await r.json()) as { prompt: string }).prompt).toStartWith("You write what a personal assistant bot is told");
+  expect(calls.at(-1)!.session).toEndWith("-describe");
+  const remind = await ask({ title: "Call mom", prompt: "", action: "remind" });
+  expect(((await remind.json()) as { prompt: string }).prompt).toStartWith("You write the text of a reminder");
+  expect((await ask({ title: " ", prompt: "" })).status).toBe(400);
+});
+
 test("a bot is drafted from one line: only known skills, a safe independence, nothing saved", async () => {
   const before = db.bots().length;
   const r = await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "plans my weekend trips" }) });
