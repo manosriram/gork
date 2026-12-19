@@ -456,16 +456,20 @@ extension Font {
 }
 
 /// A thin scroll thumb drawn over the edge, for scroll views that hide the system scroller (which could take a
-/// gutter when "always show scroll bars" is on). Shows while scrolling or hovered, then fades.
+/// gutter when "always show scroll bars" is on). Shows while scrolling or hovered, then fades. Drag it to scroll.
 struct ThinScrollbar: ViewModifier {
     @Environment(\.theme) private var t
     @State private var geo: ScrollGeometry?
+    @State private var position = ScrollPosition()
     @State private var active = false
     @State private var hover = false
+    @State private var onThumb = false
+    @State private var dragFrom: CGFloat? // the content offset when a drag began
 
     func body(content: Content) -> some View {
         content
             .scrollIndicators(.never)
+            .scrollPosition($position)
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in geo = g }
             .onScrollPhaseChange { _, phase in withAnimation(.easeOut(duration: phase == .idle ? 0.6 : 0.15)) { active = phase != .idle } }
             .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hover = h } }
@@ -473,13 +477,28 @@ struct ThinScrollbar: ViewModifier {
                 if let g = geo, g.contentSize.height > g.containerSize.height + 1 {
                     let box = g.containerSize.height, total = g.contentSize.height
                     let h = max(28, box * box / total)
+                    let top = -g.contentInsets.top
                     let travel = max(0, total - box)
-                    let at = min(max(0, g.contentOffset.y + g.contentInsets.top), travel)
-                    Capsule().fill(t.muted.opacity(active ? 0.55 : 0.3))
-                        .frame(width: 5, height: h)
+                    let at = min(max(0, g.contentOffset.y - top), travel)
+                    let dragging = dragFrom != nil
+                    Capsule().fill(t.muted.opacity(dragging || onThumb ? 0.75 : active ? 0.55 : 0.3))
+                        .frame(width: dragging || onThumb ? 7 : 5, height: h)
+                        .frame(width: 14, height: h, alignment: .trailing) // a wider strip to grab than to see
+                        .contentShape(Rectangle())
                         .offset(x: -3, y: travel > 0 ? at / travel * (box - h) : 0)
-                        .opacity(active || hover ? 1 : 0)
-                        .allowsHitTesting(false)
+                        .opacity(active || hover || dragging ? 1 : 0)
+                        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { onThumb = h } }
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { v in
+                                    let from = dragFrom ?? g.contentOffset.y
+                                    dragFrom = from
+                                    // The thumb moves box - h for the content's whole travel.
+                                    let y = from + v.translation.height * (box - h > 0 ? travel / (box - h) : 0)
+                                    position.scrollTo(y: min(max(top, y), top + travel))
+                                }
+                                .onEnded { _ in dragFrom = nil }
+                        )
                 }
             }
     }
