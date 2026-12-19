@@ -168,7 +168,7 @@ struct BotEditor: View {
         ("email", "Email", "envelope"), ("calendar", "Calendar", "calendar"), ("browser", "Browser", "globe"),
         ("payments", "Payments", "creditcard"), ("reminders", "Reminders", "bell"), ("machines", skillName("machines"), "terminal"),
         ("files", "Files", "folder"), ("phone", "Phone", "iphone"), ("photos", "Photos", "photo.on.rectangle"),
-        ("tools", "Tools", "wrench.and.screwdriver"), ("food", "Food", "fork.knife"),
+        ("tools", "Tools", "wrench.and.screwdriver"), ("swiggy", "Swiggy", "fork.knife"),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),
@@ -282,7 +282,10 @@ struct BotEditor: View {
                             FlowRow(spacing: 8) {
                                 ForEach(Self.skills, id: \.id) { s in
                                     let on = m.draft.skills.contains(s.id)
-                                    Button { m.toggle(s.id) } label: { Label(s.label, systemImage: s.icon) }
+                                    Button { m.toggle(s.id) } label: {
+                                        // A skill that is one service (Swiggy) shows its logo; the rest an SF Symbol.
+                                        if let logo = BrandLogo.view(s.id) { Label { Text(s.label) } icon: { logo.frame(width: 13, height: 13) } } else { Label(s.label, systemImage: s.icon) }
+                                    }
                                         .buttonStyle(ChipButton(on: on))
                                         .accessibilityAddTraits(on ? .isSelected : [])
                                 }

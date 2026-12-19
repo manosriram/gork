@@ -28,7 +28,7 @@ export const CHARACTERS = [
   ...BLOCKS,
 ] as const;
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
-export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone", "photos", "tools", "food"] as const;
+export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "phone", "photos", "tools", "swiggy"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
 
 /** A saved card as everyone but the payment step sees it: no number, no CVC. */
@@ -212,6 +212,8 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("tasks", "last_result", "TEXT");
   addColumn("task_runs", "quiet", "INTEGER NOT NULL DEFAULT 0"); // a watch check that found nothing new: no notification
   addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0"); // off the lists and out of search; erased when closed or left idle
+  // The food skill was renamed swiggy (food, Instamart and Dineout in one).
+  db.run(`UPDATE bots SET skills = replace(skills, '"food"', '"swiggy"') WHERE skills LIKE '%"food"%'`);
   // ponytail: databases from before keep unused "rules" and "next_note" columns; drop them if it ever matters.
 
   db.run(

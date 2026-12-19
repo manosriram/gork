@@ -198,3 +198,14 @@ test("booking a Dineout table waits for the user's OK and shows the restaurant, 
   expect(s.result).toContain("scheduled run can't place an order or a booking");
   expect(calls.filter((c) => c.name === "do:book_table").length).toBe(1);
 });
+
+test("bots that had the old food skill get the swiggy skill", async () => {
+  const { Database } = await import("bun:sqlite");
+  const file = `${require("os").tmpdir()}/gork-skill-${Date.now()}.db`;
+  openDb(file);
+  const raw = new Database(file);
+  raw.run(`UPDATE bots SET skills = '["food","tools"]' WHERE id = 'gork'`);
+  raw.close();
+  expect(openDb(file).bot("gork")!.skills).toEqual(["swiggy", "tools"]);
+  require("fs").rmSync(file, { force: true });
+});

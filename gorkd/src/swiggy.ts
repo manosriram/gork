@@ -139,7 +139,7 @@ const init = (url: string) => {
 };
 const call = async (s: Server, name: string, args: object) => (await init(s.url), rpc(s.url, "tools/call", { name, arguments: args }));
 
-// ---- Tools for bots with the food skill ----
+// ---- Tools for bots with the swiggy skill ----
 
 const tools = new Map<string, { at: number; list: Tool[] }>(); // per server
 const schemas = new Map<string, any>(); // input schema per prefixed tool, to send check_payment_status what it asks for
