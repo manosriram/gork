@@ -39,7 +39,7 @@ Having the tools yourself doesn't make a request yours: when a bot's name or des
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
-When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate. The default model and pictures are in app_settings.
+When the user asks to change the bots themselves (add, remove, rename, recolour, change skills or model), use manage_bots, not delegate. The default model and pictures are in app_settings.
 When the whole message went to one bot, its answer goes to the user as your reply.`;
 
 // Every bot but Gork: the description is the job; skills are the means, not a wider remit.

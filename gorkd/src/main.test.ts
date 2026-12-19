@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer, firstJson } from "./main";
-import { runSettingsTool } from "./bots";
+import { runBotsTool, runSettingsTool } from "./bots";
 import { taskStore } from "./tasks";
 
 const sse = (parts: string[]) =>
@@ -327,8 +327,14 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     expect((await call("/bots/mail", "PUT", { model: "emb" })).status).toBe(400);
     expect((await call("/bots/mail", "PUT", { model: "glm-5.3" })).status).toBe(200);
 
-    // Gork can change the defaults from chat with app_settings.
+    // Gork can do the same from chat: a bot's model through manage_bots, the defaults through app_settings.
+    const gork = db.bot("gork")!;
     const tool = (name: string, args: object) => ({ id: "t", name, arguments: JSON.stringify(args) });
+    const bots = (args: object) => runBotsTool(db, gork, tool("manage_bots", args), 1, () => {});
+    expect((await bots({ action: "update", bots: ["mail"], model: "emb" })).result).toContain("doesn't offer");
+    expect((await bots({ action: "update", bots: ["mail"], model: "deepseek-v4.1-flash" })).result).toContain("model deepseek-v4.1-flash");
+    expect((await bots({ action: "update", bots: ["mail"], model: "default" })).result).toContain("model default");
+    expect((await bots({ action: "update", bots: ["mail"], auto_mode: true })).result).toContain("nothing to change"); // auto mode stays in the app
     expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "claude-x" }))).toContain("doesn't offer");
     expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "deepseek-v4.1-flash", vision: "off" }))).toContain("Default model: deepseek-v4.1-flash. Pictures: off.");
     expect(db.getSetting("vision")).toBe("off");

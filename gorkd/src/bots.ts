@@ -9,7 +9,7 @@ export const botsTool: Tool = {
   type: "function",
   function: {
     name: "manage_bots",
-    description: "List, create, change or delete the user's bots (not Gork). Use this, not delegate, when the user asks to change the bots themselves: their name, description, colour, avatar, skills or independence, or to add or remove bots. Deleting asks the user first.",
+    description: "List, create, change or delete the user's bots (not Gork). Use this, not delegate, when the user asks to change the bots themselves: their name, description, colour, avatar, skills independence or model, or to add or remove bots. Deleting asks the user first.",
     parameters: {
       type: "object",
       properties: {
@@ -23,13 +23,14 @@ export const botsTool: Tool = {
         character: { type: "string", enum: BLOCKS.filter((b) => b !== GORK_BLOCK) },
         skills: { type: "array", items: { type: "string", enum: [...SKILLS] } },
         autonomy: { type: "string", enum: [...AUTONOMY] },
+        model: { type: "string", description: 'The model the bot thinks with: an id from app_settings, or "default" for the default model in Settings' },
       },
       required: ["action"],
     },
   },
 };
 
-const line = (b: Bot) => `- ${b.id}: ${b.name}, colour ${b.tone}, ${b.character}, ${b.shape}, ${b.mood}, skills: ${b.skills.join(", ") || "none"}, ${b.autonomy}. ${b.persona.slice(0, 120)}`;
+const line = (b: Bot) => `- ${b.id}: ${b.name}, colour ${b.tone}, ${b.character}, ${b.shape}, ${b.mood}, skills: ${b.skills.join(", ") || "none"}, ${b.autonomy}, model ${b.model ?? "default"}. ${b.persona.slice(0, 120)}`;
 const changed = () => events.emit({ type: "bots_changed" });
 
 export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
@@ -43,8 +44,17 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
   const ids: string[] = Array.isArray(a.bots) ? a.bots.filter((x: unknown) => typeof x === "string") : [];
   const unknown = ids.filter((id) => !others.some((b) => b.id === id));
   if (unknown.length) return { result: `Error: no such bot: ${unknown.join(", ")}. The bots are: ${others.map((b) => b.id).join(", ") || "none"}` };
-  // auto_mode and model stay app-only: the first skips approvals, the second needs the provider check.
-  const { action, bots: _, auto_mode: __, model: ___, ...fields } = a;
+  // auto_mode stays app-only: it skips approvals, and a bot shouldn't switch those off.
+  const { action, bots: _, auto_mode: __, model, ...fields } = a;
+  if (model !== undefined) {
+    if (typeof model !== "string" || !model.trim()) return { result: 'Error: model must be a model id, or "default"' };
+    if (model === "default") fields.model = null;
+    else {
+      const err = await checkModel(db, model);
+      if (err) return { result: `Error: ${err} app_settings lists them.` };
+      fields.model = model;
+    }
+  }
   if (fields.character === GORK_BLOCK || fields.character === "aura_gork") return { result: "Error: that avatar is Gork's own" };
 
   switch (action) {
