@@ -356,17 +356,15 @@ struct BotEditor: View {
             } else {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
-            SectionLabel("Auto mode").padding(.top, 4)
-            HStack(alignment: .top, spacing: 10) {
-                Text("Run commands without asking")
-                    .font(.ui(size: TextSize.label, weight: .medium))
-                    .help("Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+            HStack(spacing: 6) {
+                Text("Auto mode").font(.ui(size: TextSize.label, weight: .medium))
+                Image(systemName: "info.circle")
+                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
                 Spacer(minLength: 8)
                 Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).labelsHidden()
             }
-            .padding(12)
-            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(m.draft.autoMode ? Theme.attention.opacity(0.5) : t.line))
+            .padding(.top, 4)
             if let error = m.error {
                 Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
