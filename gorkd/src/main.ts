@@ -198,10 +198,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         PUT: async (req) => {
           const current = db.bot(req.params.id);
           if (!current) return bad("Unknown bot", 404);
-          const v = validateBot(await req.json().catch(() => null), true);
+          const body = await req.json().catch(() => null);
+          if (current.is_master && body && typeof body === "object") { delete body.character; delete body.tone; } // Gork keeps its own avatar, and the editor sends it back with every save
+          const v = validateBot(body, true);
           if (typeof v === "string") return bad(v);
-          if (current.is_master) { delete v.character; delete v.tone; } // Gork keeps its own avatar
-          else if (v.character === GORK_BLOCK || v.character === "aura_gork") return bad("That avatar is Gork's own");
+          if (!current.is_master && (v.character === GORK_BLOCK || v.character === "aura_gork")) return bad("That avatar is Gork's own");
           const modelErr = v.model ? await checkModel(db, v.model) : null;
           if (modelErr) return bad(modelErr);
           const bot = db.updateBot(req.params.id, v);

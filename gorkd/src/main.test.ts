@@ -184,6 +184,8 @@ test("bot create / update / delete with validation", async () => {
   const upd = await (await call("/bots/trip-buddy", "PUT", { mood: "wink", model: null })).json();
   expect(upd).toMatchObject({ mood: "wink", persona: "Plan trips.", model: null });
   expect((await call("/bots/trip-buddy", "PUT", { tone: "red" })).status).toBe(400);
+  expect((await call("/bots/trip-buddy", "PUT", { tone: "#98c6f5" })).status).toBe(400); // light blue is Gork's
+  expect((await call("/bots/gork", "PUT", { tone: "#98c6f5", character: "block_gork", mood: "wink" })).status).toBe(200); // the editor sends Gork's own avatar back
 
   expect((await call("/bots/gork", "DELETE")).status).toBe(400);
   expect((await call("/bots/trip-buddy", "DELETE")).status).toBe(200);
