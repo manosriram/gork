@@ -9,13 +9,20 @@ import { secrets } from "./secrets";
 // and Swiggy hands gorkd a token for your account. The server is stateless JSON-RPC over HTTPS, so no MCP SDK. ----
 
 const BASE = "https://mcp.swiggy.com";
-const FOOD = `${BASE}/food`;
 const SECRET = "swiggy";
-const PREFIX = "swiggy_";
+// One sign-in covers both servers. Their tool names overlap (get_addresses, confirm_order…), so each gets its own prefix.
+// `order` places a real order: it always waits for your OK, and a scheduled run can't do it.
+const SERVERS = {
+  swiggy_: { url: `${BASE}/food`, name: "Swiggy", order: "place_food_order", cart: "get_food_cart", orders: "get_food_orders" },
+  instamart_: { url: `${BASE}/im`, name: "Instamart", order: "checkout", cart: "get_cart", orders: "get_orders" },
+};
+type Server = (typeof SERVERS)[keyof typeof SERVERS] & { prefix: string };
+const serverFor = (tool: string): Server | undefined => {
+  const e = Object.entries(SERVERS).find(([p]) => tool.startsWith(p));
+  return e && { ...e[1], prefix: e[0] };
+};
 // You manage addresses in the Swiggy app; report_error only makes a mailto link.
 const SKIP = new Set(["create_address", "delete_address", "report_error"]);
-// Places a real order: always waits for your OK, and a scheduled run can't do it.
-const ORDER = "place_food_order";
 
 type Saved = { client_id: string; access: string; refresh: string; until: number; stale?: boolean };
 
@@ -63,14 +70,14 @@ export async function finishSwiggySignIn(state: string, code: string): Promise<v
   const t = await post("/auth/token", { grant_type: "authorization_code", code, code_verifier: flow.verifier, redirect_uri: flow.redirect, client_id: flow.client_id });
   if (!t.access_token || !t.refresh_token) throw new Error("Swiggy didn't return a token");
   await swiggyStore.set({ client_id: flow.client_id, access: t.access_token, refresh: t.refresh_token, until: Date.now() + (Number(t.expires_in) || 3600) * 1000 - 60_000 });
-  tools = undefined;
+  tools.clear();
 }
 
 export async function disconnectSwiggy() {
   const s = await swiggyStore.get();
   if (s) await swiggyHttp.fetch(`${BASE}/auth/logout`, { method: "POST", headers: { authorization: `Bearer ${s.access}` } }).catch(() => {});
   await swiggyStore.delete();
-  tools = undefined;
+  tools.clear();
 }
 
 /** "connected", "attention" (Swiggy signed Gork out) or "off". */
@@ -103,54 +110,62 @@ async function token(force = false): Promise<string> {
 // ---- MCP over HTTP (stateless JSON-RPC) ----
 
 let id = 0;
-let ready: Promise<unknown> | undefined;
+const ready = new Map<string, Promise<unknown>>();
 
-async function rpc(method: string, params: object = {}, retried = false): Promise<any> {
-  const r = await swiggyHttp.fetch(FOOD, {
+async function rpc(url: string, method: string, params: object = {}, retried = false): Promise<any> {
+  const r = await swiggyHttp.fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
   });
   if (r.status === 419) throw await signedOut((await swiggyStore.get())!);
-  if (r.status === 401 && !retried) return (await token(true), rpc(method, params, true));
+  if (r.status === 401 && !retried) return (await token(true), rpc(url, method, params, true));
   if (r.status === 429) throw new Error(`Swiggy is busy; try again in ${r.headers.get("retry-after") ?? "a minute"}`);
   const text = await r.text();
   // Plain JSON normally; an SSE reply carries it on a data: line.
   const body = text.trimStart().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "{}");
   const j = JSON.parse(body);
-  if (j.error?.code === -32001 && !retried) return (await token(true), rpc(method, params, true));
+  if (j.error?.code === -32001 && !retried) return (await token(true), rpc(url, method, params, true));
   if (j.error) throw new Error(`Swiggy: ${j.error.message ?? j.error.code}`);
   return j.result;
 }
 
-// The handshake, once per gorkd run (a failed one is tried again next time).
-const init = () => (ready ??= rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "gork", version: "1" } }).catch((e) => ((ready = undefined), Promise.reject(e))));
-const call = async (name: string, args: object) => (await init(), rpc("tools/call", { name, arguments: args }));
+// The handshake, once per server per gorkd run (a failed one is tried again next time).
+const init = (url: string) => {
+  if (!ready.has(url)) ready.set(url, rpc(url, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "gork", version: "1" } }).catch((e) => (ready.delete(url), Promise.reject(e))));
+  return ready.get(url)!;
+};
+const call = async (s: Server, name: string, args: object) => (await init(s.url), rpc(s.url, "tools/call", { name, arguments: args }));
 
 // ---- Tools for bots with the food skill ----
 
-let tools: { at: number; list: Tool[] } | undefined;
-const schemas = new Map<string, any>(); // Swiggy's input schema per tool, to send check_payment_status what it asks for
+const tools = new Map<string, { at: number; list: Tool[] }>(); // per server
+const schemas = new Map<string, any>(); // input schema per prefixed tool, to send check_payment_status what it asks for
 
-/** Swiggy's Food tools, as Swiggy describes them, named swiggy_*. Empty when Swiggy isn't connected or can't be reached. */
-export async function swiggyTools(): Promise<Tool[]> {
-  if ((await swiggyStatus()) !== "connected") return [];
-  if (tools && Date.now() - tools.at < 60 * 60_000) return tools.list;
+async function listTools(s: Server): Promise<Tool[]> {
+  const had = tools.get(s.prefix);
+  if (had && Date.now() - had.at < 60 * 60_000) return had.list;
   try {
-    await init();
-    const r = await rpc("tools/list");
+    await init(s.url);
+    const r = await rpc(s.url, "tools/list");
     const list: Tool[] = (r.tools ?? [])
       .filter((t: any) => !SKIP.has(t.name))
-      .map((t: any) => (schemas.set(t.name, t.inputSchema), t))
-      .map((t: any) => ({ type: "function", function: { name: PREFIX + t.name, description: String(t.description ?? "").slice(0, 1500), parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
-    tools = { at: Date.now(), list };
+      .map((t: any) => (schemas.set(s.prefix + t.name, t.inputSchema), t))
+      .map((t: any) => ({ type: "function", function: { name: s.prefix + t.name, description: String(t.description ?? "").slice(0, 1500), parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
+    tools.set(s.prefix, { at: Date.now(), list });
     return list;
   } catch {
-    return [];
+    return []; // one server being down doesn't take the other's tools away
   }
 }
 
-export const isSwiggyTool = (name: string) => name.startsWith(PREFIX);
+/** Swiggy's Food (swiggy_*) and Instamart (instamart_*) tools, as Swiggy describes them. Empty when Swiggy isn't connected. */
+export async function swiggyTools(): Promise<Tool[]> {
+  if ((await swiggyStatus()) !== "connected") return [];
+  return (await Promise.all(Object.keys(SERVERS).map((p) => listTools(serverFor(p)!)))).flat();
+}
+
+export const isSwiggyTool = (name: string) => !!serverFor(name);
 
 export const SWIGGY_GUIDE = `You order food on Swiggy with the swiggy_* tools, not the browser.
 Usual order: swiggy_get_addresses (the default or Home address, ask only if that's unclear) → swiggy_search_menu (or swiggy_search_restaurants, open ones only) → swiggy_update_food_cart → swiggy_get_food_cart → swiggy_place_food_order → swiggy_track_food_order.
@@ -159,21 +174,37 @@ To reorder, swiggy_get_food_orders (it needs an addressId) has reorderMeta.order
 A cart holds one restaurant: adding from another replaces it, so check swiggy_get_food_cart first.
 Pay with paymentMethod "Cash" (pay on delivery, or in the Swiggy app before it arrives) unless the user asks for UPI. For UPI, check swiggy_get_payment_options and pass paymentMethod "UPI" (plus intentApp or generateUPIQR only when Swiggy's cart or options say to). Gork then shows the user the payment, waits for it and confirms the order, so don't call swiggy_check_payment_status or swiggy_confirm_order yourself.
 Calling swiggy_place_food_order asks the user to approve the order itself, so don't also ask in chat. Never call it twice: after an error or timeout, check swiggy_get_food_orders with activeOnly first.
-To cancel, the user does it in the Swiggy app.`;
+To cancel, the user does it in the Swiggy app.
+
+Groceries and daily needs (milk, eggs, vegetables, household items) come from Instamart with the instamart_* tools, not swiggy_*.
+Usual order: instamart_get_addresses → instamart_search_products (or instamart_your_go_to_items for "the usual") → instamart_update_cart → instamart_get_cart → instamart_checkout → instamart_track_order.
+instamart_update_cart sets the whole cart (spinId, skuId, quantity per item): include what's already in it, or it's removed. Say if Instamart dropped or capped any item.
+Payment works the same way as food: "Cash" unless the user asks for UPI, and instamart_checkout asks the user to approve it, so don't ask in chat, never call it twice, and don't call instamart_check_payment_status or instamart_confirm_order yourself. After an error, check instamart_get_orders first.
+To cancel an Instamart order, the user calls Swiggy customer care.`;
 
 const rupees = (n: unknown) => (typeof n === "number" ? `₹${n}` : String(n ?? "?"));
+/** The first number under a key matching `re`, anywhere in `o`: Food and Instamart carts name the total differently. */
+const find = (o: any, re: RegExp): number | undefined => {
+  if (!o || typeof o !== "object") return;
+  for (const [k, v] of Object.entries(o)) if (typeof v === "number" && re.test(k)) return v;
+  for (const v of Object.values(o)) {
+    const n = find(v, re);
+    if (n !== undefined) return n;
+  }
+};
 
-/** What the approval card says: restaurant, items, total, address and payment, from the live cart. */
-async function orderSummary(args: any): Promise<string> {
-  const cart = (await call("get_food_cart", { addressId: args.addressId }).catch(() => null))?.structuredContent;
+/** What the approval card says: shop, items, total, address and payment, from the live cart. */
+async function orderSummary(s: Server, args: any): Promise<string> {
+  const addressId = args.addressId ?? args.selectedAddressId;
+  const cart = (await call(s, s.cart, { addressId }).catch(() => null))?.structuredContent;
   const c = cart?.data?.data ?? cart?.data ?? cart;
-  const addresses = (await call("get_addresses", {}).catch(() => null))?.structuredContent;
-  const addr = (addresses?.addresses ?? addresses?.data?.addresses ?? []).find((a: any) => String(a.id ?? a.addressId) === String(args.addressId));
-  const items = (c?.items ?? []).map((i: any) => `${i.quantity}× ${i.name}`).join(", ");
+  const addresses = (await call(s, "get_addresses", {}).catch(() => null))?.structuredContent;
+  const addr = (addresses?.addresses ?? addresses?.data?.addresses ?? []).find((a: any) => String(a.id ?? a.addressId) === String(addressId));
+  const items = (c?.items ?? c?.cartItems ?? []).map((i: any) => `${i.quantity}× ${i.name ?? i.itemName ?? i.displayName}`).join(", ");
   return [
-    `Order from ${c?.restaurant?.name ?? "Swiggy"}: ${items || "(couldn't read the cart)"}`,
-    `Total: ${rupees(c?.pricing?.to_pay)}`,
-    `Deliver to: ${addr ? (addr.annotation ?? addr.label ?? "") + " " + (addr.address ?? addr.addressLine ?? "") : args.addressId}`.trim(),
+    `${c?.restaurant?.name ? `Order from ${c.restaurant.name}` : `${s.name} order`}: ${items || "(couldn't read the cart)"}`,
+    `Total: ${rupees(find(c, /^to_?pay$/i) ?? find(c, /total/i))}`,
+    `Deliver to: ${addr ? (addr.annotation ?? addr.label ?? "") + " " + (addr.address ?? addr.addressLine ?? "") : addressId}`.trim(),
     `Pay: ${args.paymentMethod === "Cash" || !args.paymentMethod ? "on delivery (or in the Swiggy app)" : args.paymentMethod === "UPI" ? "now, by UPI" : args.paymentMethod}`,
   ].join("\n");
 }
@@ -190,7 +221,7 @@ const argsFor = (tool: string, from: any) => {
 };
 
 /** Shows the UPI payment, checks until it's paid (or the time Swiggy gives runs out), then confirms the order. */
-async function payByUpi(placed: any, id: string, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<string> {
+async function payByUpi(s: Server, placed: any, id: string, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<string> {
   const url = String(placed.upiIntentUrl ?? placed.bridgeUrl ?? "");
   if (!url) return `Error: Swiggy didn't send a UPI link. ${JSON.stringify(placed).slice(0, 2000)}`;
   const amount = rupees(placed.totalAmount);
@@ -203,14 +234,14 @@ async function payByUpi(placed: any, id: string, conversationId: number, card: (
     while (Date.now() < until) {
       if (signal?.aborted) return (card({ ...c, status: "stopped", pay_url: undefined }), "Stopped. If you already paid, Swiggy refunds it or places the order; check the Swiggy app.");
       await Bun.sleep(every);
-      const s = statuses((await call("check_payment_status", argsFor("check_payment_status", placed)).catch(() => null))?.structuredContent);
-      if (/FAIL|EXPIRE|CANCEL|DECLINE/.test(s)) return (card({ ...c, status: "done", output: "Payment failed. Order not placed.", pay_url: undefined }), "Error: the UPI payment failed, so the order wasn't placed.");
-      if (/SUCCESS|PAID|COMPLETE/.test(s)) {
-        const r = await call("confirm_order", argsFor("confirm_order", placed)).catch((e) => ({ isError: true, content: [{ type: "text", text: (e as Error).message }] }));
+      const st = statuses((await call(s, "check_payment_status", argsFor(s.prefix + "check_payment_status", placed)).catch(() => null))?.structuredContent);
+      if (/FAIL|EXPIRE|CANCEL|DECLINE/.test(st)) return (card({ ...c, status: "done", output: "Payment failed. Order not placed.", pay_url: undefined }), "Error: the UPI payment failed, so the order wasn't placed.");
+      if (/SUCCESS|PAID|COMPLETE/.test(st)) {
+        const r = await call(s, "confirm_order", argsFor(s.prefix + "confirm_order", placed)).catch((e) => ({ isError: true, content: [{ type: "text", text: (e as Error).message }] }));
         const text = (r?.content ?? []).map((x: any) => x.text ?? "").join("\n");
         card({ ...c, status: "done", output: "Paid. Order placed.", pay_url: undefined });
         // A failed confirm after a good payment usually means Swiggy already confirmed it.
-        return `Paid by UPI. ${r?.isError ? "Swiggy may have confirmed it already: check swiggy_get_food_orders." : "Order confirmed."}\n${text}\n${JSON.stringify(r?.structuredContent ?? placed).slice(0, 4000)}`;
+        return `Paid by UPI. ${r?.isError ? "Swiggy may have confirmed it already: check ${s.prefix + s.orders}." : "Order confirmed."}\n${text}\n${JSON.stringify(r?.structuredContent ?? placed).slice(0, 4000)}`;
       }
     }
     card({ ...c, status: "done", output: "No payment received. Order not placed.", pay_url: undefined });
@@ -220,9 +251,10 @@ async function payByUpi(placed: any, id: string, conversationId: number, card: (
   }
 }
 
-/** Runs a swiggy_* tool. Placing an order waits for the user's OK every time, Auto mode or not, and a scheduled run can't place one. */
+/** Runs a swiggy_* or instamart_* tool. Placing an order waits for the user's OK every time, Auto mode or not, and a scheduled run can't place one. */
 export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: number, card: (c: ShellCard) => void, scheduled: boolean, signal?: AbortSignal): Promise<{ result: string; card?: ShellCard }> {
-  const name = c.name.slice(PREFIX.length);
+  const s = serverFor(c.name)!;
+  const name = c.name.slice(s.prefix.length);
   let args: any;
   try {
     args = JSON.parse(c.arguments || "{}");
@@ -230,16 +262,16 @@ export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: numbe
     return { result: "Error: arguments aren't valid JSON" };
   }
   let shown: ShellCard | undefined;
-  if (name === ORDER) {
-    if (scheduled) return { result: "Error: a scheduled run can't place an order. The cart is ready: tell the user to say \"place my Swiggy order\" in chat." };
-    shown = { id: c.id, command: await orderSummary(args), reason: "Place this Swiggy order", kind: "payment", status: "pending" };
+  if (name === s.order) {
+    if (scheduled) return { result: `Error: a scheduled run can't place an order. The cart is ready: tell the user to say "place my ${s.name} order" in chat.` };
+    shown = { id: c.id, command: await orderSummary(s, args), reason: `Place this ${s.name} order`, kind: "payment", status: "pending" };
     if (!(await askApproval(bot, shown, conversationId, card))) return { result: "The user did not approve the order, so it wasn't placed.", card: { ...shown, status: "denied" } };
   }
-  const r = await call(name, args);
+  const r = await call(s, name, args);
   const placed = r?.structuredContent?.data ?? r?.structuredContent;
-  if (name === ORDER && /PENDING/.test(String(placed?.status ?? placed?.normalizedStatus ?? "").toUpperCase())) {
+  if (name === s.order && /PENDING/.test(String(placed?.status ?? placed?.normalizedStatus ?? "").toUpperCase())) {
     let last: ShellCard | undefined; // the payment card as it ended, kept with the reply
-    const result = await payByUpi(placed, `${c.id}:upi`, conversationId, (x) => card((last = x)), signal);
+    const result = await payByUpi(s, placed, `${c.id}:upi`, conversationId, (x) => card((last = x)), signal);
     return { result, card: last };
   }
   const text = (r?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
