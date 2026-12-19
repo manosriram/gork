@@ -120,6 +120,7 @@ struct TasksPage: View {
     @StateObject private var m = TasksModel()
     @State private var editing: GorkTask?
     @State private var confirmDelete: GorkTask?
+    @State private var runsHeight: CGFloat = 0 // the run history's own height, so the panel ends where it does
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -289,15 +290,17 @@ struct TasksPage: View {
                 Text(task.next_run_at.map { "Hasn't run yet. First run: \(friendlyTime(date($0)))." } ?? "Hasn't run yet.")
                     .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
+            // The panel hugs its content; a long history scrolls inside 320pt.
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(m.runs) { run in runRow(run, task: task) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { runsHeight = $0 }
             }
             .scrollIndicators(.never)
+            .frame(height: min(runsHeight, 320))
         }
         .padding(20)
-        .frame(maxHeight: .infinity, alignment: .top)
         .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
     }
@@ -335,6 +338,7 @@ private struct TaskPrompt: View {
     @State private var draft: String?
     @State private var writing = false
     @State private var error: String?
+    @State private var textHeight: CGFloat = 0 // the description's own height, so a short one gets a short box
 
     var body: some View {
         if let draft { editor(draft) } else { shown }
@@ -356,12 +360,10 @@ private struct TaskPrompt: View {
                     .buttonStyle(SecondaryButton(height: 28))
                     .accessibilityLabel("Edit the task's description")
             }
-            // A long prompt scrolls inside its box instead of pushing the buttons and run history away.
-            ViewThatFits(in: .vertical) {
-                text
-                ScrollView { text }.scrollIndicators(.automatic)
-            }
-            .frame(maxHeight: 220)
+            // Fits a short prompt; a long one scrolls inside 220pt instead of pushing the buttons and run history away.
+            ScrollView { text.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 } }
+                .scrollIndicators(.automatic)
+                .frame(height: min(max(textHeight, 44), 220))
             .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
         }
     }
@@ -374,7 +376,13 @@ private struct TaskPrompt: View {
                 .scrollContentBackground(.hidden)
                 .contentMargins(.bottom, 40, for: .scrollContent) // the last line can scroll clear of the wand; the rest scrolls past it
                 .padding(8)
-                .frame(minHeight: 120, maxHeight: 220)
+                // Grows with the text, up to 220pt: the same text, hidden, measures how tall it wraps.
+                .background(alignment: .topLeading) {
+                    Text(text + " ").font(.ui(size: TextSize.body)).lineSpacing(3).padding(.horizontal, 13).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading).hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                }
+                .frame(height: min(max(textHeight + 48, 80), 220))
                 .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
                 .overlay(alignment: .bottomTrailing) {
