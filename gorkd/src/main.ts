@@ -113,7 +113,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     };
     try {
       const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
-      return { text: r.message?.content ?? "", error: r.error };
+      return { text: r.message?.content ?? "", error: r.error, stopped: stop.signal.aborted };
     } finally {
       if (running.get(conversationId) === stop) running.delete(conversationId);
     }

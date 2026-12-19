@@ -137,6 +137,16 @@ test("scheduler: reminders fire once, repeats move on, 'run' tasks run their bot
   expect(runs.some((r) => r.summary.startsWith("Interrupted"))).toBe(true);
 });
 
+test("a run the user stops is marked stopped by you and isn't retried", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const sched = createScheduler(db, async () => ({ text: "Half done", stopped: true }));
+  const daily = store.create({ bot_id: "mail", title: "Digest", prompt: "Sum up my inbox", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: Date.now() - 1000 });
+  await sched.tick();
+  expect(store.lastRun(daily.id)).toMatchObject({ status: "error", summary: "Stopped by you." });
+  expect(store.task(daily.id)!.next_run_at! - Date.now()).toBeGreaterThan(60 * 60_000); // tomorrow at 8, not a retry
+});
+
 test("tasks API: list, pause/resume, reschedule, run now, today, events stream", async () => {
   const db = openDb(":memory:", { starters: true });
   const chat: ChatFn = async function* () {

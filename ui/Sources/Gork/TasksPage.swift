@@ -94,6 +94,10 @@ final class TasksModel: ObservableObject {
         await act { let _: GorkTask = try await API.send("PUT", "api/tasks/\(task.id)", body: body) }
     }
 
+    func stop(_ conversation: Int) async {
+        await act { let _: [String: Bool] = try await API.send("POST", "api/conversations/\(conversation)/stop") }
+    }
+
     func delete(_ task: GorkTask) async {
         await act { let _: [String: Bool] = try await API.send("DELETE", "api/tasks/\(task.id)") }
     }
@@ -265,6 +269,11 @@ struct TasksPage: View {
                 } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
                     .buttonStyle(PrimaryButton(height: 34))
                     .disabled(task.running)
+                // A run in progress stops like a chat reply: by its chat.
+                if task.running, let c = m.runs.first(where: { $0.status == "running" })?.conversation_id {
+                    Button { Task { await m.stop(c) } } label: { Label("Stop", systemImage: "stop.fill") }
+                        .buttonStyle(SecondaryButton(height: 34, danger: true))
+                }
                 if !task.finished {
                     Button { editing = task } label: { Label("Edit schedule", systemImage: "calendar") }
                         .buttonStyle(SecondaryButton(height: 34))

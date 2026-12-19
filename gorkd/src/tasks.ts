@@ -431,7 +431,7 @@ const running = new Set<number>(); // task ids being run right now
 const RETRY_MINUTES = [2, 10, 30]; // a failed run is retried this many times before waiting for its next regular time
 
 /** Runs a bot on `prompt` in a fresh conversation; returns its reply (or error). Injected by main.ts. */
-export type RunBot = (bot: Bot, conversationId: number, taskId: number) => Promise<{ text: string; error?: string }>;
+export type RunBot = (bot: Bot, conversationId: number, taskId: number) => Promise<{ text: string; error?: string; stopped?: boolean }>;
 
 export function createScheduler(db: Db, runBot: RunBot) {
   const store = taskStore(db);
@@ -462,8 +462,10 @@ export function createScheduler(db: Db, runBot: RunBot) {
         const out = await runBot(bot, conversationId!, t.id);
         summary = out.text || out.error || "Finished without a reply.";
         if (out.error) status = "error";
+        // ponytail: a stop is saved as an error (the table's CHECK allows no other status); it isn't retried.
+        if (out.stopped) { status = "error"; summary = "Stopped by you." }
         // A watch tells the user only when its condition comes true, or what it finds changes while it's true.
-        const v = t.condition && !out.error ? watchVerdict(out.text) : null;
+        const v = t.condition && status === "ok" ? watchVerdict(out.text) : null;
         if (v) {
           const last = t.last_result ? (JSON.parse(t.last_result) as { met: boolean; found: string }) : null;
           const news = v.met && (!last?.met || last.found !== v.found);
@@ -486,7 +488,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     run = q
       .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ? WHERE id = ? RETURNING *")
       .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, run.id) as TaskRun;
-    if (status === "error") scheduleRetry(t);
+    if (status === "error" && summary !== "Stopped by you.") scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });
     return run;
