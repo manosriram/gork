@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Swiggy (Integrations › Swiggy): sign in so bots with the Food skill can order through Swiggy's own tools
+// MARK: - Swiggy (Integrations › Swiggy): sign in so bots with the Swiggy skill can order through Swiggy's own tools
 
 struct SwiggySettings: View {
     @Environment(\.theme) private var t
@@ -11,7 +11,7 @@ struct SwiggySettings: View {
     @State private var note: String?
 
     var body: some View {
-        SettingsSection("Swiggy", "Lets bots with the Food skill order food on Swiggy, groceries on Instamart and book tables on Dineout. Every order and booking waits for your OK, even with Auto mode on.") {
+        SettingsSection("Swiggy", "Lets bots with the Swiggy skill order food on Swiggy, groceries on Instamart and book tables on Dineout. Every order and booking waits for your OK, even with Auto mode on.") {
             HStack(spacing: 8) {
                 Button(busy ? "Opening…" : status == "off" ? "Connect Swiggy" : "Connect again") { connect() }
                     .buttonStyle(PrimaryButton(height: 36)).disabled(busy)
