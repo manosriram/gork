@@ -3,7 +3,7 @@ import { runTurn } from "./agent";
 import { openDb } from "./db";
 import type { ChatFn } from "./llm";
 import { createServer } from "./main";
-import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
+import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, nextCron, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
 
 const inAnHour = () => {
   const d = new Date(Date.now() + 3_600_000);
@@ -144,7 +144,7 @@ test("a run the user stops is marked stopped by you and isn't retried", async ()
   const daily = store.create({ bot_id: "mail", title: "Digest", prompt: "Sum up my inbox", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: Date.now() - 1000 });
   await sched.tick();
   expect(store.lastRun(daily.id)).toMatchObject({ status: "error", summary: "Stopped by you." });
-  expect(store.task(daily.id)!.next_run_at! - Date.now()).toBeGreaterThan(60 * 60_000); // tomorrow at 8, not a retry
+  expect(store.task(daily.id)!.next_run_at).toBe(nextCron("0 8 * * *")); // its regular time, not a retry in a few minutes
 });
 
 test("tasks API: list, pause/resume, reschedule, run now, today, events stream", async () => {
