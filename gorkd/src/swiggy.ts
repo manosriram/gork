@@ -1,6 +1,7 @@
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval, type ShellCard } from "./shell";
+import { events } from "./tasks";
 import { secrets } from "./secrets";
 
 // ---- Swiggy food ordering through Swiggy's own MCP server (https://mcp.swiggy.com/builders/).
@@ -129,6 +130,7 @@ const call = async (name: string, args: object) => (await init(), rpc("tools/cal
 // ---- Tools for bots with the food skill ----
 
 let tools: { at: number; list: Tool[] } | undefined;
+const schemas = new Map<string, any>(); // Swiggy's input schema per tool, to send check_payment_status what it asks for
 
 /** Swiggy's Food tools, as Swiggy describes them, named swiggy_*. Empty when Swiggy isn't connected or can't be reached. */
 export async function swiggyTools(): Promise<Tool[]> {
@@ -139,6 +141,7 @@ export async function swiggyTools(): Promise<Tool[]> {
     const r = await rpc("tools/list");
     const list: Tool[] = (r.tools ?? [])
       .filter((t: any) => !SKIP.has(t.name))
+      .map((t: any) => (schemas.set(t.name, t.inputSchema), t))
       .map((t: any) => ({ type: "function", function: { name: PREFIX + t.name, description: String(t.description ?? "").slice(0, 1500), parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
     tools = { at: Date.now(), list };
     return list;
@@ -154,7 +157,7 @@ Usual order: swiggy_get_addresses (the default or Home address, ask only if that
 A price limit like "under 150" means the cart's to_pay (what the user pays, fees included). If fees push it over, say so and offer the next option.
 To reorder, swiggy_get_food_orders (it needs an addressId) has reorderMeta.orderItems in each order's actions: put those items in the cart, and say if any is gone or the price changed.
 A cart holds one restaurant: adding from another replaces it, so check swiggy_get_food_cart first.
-Pay with paymentMethod "Cash" (pay on delivery, or in the Swiggy app before it arrives) unless the user asks for UPI. With UPI the order isn't placed until swiggy_check_payment_status says it's paid; then call swiggy_confirm_order.
+Pay with paymentMethod "Cash" (pay on delivery, or in the Swiggy app before it arrives) unless the user asks for UPI. For UPI, check swiggy_get_payment_options and pass paymentMethod "UPI" (plus intentApp or generateUPIQR only when Swiggy's cart or options say to). Gork then shows the user the payment, waits for it and confirms the order, so don't call swiggy_check_payment_status or swiggy_confirm_order yourself.
 Calling swiggy_place_food_order asks the user to approve the order itself, so don't also ask in chat. Never call it twice: after an error or timeout, check swiggy_get_food_orders with activeOnly first.
 To cancel, the user does it in the Swiggy app.`;
 
@@ -171,12 +174,54 @@ async function orderSummary(args: any): Promise<string> {
     `Order from ${c?.restaurant?.name ?? "Swiggy"}: ${items || "(couldn't read the cart)"}`,
     `Total: ${rupees(c?.pricing?.to_pay)}`,
     `Deliver to: ${addr ? (addr.annotation ?? addr.label ?? "") + " " + (addr.address ?? addr.addressLine ?? "") : args.addressId}`.trim(),
-    `Pay: ${args.paymentMethod === "Cash" || !args.paymentMethod ? "on delivery (or in the Swiggy app)" : args.paymentMethod}`,
+    `Pay: ${args.paymentMethod === "Cash" || !args.paymentMethod ? "on delivery (or in the Swiggy app)" : args.paymentMethod === "UPI" ? "now, by UPI" : args.paymentMethod}`,
   ].join("\n");
 }
 
+// ---- UPI: the order waits as PENDING_PAYMENT until the user pays in a UPI app; gorkd checks, then confirms it ----
+
+/** Every value under a key with "status" in its name, upper case: Swiggy's payment replies vary in shape. */
+const statuses = (o: any): string =>
+  !o || typeof o !== "object" ? "" : Object.entries(o).map(([k, v]) => (typeof v === "string" && /status/i.test(k) ? v.toUpperCase() + " " : statuses(v))).join("");
+/** Only the arguments a tool asks for, taken from the placed order (orderId, paasId, transactionId…). */
+const argsFor = (tool: string, from: any) => {
+  const keys = Object.keys(schemas.get(tool)?.properties ?? { orderId: 1, paasId: 1, transactionId: 1 });
+  return Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]));
+};
+
+/** Shows the UPI payment, checks until it's paid (or the time Swiggy gives runs out), then confirms the order. */
+async function payByUpi(placed: any, id: string, conversationId: number, card: (c: ShellCard) => void, signal?: AbortSignal): Promise<string> {
+  const url = String(placed.upiIntentUrl ?? placed.bridgeUrl ?? "");
+  if (!url) return `Error: Swiggy didn't send a UPI link. ${JSON.stringify(placed).slice(0, 2000)}`;
+  const amount = rupees(placed.totalAmount);
+  const c: ShellCard = { id, kind: "payment", reason: `Pay ${amount} by UPI`, command: "Scan the QR with any UPI app, or tap the notification on your phone. The order is placed once it's paid.", status: "running", pay_url: url };
+  card(c);
+  events.emit({ type: "upi_pay", id, url, amount, conversation_id: conversationId });
+  const every = Math.min(Math.max(Number(placed.pollingIntervalInMs) || 4000, 2000), 15_000);
+  const until = Date.now() + Math.min(Number(placed.maxTimeToPollForInMs) || 10 * 60_000, 15 * 60_000);
+  try {
+    while (Date.now() < until) {
+      if (signal?.aborted) return (card({ ...c, status: "stopped", pay_url: undefined }), "Stopped. If you already paid, Swiggy refunds it or places the order; check the Swiggy app.");
+      await Bun.sleep(every);
+      const s = statuses((await call("check_payment_status", argsFor("check_payment_status", placed)).catch(() => null))?.structuredContent);
+      if (/FAIL|EXPIRE|CANCEL|DECLINE/.test(s)) return (card({ ...c, status: "done", output: "Payment failed. Order not placed.", pay_url: undefined }), "Error: the UPI payment failed, so the order wasn't placed.");
+      if (/SUCCESS|PAID|COMPLETE/.test(s)) {
+        const r = await call("confirm_order", argsFor("confirm_order", placed)).catch((e) => ({ isError: true, content: [{ type: "text", text: (e as Error).message }] }));
+        const text = (r?.content ?? []).map((x: any) => x.text ?? "").join("\n");
+        card({ ...c, status: "done", output: "Paid. Order placed.", pay_url: undefined });
+        // A failed confirm after a good payment usually means Swiggy already confirmed it.
+        return `Paid by UPI. ${r?.isError ? "Swiggy may have confirmed it already: check swiggy_get_food_orders." : "Order confirmed."}\n${text}\n${JSON.stringify(r?.structuredContent ?? placed).slice(0, 4000)}`;
+      }
+    }
+    card({ ...c, status: "done", output: "No payment received. Order not placed.", pay_url: undefined });
+    return "Error: no UPI payment came through in time, so the order wasn't placed.";
+  } finally {
+    events.emit({ type: "upi_done", id });
+  }
+}
+
 /** Runs a swiggy_* tool. Placing an order waits for the user's OK every time, Auto mode or not, and a scheduled run can't place one. */
-export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: number, card: (c: ShellCard) => void, scheduled: boolean): Promise<{ result: string; card?: ShellCard }> {
+export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: number, card: (c: ShellCard) => void, scheduled: boolean, signal?: AbortSignal): Promise<{ result: string; card?: ShellCard }> {
   const name = c.name.slice(PREFIX.length);
   let args: any;
   try {
@@ -187,10 +232,16 @@ export async function runSwiggyTool(bot: Bot, c: ToolCall, conversationId: numbe
   let shown: ShellCard | undefined;
   if (name === ORDER) {
     if (scheduled) return { result: "Error: a scheduled run can't place an order. The cart is ready: tell the user to say \"place my Swiggy order\" in chat." };
-    shown = { command: await orderSummary(args), reason: "Place this Swiggy order", kind: "payment" };
+    shown = { id: c.id, command: await orderSummary(args), reason: "Place this Swiggy order", kind: "payment", status: "pending" };
     if (!(await askApproval(bot, shown, conversationId, card))) return { result: "The user did not approve the order, so it wasn't placed.", card: { ...shown, status: "denied" } };
   }
   const r = await call(name, args);
+  const placed = r?.structuredContent?.data ?? r?.structuredContent;
+  if (name === ORDER && /PENDING/.test(String(placed?.status ?? placed?.normalizedStatus ?? "").toUpperCase())) {
+    let last: ShellCard | undefined; // the payment card as it ended, kept with the reply
+    const result = await payByUpi(placed, `${c.id}:upi`, conversationId, (x) => card((last = x)), signal);
+    return { result, card: last };
+  }
   const text = (r?.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
   // The model needs the ids (addressId, menu_item_id…), which are in the structured part.
   const data = r?.structuredContent ? JSON.stringify(r.structuredContent) : "";

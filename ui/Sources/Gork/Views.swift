@@ -974,7 +974,7 @@ struct ShellCardView: View {
     private var status: (String, Color) {
         switch card.status {
         case "pending": return ("Waiting for your OK", Theme.attention)
-        case "running": return (email ? "Working…" : "Running…", t.muted)
+        case "running": return (card.pay_url != nil ? "Waiting for your payment…" : email ? "Working…" : "Running…", t.muted)
         case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
         case "stopped": return ("Stopped by you", t.muted)
         default:
@@ -1006,6 +1006,11 @@ struct ShellCardView: View {
                 }
             }
             CommandText(command: card.command, email: email)
+            if card.status == "running", let url = card.pay_url, let qr = QRCode.image(url) {
+                Image(nsImage: qr).interpolation(.none).resizable().frame(width: 180, height: 180)
+                    .padding(10).background(.white, in: RoundedRectangle(cornerRadius: Radius.md))
+                    .accessibilityLabel("UPI payment QR code")
+            }
             if showOutput, let out = card.output {
                 ScrollView {
                     Text(out)
@@ -1572,4 +1577,18 @@ private struct DropFiles: ViewModifier {
 
 extension View {
     func dropFiles(attach: @escaping ([URL]) -> Void) -> some View { modifier(DropFiles(attach: attach)) }
+}
+
+/// A QR code for a link (a UPI payment), drawn by Core Image.
+enum QRCode {
+    static func image(_ text: String) -> NSImage? {
+        guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        f.setValue(Data(text.utf8), forKey: "inputMessage")
+        f.setValue("M", forKey: "inputCorrectionLevel")
+        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
+        let rep = NSCIImageRep(ciImage: out)
+        let img = NSImage(size: rep.size)
+        img.addRepresentation(rep)
+        return img
+    }
 }
