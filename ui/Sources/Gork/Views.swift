@@ -369,7 +369,7 @@ struct ChatView: View {
                     .frame(maxWidth: 820)
                     .frame(maxWidth: .infinity)
                 }
-                .scrollIndicators(.never) // a scroller gutter would shift messages off the composer's edges
+                .thinScrollbar() // drawn over the edge: a scroller gutter would shift messages off the composer's edges
                 // Open at the latest message and stay pinned there as replies grow.
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)

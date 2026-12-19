@@ -454,3 +454,37 @@ extension Font {
         .custom("IBM Plex Mono", fixedSize: size).weight(weight)
     }
 }
+
+/// A thin scroll thumb drawn over the edge, for scroll views that hide the system scroller (which could take a
+/// gutter when "always show scroll bars" is on). Shows while scrolling or hovered, then fades.
+struct ThinScrollbar: ViewModifier {
+    @Environment(\.theme) private var t
+    @State private var geo: ScrollGeometry?
+    @State private var active = false
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollIndicators(.never)
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in geo = g }
+            .onScrollPhaseChange { _, phase in withAnimation(.easeOut(duration: phase == .idle ? 0.6 : 0.15)) { active = phase != .idle } }
+            .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hover = h } }
+            .overlay(alignment: .topTrailing) {
+                if let g = geo, g.contentSize.height > g.containerSize.height + 1 {
+                    let box = g.containerSize.height, total = g.contentSize.height
+                    let h = max(28, box * box / total)
+                    let travel = max(0, total - box)
+                    let at = min(max(0, g.contentOffset.y + g.contentInsets.top), travel)
+                    Capsule().fill(t.muted.opacity(active ? 0.55 : 0.3))
+                        .frame(width: 5, height: h)
+                        .offset(x: -3, y: travel > 0 ? at / travel * (box - h) : 0)
+                        .opacity(active || hover ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    func thinScrollbar() -> some View { modifier(ThinScrollbar()) }
+}
