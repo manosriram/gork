@@ -17,6 +17,7 @@ import { driveTool, hasDrive, runDriveTool } from "./drive";
 import { botsTool, runBotsTool, runSettingsTool, settingsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
+import { isSwiggyTool, runSwiggyTool, SWIGGY_GUIDE, swiggyTools } from "./swiggy";
 import { notifyTool, runNotify, runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 import type { Trace } from "./trace";
 
@@ -33,7 +34,7 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); food for ordering on Swiggy (meals, reorders); tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots fit, pick the one whose description fits best.
 Having the tools yourself doesn't make a request yours: when a bot's name or description names what the request is about (texts on the phone → the phone bot, the homelab → the homelab bot), delegate to it. This never moves your own work: looking things up (news, scores, facts, weather) and anything you can write yourself (plans, itineraries, advice) stay with you.
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
@@ -65,7 +66,7 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), files: (b) => !!b.is_master || b.skills.includes("files"), tools: (b) => !!b.is_master || b.skills.includes("tools") };
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), files: (b) => !!b.is_master || b.skills.includes("files"), tools: (b) => !!b.is_master || b.skills.includes("tools"), food: (b) => !!b.is_master || b.skills.includes("food") };
 // The Tools skill: everyday utilities. Gork has them until a bot takes the skill, like Photos.
 const UTILITY_TOOLS = [...fileTools, ...everydayTools, spendingTool, healthTool];
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
@@ -304,10 +305,11 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
   // Server health is the machines bot's job when there is one: with both, Gork checked and also handed off.
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const food = own("food") ? await swiggyTools() : []; // only when Swiggy is connected
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
-  const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
+  const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy)_|^phone_(?!otp|spending)/.test(t.function.name));
   if (longJobs) tools.push(planTool, ...(o.scheduled ? [] : [askTool]));
   if (o.scheduled) tools.push(notifyTool); // no ask_user: no one is there to answer a scheduled run
   const history: ChatMessage[] = []; // filled once the model config is known (older messages may need summarizing)
@@ -395,6 +397,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
       const pics = await Promise.all((r.files ?? []).slice(0, 4).map((f) => photoForModel(f.url.split("/").pop()!)));
       return { ...r, images: pics.filter((x): x is string => !!x) };
     }
+    if (isSwiggyTool(call.name) && food.some((t) => t.function.name === call.name)) return runSwiggyTool(now, call, o.conversationId, card, !!o.scheduled, o.signal);
     if (FILE_TOOL_NAMES.has(call.name) && own("tools")) return runFileTool(call);
     if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
     if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };
@@ -443,7 +446,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
@@ -657,6 +660,11 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
   const err = result && /^Error/.test(result) ? short(result.replace(/^Error:\s*/, ""), 90) : undefined;
   const denied = result && /did not approve/.test(result) ? "You said no" : undefined;
   const r = (label: string, detail?: string) => ({ label, detail: err ?? denied ?? detail });
+  if (call.name.startsWith("swiggy_")) {
+    const what: Record<string, string> = { search_menu: "Searching Swiggy", search_restaurants: "Finding restaurants on Swiggy", update_food_cart: "Filling the Swiggy cart", get_food_cart: "Checking the Swiggy cart", place_food_order: "Placing the Swiggy order", get_food_orders: "Looking at past Swiggy orders", track_food_order: "Tracking the Swiggy order" };
+    const n = call.name.slice(7);
+    return r(what[n] ?? `Swiggy: ${n.replace(/_/g, " ")}`, a.query ? short(a.query, 40) : undefined);
+  }
   switch (call.name) {
     case "photos":
       return r(`${result ? "Looked through" : "Looking through"} your photos${a.people?.length ? ` of ${people(a.people)}` : ""}${a.query ? ` for “${short(a.query, 40)}”` : ""}`);

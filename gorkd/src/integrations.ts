@@ -6,6 +6,7 @@ import { phone } from "./phone";
 import { immich } from "./photos";
 import { webSecrets } from "./web";
 import { secrets } from "./secrets";
+import { swiggyStatus } from "./swiggy";
 
 export type Integration = { id: string; name: string; status: "connected" | "attention" | "off"; detail: string };
 
@@ -34,6 +35,7 @@ export async function integrations(db: Db): Promise<Integration[]> {
   ]);
   const service = (id: string, name: string, url: string | undefined, status: number): Integration =>
     status === -1 ? { id, name, status: "off", detail: "Not set up" } : { id, name, status: status === 200 ? "connected" : "attention", detail: status === 200 ? new URL(url!).host : `Can't reach ${new URL(url!).host}` };
+  const swiggy = await swiggyStatus();
   const stale = google.filter((a) => a.needs_reconnect).map((a) => a.email);
   return [
     google.length
@@ -54,6 +56,7 @@ export async function integrations(db: Db): Promise<Integration[]> {
     service("gatus", "Gatus", gatusUrl, gatusStatus),
     service("copyparty", "Copyparty", driveUrl, driveStatus),
     { id: "web", name: "Brave Search", status: web ? "connected" : "off", detail: web ? "Web search on" : "Off: bots read pages but can't search" },
+    { id: "swiggy", name: "Swiggy", status: swiggy, detail: swiggy === "connected" ? "Food ordering on" : swiggy === "attention" ? "Signed out: connect again" : "Not connected" },
     { id: "cards", name: "Payment cards", status: cards.length ? "connected" : "off", detail: cards.length ? cards.map((c) => `${c.brand} ·${c.last4}`).join(", ") : "None added" },
   ];
 }

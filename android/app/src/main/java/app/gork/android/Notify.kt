@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.ServiceInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,14 @@ class EventService : Service() {
                 } else nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
             }
             "approval_done" -> nm.cancel(e.optString("id").hashCode())
+            // A Swiggy order paid by UPI: tapping opens the UPI app (GPay, PhonePe…) on the payment. While Gork is open, it opens straight away.
+            "upi_pay" -> {
+                val pay = Intent(Intent.ACTION_VIEW, Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val pi = PendingIntent.getActivity(this, e.getString("id").hashCode(), pay, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                nm.notify(e.getString("id").hashCode(), build(CH_ALERTS, "Pay ${e.optString("amount")} by UPI", "Tap to pay in your UPI app. Swiggy places the order once it's paid.").setContentIntent(pi).build())
+                if (MainActivity.visible) runCatching { startActivity(pay) }
+            }
+            "upi_done" -> nm.cancel(e.optString("id").hashCode())
             "notify" -> {
                 val urgent = e.optBoolean("urgent")
                 nm.notify(System.nanoTime().toInt(), build(if (urgent) CH_URGENT else CH_TASKS, e.optString("title"), e.optString("body"))

@@ -42,6 +42,10 @@ export type GorkEvent =
   | { type: "approval"; approval: Approval }
   | { type: "approval_done"; id: string; approved: boolean }
   | { type: "google_changed" }
+  | { type: "integrations_changed" }
+  // A UPI payment to make in a UPI app (the phone opens it from a notification), and when it's over.
+  | { type: "upi_pay"; id: string; url: string; amount: string; conversation_id: number }
+  | { type: "upi_done"; id: string }
   | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> }
   // A bot telling the user something now (notify tool); urgent: a heads-up / time-sensitive notification.
   | { type: "notify"; title: string; body: string; urgent: boolean; bot_id: string; conversation_id: number };
