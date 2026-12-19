@@ -397,7 +397,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
       const pics = await Promise.all((r.files ?? []).slice(0, 4).map((f) => photoForModel(f.url.split("/").pop()!)));
       return { ...r, images: pics.filter((x): x is string => !!x) };
     }
-    if (isSwiggyTool(call.name) && food.some((t) => t.function.name === call.name)) return runSwiggyTool(now, call, o.conversationId, card, !!o.scheduled);
+    if (isSwiggyTool(call.name) && food.some((t) => t.function.name === call.name)) return runSwiggyTool(now, call, o.conversationId, card, !!o.scheduled, o.signal);
     if (FILE_TOOL_NAMES.has(call.name) && own("tools")) return runFileTool(call);
     if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
     if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };

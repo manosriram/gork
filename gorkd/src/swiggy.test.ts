@@ -8,11 +8,13 @@ const real = { ...swiggyHttp }, realStore = { ...swiggyStore };
 let saved: any;
 let calls: { name: string; args: any; auth: string }[];
 let expired: boolean;
+let paid: boolean;
 
 beforeEach(async () => {
   saved = null;
   calls = [];
   expired = false;
+  paid = true;
   Object.assign(swiggyStore, { get: async () => saved, set: async (s: any) => void (saved = s), delete: async () => ((saved = null), true) });
   Object.assign(swiggyHttp, {
     fetch: async (url: string, init: RequestInit = {}) => {
@@ -30,11 +32,15 @@ beforeEach(async () => {
         const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
         if (body.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
         if (body.method === "tools/list")
-          return reply({ tools: ["search_menu", "place_food_order", "create_address", "report_error", "get_food_cart"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })) });
+          return reply({ tools: ["search_menu", "place_food_order", "create_address", "report_error", "get_food_cart"].map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })).concat([{ name: "check_payment_status", description: "", inputSchema: { type: "object", properties: { orderId: {}, paasId: {} } } }, { name: "confirm_order", description: "", inputSchema: { type: "object", properties: { orderId: {} } } }]) });
         const { name, arguments: args } = body.params;
         calls.push({ name, args, auth });
         if (name === "get_food_cart") return reply({ content: [{ type: "text", text: "cart" }], structuredContent: { data: { data: { restaurant: { name: "Juice Junction" }, items: [{ name: "Mosambi Juice", quantity: 1 }], pricing: { to_pay: 129 } } } } });
         if (name === "get_addresses") return reply({ content: [], structuredContent: { addresses: [{ id: "a1", annotation: "Home", address: "12 MG Road" }] } });
+        if (name === "place_food_order" && args.paymentMethod === "UPI")
+          return reply({ content: [{ type: "text", text: "Pay to place" }], structuredContent: { orderId: "o2", paasId: "p2", status: "PENDING_PAYMENT", upiIntentUrl: "upi://pay?pa=swiggy@x&am=129", totalAmount: 129, pollingIntervalInMs: 10 } });
+        if (name === "check_payment_status") return reply({ content: [], structuredContent: { paymentStatus: paid ? "SUCCESS" : "PENDING" } });
+        if (name === "confirm_order") return reply({ content: [{ type: "text", text: "Order confirmed" }], structuredContent: { orderId: args.orderId, status: "CONFIRMED" } });
         if (name === "place_food_order") return reply({ content: [{ type: "text", text: "Order placed" }], structuredContent: { orderId: "o1", status: "CONFIRMED" } });
         return reply({ content: [{ type: "text", text: name + " ok" }], structuredContent: { items: [{ menu_item_id: "m1", price: 120 }] } });
       }
@@ -58,7 +64,7 @@ test("sign-in saves the tokens, and the tools leave out address changes and repo
   expect(saved).toMatchObject({ client_id: "cid-1", access: "at-code1", refresh: "rt-1" });
   expect(await swiggyStatus()).toBe("connected");
   const names = (await swiggyTools()).map((t) => t.function.name);
-  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart"]);
+  expect(names).toEqual(["swiggy_search_menu", "swiggy_place_food_order", "swiggy_get_food_cart", "swiggy_check_payment_status", "swiggy_confirm_order"]);
   await expect(finishSwiggySignIn("old-state", "x")).rejects.toThrow("expired");
 });
 
@@ -105,3 +111,36 @@ test("disconnecting removes the tokens and the tools", async () => {
   expect(await swiggyStatus()).toBe("off");
   expect(await swiggyTools()).toEqual([]);
 });
+
+test("a UPI order shows the payment, waits until it's paid, then confirms it", async () => {
+  await swiggyTools(); // Swiggy's schemas: what check_payment_status and confirm_order take
+  const shown: any[] = [];
+  const pending = runSwiggyTool(bot(), call("swiggy_place_food_order", { addressId: "a1", paymentMethod: "UPI" }), 11, (c) => shown.push(c), false);
+  while (!approvals.list().some((a) => a.conversation_id === 11)) await Bun.sleep(5);
+  const a = approvals.list().find((a) => a.conversation_id === 11)!;
+  expect(a.command).toContain("Pay: now, by UPI");
+  approvals.answer(a.id, true);
+  const r = await pending;
+  expect(shown.some((c) => c.pay_url === "upi://pay?pa=swiggy@x&am=129" && c.status === "running")).toBe(true);
+  expect(calls.find((c) => c.name === "check_payment_status")?.args).toEqual({ orderId: "o2", paasId: "p2" });
+  expect(calls.find((c) => c.name === "confirm_order")?.args).toEqual({ orderId: "o2" });
+  expect(r.result).toContain("Paid by UPI");
+  expect(r.card).toMatchObject({ status: "done", output: "Paid. Order placed." });
+}, 10_000);
+
+test("a UPI payment that fails doesn't confirm the order", async () => {
+  await swiggyTools();
+  paid = false;
+  const fail = swiggyHttp.fetch;
+  Object.assign(swiggyHttp, { fetch: async (url: string, init: RequestInit = {}) => {
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    if (body?.params?.name === "check_payment_status") return Response.json({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { paymentStatus: "FAILED" } } });
+    return fail(url, init);
+  } });
+  const pending = runSwiggyTool(bot(), call("swiggy_place_food_order", { addressId: "a1", paymentMethod: "UPI" }), 12, () => {}, false);
+  while (!approvals.list().some((a) => a.conversation_id === 12)) await Bun.sleep(5);
+  approvals.answer(approvals.list().find((a) => a.conversation_id === 12)!.id, true);
+  const r = await pending;
+  expect(r.result).toContain("payment failed");
+  expect(calls.some((c) => c.name === "confirm_order")).toBe(false);
+}, 10_000);

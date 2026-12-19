@@ -17,6 +17,7 @@ export type ShellCard = {
   exit_code?: number | null;
   output?: string;
   at?: number; // offset in the reply's text where the call happened (UTF-16, like JS strings)
+  pay_url?: string; // payment: a upi:// link to pay, shown as a QR while the card is running
 };
 export type Approval = {
   id: string;
