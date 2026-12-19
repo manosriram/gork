@@ -332,7 +332,7 @@ struct QuickBarView: View {
                 .background(model.selected == index ? t.selected : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .onHover { if $0 { model.selected = index } }
     }
 

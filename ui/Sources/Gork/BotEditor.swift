@@ -142,7 +142,7 @@ struct Wand: View {
             .overlay(Circle().strokeBorder(off ? t.line : .clear))
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).pointerCursor()
         .foregroundStyle(off ? t.muted : t.onAccent)
         .disabled(off || busy)
         .help(help)
@@ -357,13 +357,16 @@ struct BotEditor: View {
                 Text("Pick a model just for this bot, or keep the one from Settings.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
             HStack(spacing: 6) {
-                Text("Auto mode").font(.ui(size: TextSize.label, weight: .medium))
-                Image(systemName: "info.circle")
-                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                    .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                // The ⓘ sits on the text's baseline, the same size as the text, so it lines up with the words.
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("Auto mode")
+                    InfoTip("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                }
+                .font(.ui(size: TextSize.label, weight: .medium))
                 Spacer(minLength: 8)
-                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).labelsHidden()
+                Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).accessibilityLabel("Auto mode")
             }
+            .zIndex(1) // the ⓘ note draws over what's below
             .padding(.top, 4)
             if let error = m.error {
                 Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -394,8 +397,8 @@ struct BotEditor: View {
         .padding(28)
         .frame(width: 320)
         .frame(maxHeight: .infinity)
-        .background(t.panel)
-        .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
+        // The edge line goes with the background, so the ⓘ note can draw over it.
+        .background { t.panel.overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) } }
     }
 
     private func preview(_ size: CGFloat) -> some View {
