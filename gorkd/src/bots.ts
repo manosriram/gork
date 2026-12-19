@@ -1,5 +1,6 @@
 import { BLOCKS, GORK_BLOCK, MOODS, SHAPES, SKILLS, AUTONOMY, validateBot, type Bot, type BotInput, type Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
+import { checkModel, listModels, provider } from "./providers";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";
 
@@ -78,4 +79,49 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
     }
   }
   return { result: "Error: action must be list, create, update or delete" };
+}
+
+// ---- Gork's view of Settings: the default model and pictures (keys and accounts stay in the app) ----
+
+export const settingsTool: Tool = {
+  type: "function",
+  function: {
+    name: "app_settings",
+    description: "See or change the app's settings: the default model every bot without its own uses, and whether bots get pictures. get also lists the models there are. API keys and accounts can only be changed in the app.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["get", "set"] },
+        model: { type: "string", description: "set: the new default model id" },
+        vision: { type: "string", enum: ["auto", "on", "off"], description: "set: auto follows what the model takes; on or off forces it" },
+      },
+      required: ["action"],
+    },
+  },
+};
+
+export async function runSettingsTool(db: Db, call: ToolCall): Promise<string> {
+  let a: any;
+  try {
+    a = JSON.parse(call.arguments || "{}");
+  } catch {
+    return "Error: arguments weren't valid JSON";
+  }
+  const p = provider(db.getSetting("provider"));
+  if (a.action === "set") {
+    if (a.model === undefined && a.vision === undefined) return "Error: give model or vision to change";
+    if (a.vision !== undefined && !["auto", "on", "off"].includes(a.vision)) return "Error: vision must be auto, on or off";
+    if (a.model !== undefined) {
+      const err = typeof a.model === "string" && a.model ? await checkModel(db, a.model) : "model must be a model id";
+      if (err) return `Error: ${err}`;
+      db.setSetting("model", a.model);
+    }
+    if (a.vision !== undefined) db.setSetting("vision", a.vision);
+  }
+  const models = await listModels(db, p).catch(() => []);
+  const model = db.getSetting("model") ?? p.defaultModel;
+  return [
+    `${a.action === "set" ? "Saved. " : ""}Default model: ${model}. Pictures: ${db.getSetting("vision") ?? "auto"}.`,
+    `Models (${p.name}): ${models.map((m) => `${m.id}${m.vision ? " (pictures)" : ""}`).join(", ") || "couldn't load the list"}`,
+  ].join("\n");
 }

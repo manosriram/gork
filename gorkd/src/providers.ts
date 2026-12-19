@@ -75,3 +75,14 @@ async function loadModels(db: Db, p: Provider): Promise<ModelInfo[]> {
 export function clearModelCache() {
   cache.clear();
 }
+
+/** Returns an error message if `model` isn't offered by the current provider. */
+export async function checkModel(db: Db, model: string): Promise<string | null> {
+  const p = provider(db.getSetting("provider"));
+  try {
+    const models = await listModels(db, p);
+    return models.some((m) => m.id === model) ? null : `${p.name} doesn't offer "${model}". Pick one from the list.`;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}

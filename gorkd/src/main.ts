@@ -7,7 +7,7 @@ import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
-import { baseUrl, listModels, provider, PROVIDERS } from "./providers";
+import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
@@ -38,17 +38,6 @@ async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig
   // Settings › Pictures: "on" or "off" overrides what the provider says the model takes.
   const pick = db.getSetting("vision");
   return { baseUrl: baseUrl(p), model, apiKey, api: info?.api ?? "chat", vision: pick === "on" || (pick !== "off" && !!info?.vision) };
-}
-
-/** Returns an error message if `model` isn't offered by the current provider. */
-async function checkModel(db: Db, model: string): Promise<string | null> {
-  const p = provider(db.getSetting("provider"));
-  try {
-    const models = await listModels(db, p);
-    return models.some((m) => m.id === model) ? null : `${p.name} doesn't offer "${model}". Pick one from the list.`;
-  } catch (e) {
-    return (e as Error).message;
-  }
 }
 
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;

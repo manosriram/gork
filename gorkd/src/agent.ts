@@ -14,7 +14,7 @@ import { approvals, unattended, healthTool, runHealth, runShellTool, SHELL_GUIDE
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
 import { backupsTool, runBackups } from "./backups";
 import { driveTool, hasDrive, runDriveTool } from "./drive";
-import { botsTool, runBotsTool } from "./bots";
+import { botsTool, runBotsTool, runSettingsTool, settingsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { notifyTool, runNotify, runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
@@ -39,7 +39,7 @@ Having the tools yourself doesn't make a request yours: when a bot's name or des
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
-When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate.
+When the user asks to change the bots themselves (add, remove, rename, recolour, change skills), use manage_bots, not delegate. The default model and pictures are in app_settings.
 When the whole message went to one bot, its answer goes to the user as your reply.`;
 
 // Every bot but Gork: the description is the job; skills are the means, not a wider remit.
@@ -304,7 +304,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
   // Server health is the machines bot's job when there is one: with both, Gork checked and also handed off.
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -401,6 +401,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
     if (call.name === "drive" && own("files")) return runDriveTool(now, call, o.conversationId, card);
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
+    if (call.name === "app_settings" && bot.is_master) return { result: await runSettingsTool(db, call) };
     if (call.name === "server_health" && tools.includes(healthTool)) return short(await runHealth());
     if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call, { browser: own("browser"), cache: webCache })); // page text is big: the saved reply keeps a short version
     if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
@@ -809,6 +810,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     }
     case "manage_bots":
       return r({ list: result ? "Looked at your bots" : "Looking at your bots", create: `${result ? "Made" : "Making"} ${short(a.name ?? "a bot", 30)}`, delete: result ? "Deleted bots" : "Deleting bots" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
+    case "app_settings":
+      return r(a.action === "set" ? (result ? "Changed the settings" : "Changing the settings") : result ? "Looked at the settings" : "Looking at the settings");
     case "server_health":
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":
