@@ -498,6 +498,7 @@ private struct Sidebar: View {
         }
         .buttonStyle(.plain).pointerCursor()
         .contextMenu {
+            PinButton(bot: bot)
             Button("Edit…") { root.editor = .init(bot: bot) }
             Button("Delete…", role: .destructive) { root.confirmDelete = bot }
         }
@@ -601,5 +602,34 @@ struct BlinkDot: View {
             .opacity(dim ? 0.25 : 1)
             .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dim)
             .onAppear { dim = true }
+    }
+}
+
+/// Bots pinned to the sidebar, by id, in the order they were pinned. Kept on this Mac only.
+/// Never set yet: the first three bots, so a new sidebar isn't empty.
+enum Pins {
+    static let key = "pinnedBots"
+    static func ids(_ raw: String?, bots: [Bot]) -> [String] {
+        guard let raw else { return bots.prefix(3).map(\.id) }
+        return raw.split(separator: ",").map(String.init)
+    }
+}
+
+/// "Pin to sidebar" or "Unpin", for a bot's context menu.
+struct PinButton: View {
+    @EnvironmentObject private var root: RootModel
+    @AppStorage(Pins.key) private var raw: String?
+    let bot: Bot
+
+    var body: some View {
+        if !bot.isMaster {
+            let bots = root.bots.filter { !$0.isMaster }
+            var ids = Pins.ids(raw, bots: bots).filter { id in bots.contains { $0.id == id } } // drops deleted bots
+            let pinned = ids.contains(bot.id)
+            Button(pinned ? "Unpin from sidebar" : "Pin to sidebar") {
+                if pinned { ids.removeAll { $0 == bot.id } } else { ids.append(bot.id) }
+                raw = ids.joined(separator: ",")
+            }
+        }
     }
 }

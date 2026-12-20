@@ -117,6 +117,7 @@ private struct BotCard: View {
         }
         .buttonStyle(.plain).pointerCursor()
         .contextMenu {
+            PinButton(bot: bot)
             Button("Edit…") { root.editor = .init(bot: bot) }
             if !bot.isMaster { Button("Delete…", role: .destructive) { root.confirmDelete = bot } }
         }
