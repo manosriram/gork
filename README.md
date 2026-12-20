@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Gork</h1>
 <p align="center">A personal assistant with a team of bots. Runs on your own machines, over your tailnet.</p>
-<p align="center"><img src="assets/demo.gif" width="720" alt="Gork sets a reminder, finds sky photos from a flight in Immich, and checks the homelab backups"></p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="Gork sets a reminder, works out 18% of 340, and has Swiggy Bot find biryani under ₹300 without ordering anything"></p>
 
 ---
 
