@@ -452,9 +452,9 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waitin
                 onLongClick = { edit(b) }, onClick = tick { pick(b.id) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        // The ring hugs the bot's own shape: its silhouette in its colour, a gap of surface, then the bot.
-                        if (on) { val tone = hex((if (b.id in LocalIncognito.current) Clay.incognito else b.clayTone()).hex); val shape = b.clayShape()
-                            Canvas(Modifier.size(40.dp)) { with(Clay) { drawHalo(shape, tone, 22f); drawHalo(shape, cs.surface, 11f) } } }
+                        // A rounded square ring in the bot's colour, a gap of surface, then the bot: every avatar is a box head.
+                        if (on) { val tone = hex((if (b.id in LocalIncognito.current) Clay.incognito else b.clayTone()).hex)
+                            Canvas(Modifier.size(40.dp)) { with(Clay) { drawHalo("squircle", tone, 22f); drawHalo("squircle", cs.surface, 11f) } } }
                         Avatar(b, 40.dp, working = b.id in working, waiting = b.name in waiting, idle = false) }
                     val dot = if (b.name in waiting) Color(0xFFD08A2E) else if (b.id in working) Color(0xFF2F9E44) else null
                     if (dot != null) Box(Modifier.align(Alignment.TopEnd).size(12.dp).border(2.dp, cs.background, CircleShape).padding(2.dp).background(dot, CircleShape))

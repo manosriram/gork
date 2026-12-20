@@ -109,11 +109,11 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
             if (bot?.isMaster != true) { // Gork keeps its circle and face
                 Label("Shape")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
+                    for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { BoxAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
                 }
                 Label("Face")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
+                    for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { BoxAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
                 }
             }
             for ((title, list) in listOf("Pastel" to Clay.pastels, "Bright" to Clay.brights, "Matte" to Clay.mattes)) {
@@ -192,7 +192,7 @@ private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, 
         Text("New bot", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { ClayAvatar(Clay.gork, "circle", "attentive", 96.dp) }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BoxAvatar(Clay.gork, "circle", "attentive", 96.dp) }
         Text("What should your new bot do?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
