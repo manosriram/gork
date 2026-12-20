@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: in the app, Gork's box head in its light blue with its crown; as the app icon, its clay avatar
+/// The Gork mark: in the app, Gork's box head in its light blue with its plain top; as the app icon, its clay avatar
 /// (text is unreadable at Dock sizes). No tile behind either. `appIcon` adds the macOS icon margin.
 struct GorkLogo: View {
     var size: CGFloat

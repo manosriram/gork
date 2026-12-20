@@ -19,8 +19,9 @@ struct LookDials: View {
 
     enum Dial { case hair, eyes, colour }
 
-    static let width: CGFloat = 340, height: CGFloat = 340
-    private static let centre = CGPoint(x: 170, y: 150)
+    /// Wide enough for the hair and eyes steppers to stand beside the rings, level with their dials.
+    static let width: CGFloat = 460, height: CGFloat = 340
+    private static let centre = CGPoint(x: 230, y: 150)
     /// Hair and eyes share the inner ring, one on each side; colours sit on the outer one, underneath.
     private static let inner: CGFloat = 104, outer: CGFloat = 142
     private static let hairStep = 26.0, colourStep = 14.0
@@ -67,8 +68,9 @@ struct LookDials: View {
                     .accessibilityLabel(Clay.tones[i].name)
             }
 
-            stepper("Hair", hairs[hairAt].1, x: 58) { step(.hair, by: $0) }
-            stepper("Eyes", Clay.faces[faceAt].1, x: 282) { step(.eyes, by: $0) }
+            // Up brings the choice above the dot to it: on the left dial that's the next one, on the right the previous.
+            stepper("Hair", hairs[hairAt].1, x: 40) { step(.hair, by: $0 ? 1 : -1) }
+            stepper("Eyes", Clay.faces[faceAt].1, x: Self.width - 40) { step(.eyes, by: $0 ? -1 : 1) }
             Text(Clay.tones[toneAt].name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
                 .position(x: c.x, y: Self.height - 10)
         }
@@ -114,16 +116,17 @@ struct LookDials: View {
 
     private func notch(_ p: CGPoint) -> some View { Circle().fill(t.ink).frame(width: 5, height: 5).position(p) }
 
-    private func stepper(_ title: String, _ value: String, x: CGFloat, _ go: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 4) {
-            arrow("chevron.left", "Previous " + title.lowercased()) { go(-1) }
+    /// go(true) for up, go(false) for down.
+    private func stepper(_ title: String, _ value: String, x: CGFloat, _ go: @escaping (Bool) -> Void) -> some View {
+        VStack(spacing: 6) {
+            arrow("chevron.up", title + ": turn up") { go(true) }
             VStack(spacing: 0) {
                 Text(title.uppercased()).font(.ui(size: 10, weight: .semibold)).foregroundStyle(t.muted)
-                Text(value).font(.ui(size: TextSize.meta, weight: .semibold))
-            }.frame(width: 58)
-            arrow("chevron.right", "Next " + title.lowercased()) { go(1) }
+                Text(value).font(.ui(size: TextSize.meta, weight: .semibold)).lineLimit(1)
+            }.frame(width: 64)
+            arrow("chevron.down", title + ": turn down") { go(false) }
         }
-        .position(x: x, y: 18)
+        .position(x: x, y: Self.centre.y)
     }
 
     private func arrow(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {

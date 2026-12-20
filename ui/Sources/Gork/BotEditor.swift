@@ -42,8 +42,14 @@ final class BotEditorModel: ObservableObject {
     func face(_ id: String) { draft.mood = id; autoLook = false }
     func colour(_ hex: String) { draft.tone = hex; autoLook = false }
     /// A random look: any hair, eyes and colour.
-    func surprise() {
-        draft.shape = Clay.shapes.randomElement()!.0; draft.mood = Clay.faces.randomElement()!.0; draft.tone = Clay.tones.randomElement()!.hex
+    /// A random look no other bot wears; any look once every combination is taken.
+    func surprise(others: [Bot]) {
+        let key = { (s: String, m: String, t: String) in "\(Clay.shape(s))|\(Clay.mood(m))|\(Clay.tone(t).hex.lowercased())" }
+        let taken = Set(others.filter { $0.id != original?.id }.map { key($0.shape, $0.mood, $0.tone) })
+        let all = Clay.shapes.flatMap { s in Clay.faces.flatMap { f in Clay.tones.map { (s.0, f.0, $0.hex) } } }
+        let free = all.filter { !taken.contains(key($0.0, $0.1, $0.2)) }
+        let pick = (free.isEmpty ? all : free).randomElement()!
+        draft.shape = pick.0; draft.mood = pick.1; draft.tone = pick.2
         autoLook = false
     }
 
@@ -159,6 +165,7 @@ struct Wand: View {
 
 struct BotEditor: View {
     @StateObject private var m: BotEditorModel
+    @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     /// Called with the saved bot, or nil when cancelled / deleted.
     let done: (Bot?) -> Void
@@ -430,12 +437,13 @@ struct BotEditor: View {
         return field("Avatar", hint: master ? "Gork's own look" : m.autoLook ? "Picked from the name" : nil) {
             if master { preview(84) }
             else {
-                HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 10) {
                     LookDials(shape: m.draft.shape, mood: m.draft.mood, tone: m.draft.tone,
                               pickShape: { m.shape($0) }, pickFace: { m.face($0) }, pickTone: { m.colour($0) })
-                    Button { m.surprise() } label: { Label("Surprise me", systemImage: "dice") }
+                    Button { m.surprise(others: root.bots) } label: { Label("Surprise me", systemImage: "dice") }
                         .buttonStyle(SecondaryButton(height: 30))
                 }
+                .frame(maxWidth: .infinity)
             }
         }
     }

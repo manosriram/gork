@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A bot's avatar: a box head typed in characters, in its colour, with its shape's hair and its face's eyes (BoxAvatar.swift).
-/// Gork always wears its own light blue, a crown and the attentive face.
+/// Gork always wears its own light blue, a plain top and the attentive face.
 struct AvatarView: View {
     var tone: String
     var shape: String

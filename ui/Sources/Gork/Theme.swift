@@ -85,14 +85,17 @@ private func controlSize(_ height: CGFloat) -> ControlSize { height >= 38 ? .lar
 struct PrimaryButton: PrimitiveButtonStyle {
     var height: CGFloat = ControlHeight.regular
     var danger = false
+    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(configuration)
-            .buttonStyle(.borderedProminent)
-            .controlSize(controlSize(height))
-            .tint(danger ? .red : nil)
-            .lineLimit(1)
-            .pointerCursor()
+        // Disabled, the ink-tinted prominent style turns a dark block with unreadable text, so fall back to the plain one.
+        Group {
+            if enabled { Button(configuration).buttonStyle(.borderedProminent).tint(danger ? .red : nil) }
+            else { Button(configuration).buttonStyle(.bordered) }
+        }
+        .controlSize(controlSize(height))
+        .lineLimit(1)
+        .pointerCursor()
     }
 }
 
