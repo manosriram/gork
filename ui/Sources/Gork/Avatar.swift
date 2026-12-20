@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A bot's avatar: its clay body, colour and face (ClayAvatar.swift). Gork always wears a circle with the attentive face.
+/// A bot's avatar: a box head typed in characters, in its colour, with its shape's hair and its face's eyes (BoxAvatar.swift).
+/// Gork always wears its own light blue, a crown and the attentive face.
 struct AvatarView: View {
     var tone: String
     var shape: String
@@ -27,7 +28,7 @@ struct AvatarView: View {
     }
 
     var body: some View {
-        ClayAvatar(tone: Clay.tone(tone, master: master), shape: master ? "circle" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
+        BoxAvatar(tone: Clay.tone(tone, master: master), shape: master ? "gork" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
                    size: size, working: working && !blinkOnly, idle: idle || working, incognito: botId.map(incognito.bots.contains) ?? false)
     }
 }
