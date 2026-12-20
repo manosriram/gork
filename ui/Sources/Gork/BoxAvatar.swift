@@ -71,7 +71,8 @@ enum BoxHead {
     /// wave: the flicked hair while working; the eyes glance left, then right, half a character, as it runs. shut: blinking.
     static func draw(_ ctx: GraphicsContext, size: CGFloat, color: Color, shape: String, mood: String, wave: Int? = nil, shut: Bool = false) {
         let cols = 7
-        let cw = size * 200 / 224 / CGFloat(cols), pt = cw / 0.6, rowH = pt * 1.1
+        // Glyphs a fifth wider than their cell, so the dashes run together into solid lines; rows stay spaced by the cell.
+        let cw = size * 200 / 224 / CGFloat(cols), pt = cw / 0.5, rowH = cw / 0.6 * 1.1
         let font = Font.system(size: pt, weight: .heavy, design: .monospaced), eye = Font.system(size: pt * 1.35, weight: .heavy, design: .monospaced)
         let glance = CGFloat(wave.map { [-1, -1, 0, 0, 1, 1, 0][$0 % 7] } ?? 0) * cw / 2
         var glyphs: [String: GraphicsContext.ResolvedText] = [:]
@@ -80,7 +81,13 @@ enum BoxHead {
                 let big = r == 1 && ch != "|", key = (big ? "e" : "") + String(ch)
                 let g = glyphs[key] ?? ctx.resolve(Text(String(ch)).font(big ? eye : font).foregroundColor(color))
                 glyphs[key] = g
-                ctx.draw(g, at: CGPoint(x: size / 2 + (CGFloat(c) - CGFloat(cols - 1) / 2) * cw + (big ? glance : 0), y: size / 2 + (CGFloat(r) - CGFloat(rows - 1) / 2) * rowH), anchor: .center)
+                let at = CGPoint(x: size / 2 + (CGFloat(c) - CGFloat(cols - 1) / 2) * cw + (big ? glance : 0), y: size / 2 + (CGFloat(r) - CGFloat(rows - 1) / 2) * rowH)
+                if ch == "-" && !big {
+                    // A dash is about half its cell wide: stretch it to fill the cell, so the box's edges are solid lines.
+                    var d = ctx; d.translateBy(x: at.x, y: at.y); d.scaleBy(x: 1.7, y: 1); d.draw(g, at: .zero, anchor: .center)
+                } else {
+                    ctx.draw(g, at: at, anchor: .center)
+                }
             }
         }
     }

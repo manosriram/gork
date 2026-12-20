@@ -472,7 +472,7 @@ private struct Sidebar: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .foregroundStyle(hover ? t.ink : t.muted)
+                .foregroundStyle(t.ink)
                 .padding(.horizontal, collapsed ? 0 : 6)
                 .frame(height: collapsed ? 44 : 40)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
@@ -489,7 +489,7 @@ private struct Sidebar: View {
 
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id), label: bot.name, height: 44) {
+            row(on: root.route == .chat(bot.id), label: bot.name, height: 40) {
                 let dot = Group {
                     if root.waiting(bot.id) {
                         Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
@@ -519,7 +519,7 @@ private struct Sidebar: View {
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             row(on: on, label: title) {
-                Image(systemName: icon).font(.ui(size: TextSize.body)).frame(width: 36)
+                Image(systemName: icon).font(.ui(size: TextSize.body)).foregroundStyle(on ? t.ink : t.muted).frame(width: 36)
                 if !collapsed {
                     Text(title)
                     Spacer(minLength: 0)
@@ -534,7 +534,7 @@ private struct Sidebar: View {
         return Hovering { hover in
             HStack(spacing: 10) { inner }
                 .font(.ui(size: TextSize.body, weight: on ? .semibold : .medium))
-                .foregroundStyle(on || hover ? t.ink : t.muted)
+                .foregroundStyle(t.ink) // muted labels read washed out on the sidebar's grey; hover shows as the background
                 .padding(.horizontal, collapsed ? 0 : 6)
                 .frame(height: collapsed ? 44 : height)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)

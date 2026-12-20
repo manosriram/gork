@@ -87,8 +87,8 @@ object BoxHead {
         val s = size.width
         val cols = 7
         val cw = s * 200 / 224 / cols
-        val pt = cw / 0.6f
-        val rowH = pt * 1.1f
+        val pt = cw / 0.5f // glyphs a fifth wider than their cell, so the dashes run together into solid lines
+        val rowH = cw / 0.6f * 1.1f
         val glance = (wave?.let { listOf(-1, -1, 0, 0, 1, 1, 0)[it % 7] } ?: 0) * cw / 2
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
@@ -98,8 +98,12 @@ object BoxHead {
             for ((r, line) in lines(shape, mood, wave, shut).withIndex()) for ((c, ch) in line.withIndex()) if (ch != ' ') {
                 val big = r == 1 && ch != '|'
                 val p = if (big) eye else paint
-                canvas.nativeCanvas.drawText(ch.toString(), s / 2 + (c - (cols - 1) / 2f) * cw + (if (big) glance else 0f),
-                    s / 2 + (r - (ROWS - 1) / 2f) * rowH - (p.ascent() + p.descent()) / 2, p)
+                val x = s / 2 + (c - (cols - 1) / 2f) * cw + (if (big) glance else 0f)
+                val y = s / 2 + (r - (ROWS - 1) / 2f) * rowH - (p.ascent() + p.descent()) / 2
+                if (ch == '-' && !big) {
+                    // A dash is about half its cell wide: stretch it to fill the cell, so the box's edges are solid lines.
+                    val n = canvas.nativeCanvas; n.save(); n.scale(1.7f, 1f, x, y); n.drawText("-", x, y, p); n.restore()
+                } else canvas.nativeCanvas.drawText(ch.toString(), x, y, p)
             }
         }
     }
