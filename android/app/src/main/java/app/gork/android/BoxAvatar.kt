@@ -73,10 +73,10 @@ object BoxHead {
     }
 
     /** Draws the face across the box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
-     *  wave: while working, a step of 0 … 6: the mouth opens on some; the eyes stay put, so they never crowd it. shut: blinking. */
+     *  wave: while working, a step of 0 … 13: the mouth opens on some, then the eyes close for a slow thinking blink. shut: blinking. */
     fun DrawScope.drawBox(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
         val s = size.width
-        val chars = line(shape, mood, wave?.let { it % 7 in listOf(1, 2, 4) } ?: false, shut)
+        val chars = line(shape, mood, wave?.let { it % 14 in listOf(1, 2, 4, 7) } ?: false, shut || wave?.let { it % 14 in 10..12 } ?: false)
         val cw = s * 200 / 224 / chars.length
         val pt = cw / 0.6f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -94,7 +94,7 @@ object BoxHead {
     }
 }
 
-/** One bracket face. Idle ones blink now and then; working ones open their mouth as if talking. */
+/** One bracket face. Idle ones blink now and then; working ones talk, with a slow blink now and then as if thinking. */
 @Composable
 fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier, incognito: Boolean = false) {
     val dark = isSystemInDarkTheme()
@@ -105,7 +105,7 @@ fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: B
         if (!(idle && size.value >= 30f)) return@LaunchedEffect
         while (true) { delay((3000..7000).random().toLong()); shut = true; delay(120); shut = false }
     }
-    // Seven positions at eight a second: the mouth opens on three.
-    val wave = if (working) rememberInfiniteTransition(label = "box").animateFloat(0f, 7f, infiniteRepeatable(tween(875, easing = LinearEasing), RepeatMode.Restart), label = "wave").value.toInt() else null
+    // Fourteen positions at eight a second: the mouth opens on four, the eyes close on three.
+    val wave = if (working) rememberInfiniteTransition(label = "box").animateFloat(0f, 14f, infiniteRepeatable(tween(1750, easing = LinearEasing), RepeatMode.Restart), label = "wave").value.toInt() else null
     Canvas(modifier.size(size)) { with(BoxHead) { drawBox(color, shape, mood, wave, shut) } }
 }

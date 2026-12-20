@@ -63,9 +63,9 @@ enum BoxHead {
     }
 
     /// Draws the face across a size×size box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
-    /// wave: while working, a step of 0 … 6: the mouth opens on some; the eyes stay put, so they never crowd it. shut: blinking.
+    /// wave: while working, a step of 0 … 13: the mouth opens on some, then the eyes close for a slow thinking blink. shut: blinking.
     static func draw(_ ctx: GraphicsContext, size: CGFloat, color: Color, shape: String, mood: String, wave: Int? = nil, shut: Bool = false) {
-        let chars = line(shape, mood: mood, talking: wave.map { [1, 2, 4].contains($0 % 7) } ?? false, shut: shut)
+        let chars = line(shape, mood: mood, talking: wave.map { [1, 2, 4, 7].contains($0 % 14) } ?? false, shut: shut || wave.map { (10...12).contains($0 % 14) } ?? false)
         let cw = size * 200 / 224 / CGFloat(chars.count), pt = cw / 0.6
         let font = Font.system(size: pt, weight: .heavy, design: .monospaced), eye = Font.system(size: pt * 1.05, weight: .heavy, design: .monospaced)
         for (c, ch) in chars.enumerated() {
@@ -77,7 +77,7 @@ enum BoxHead {
     }
 }
 
-/// One bracket face. Idle ones blink now and then; working ones open their mouth as if talking.
+/// One bracket face. Idle ones blink now and then; working ones talk, with a slow blink now and then as if thinking.
 struct BoxAvatar: View {
     var tone: Clay.Tone
     var shape: String
@@ -94,10 +94,10 @@ struct BoxAvatar: View {
     var body: some View {
         let moving = working && !reduceMotion, dark = scheme == .dark
         let color = BoxHead.color(incognito ? Clay.incognito : tone, dark: dark)
-        // Eight steps a second over seven positions: the mouth opens on three.
+        // Eight steps a second over fourteen: the mouth opens on four, the eyes close on three.
         TimelineView(.animation(minimumInterval: 1 / 8, paused: !moving)) { tl in
             Canvas { ctx, s in
-                let wave = moving ? Int(tl.date.timeIntervalSinceReferenceDate * 8) % 7 : nil
+                let wave = moving ? Int(tl.date.timeIntervalSinceReferenceDate * 8) % 14 : nil
                 BoxHead.draw(ctx, size: s.width, color: color, shape: shape, mood: mood, wave: wave, shut: shut)
             }
         }

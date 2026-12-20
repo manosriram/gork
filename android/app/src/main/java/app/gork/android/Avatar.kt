@@ -20,7 +20,7 @@ fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 /** Bots whose open chat is incognito: their avatars wash out to grey. */
 val LocalIncognito = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
 
-/** A bot's avatar (BoxAvatar.kt). Working bots open their mouth as if talking; the rest blink.
+/** A bot's avatar (BoxAvatar.kt). Working bots talk, with a slow thinking blink; the rest blink.
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
