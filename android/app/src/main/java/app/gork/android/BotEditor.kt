@@ -102,7 +102,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         if (bot?.isMaster == true) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
         Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        // Gork's look is fixed: light blue, its crown, the attentive face. Everyone else turns three dials.
+        // Gork's look is fixed: light blue, square brackets, the attentive face. Everyone else turns three dials.
         if (bot?.isMaster != true) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LookDials(shape, mood, tone, { shape = it; autoLook = false }, { mood = it; autoLook = false }, { tone = it; autoLook = false })
@@ -177,7 +177,7 @@ private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, 
         Text("New bot", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BoxAvatar(Clay.gork, "gork", "attentive", 96.dp) }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BracketAvatar(Clay.gork, "gork", "attentive", 96.dp) }
         Text("What should your new bot do?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())

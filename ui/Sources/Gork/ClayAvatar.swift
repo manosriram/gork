@@ -26,7 +26,8 @@ enum Clay {
     static let gork = Tone(name: "Sky", stops: ["#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"])
     /// Incognito: the bot washes out to plain grey.
     static let incognito = Tone(name: "Incognito", stops: ["#F4F4F6", "#DCDCE1", "#C3C4CB", "#80828C"])
-    static let shapes = [("circle", "Circle"), ("pebble", "Pebble"), ("squircle", "Squircle"), ("capsule", "Capsule"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("droplet", "Droplet")]
+    /// The shapes the editor offers: each is a pair of brackets on the face (BracketFace.brackets).
+    static let shapes = [("circle", "Square"), ("pebble", "Round"), ("squircle", "Curly"), ("capsule", "Pointy")]
     /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
     static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),
                         ("starry", "Starry"), ("shy", "Shy"), ("blush", "Blush"), ("sleepy", "Sleepy")]
@@ -38,7 +39,12 @@ enum Clay {
         let v = rgb(hex)
         return tones.min { d(rgb($0.hex), v) < d(rgb($1.hex), v) }!
     }
-    static func shape(_ s: String) -> String { shapes.contains { $0.0 == s } ? s : "circle" }
+    /// The shape a bot wears: one of the four, with older shapes folded onto the nearest brackets.
+    static func shape(_ s: String) -> String {
+        if shapes.contains(where: { $0.0 == s }) { return s }
+        return ["cloud": "pebble", "bean": "pebble", "blob": "pebble", "egg": "pebble", "droplet": "squircle", "flower": "squircle",
+                "tall": "capsule", "dome": "capsule"][s] ?? "circle"
+    }
     static func mood(_ m: String) -> String { faces.contains { $0.0 == m } ? m : "dots" }
     private static func rgb(_ h: String) -> SIMD3<Double> {
         let v = UInt64(h.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0

@@ -452,7 +452,7 @@ private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waitin
                 onLongClick = { edit(b) }, onClick = tick { pick(b.id) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        // A rounded square ring in the bot's colour, a gap of surface, then the bot: every avatar is a box head.
+                        // A rounded square ring in the bot's colour, a gap of surface, then the bot: every avatar is a bracket face.
                         if (on) { val tone = hex((if (b.id in LocalIncognito.current) Clay.incognito else b.clayTone()).hex)
                             Canvas(Modifier.size(40.dp)) { with(Clay) { drawHalo("squircle", tone, 22f); drawHalo("squircle", cs.surface, 11f) } } }
                         Avatar(b, 40.dp, working = b.id in working, waiting = b.name in waiting, idle = false) }

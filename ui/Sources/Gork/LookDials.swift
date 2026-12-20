@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Picks a bot's look with three dials round its head: hair on the left, eyes on the right, colour underneath.
+/// Picks a bot's look with three dials round its face: brackets on the left, eyes on the right, colour underneath.
 /// Tap a choice, use the arrows, or drag a dial round: it turns to bring the pick to its dot.
 /// Same layout as Android's LookDials.kt; keep the two in step.
 struct LookDials: View {
@@ -17,20 +17,20 @@ struct LookDials: View {
     /// Which dial a drag turns, where it started, and how far round it has gone, in degrees.
     @State private var drag: (dial: Dial, start: Int, last: Double, turned: Double)?
 
-    enum Dial { case hair, eyes, colour }
+    enum Dial { case shape, eyes, colour }
 
-    /// Wide enough for the hair and eyes steppers to stand beside the rings, level with their dials.
+    /// Wide enough for the shape and eyes steppers to stand beside the rings, level with their dials.
     static let width: CGFloat = 460, height: CGFloat = 340
     private static let centre = CGPoint(x: 230, y: 150)
-    /// Hair and eyes share the inner ring, one on each side; colours sit on the outer one, underneath.
+    /// Shape and eyes share the inner ring, one on each side; colours sit on the outer one, underneath.
     private static let inner: CGFloat = 104, outer: CGFloat = 142
-    private static let hairStep = 26.0, colourStep = 14.0
+    private static let innerStep = 26.0, colourStep = 14.0
 
-    private var hairs: [(String, String)] { Clay.shapes.map { ($0.0, BoxHead.hairName($0.0)) } }
-    private var hairAt: Int { hairs.firstIndex { $0.0 == shape } ?? 0 }
+    private var shapes: [(String, String)] { Clay.shapes.map { ($0.0, BracketFace.bracketName($0.0)) } }
+    private var shapeAt: Int { shapes.firstIndex { $0.0 == shape } ?? 0 }
     private var faceAt: Int { Clay.faces.firstIndex { $0.0 == mood } ?? 0 }
     private var toneAt: Int { Clay.tones.firstIndex { $0.hex.caseInsensitiveCompare(Clay.tone(tone).hex) == .orderedSame } ?? 0 }
-    private var ink: Color { BoxHead.color(Clay.tone(tone), dark: scheme == .dark) }
+    private var ink: Color { BracketFace.color(Clay.tone(tone), dark: scheme == .dark) }
 
     var body: some View {
         let c = Self.centre
@@ -43,15 +43,15 @@ struct LookDials: View {
             notch(CGPoint(x: c.x + Self.inner + 32, y: c.y))
             notch(CGPoint(x: c.x, y: c.y + Self.outer + 19))
 
-            BoxAvatar(tone: Clay.tone(tone), shape: shape, mood: mood, size: 96).position(c)
+            BracketAvatar(tone: Clay.tone(tone), shape: shape, mood: mood, size: 96).position(c)
 
-            dial(hairs.count, at: hairAt, centre: 180, step: Self.hairStep, radius: Self.inner, span: 2) { i, on in
-                chip(BoxHead.hair[hairs[i].0].map { String($0.0) } ?? "", on: on).help(hairs[i].1 + " hair")
-                    .onTapGesture { pickShape(hairs[i].0) }
-                    .accessibilityLabel(hairs[i].1 + " hair")
+            dial(shapes.count, at: shapeAt, centre: 180, step: Self.innerStep, radius: Self.inner, span: 2) { i, on in
+                chip(BracketFace.bracketText(shapes[i].0), on: on).help(shapes[i].1 + " brackets")
+                    .onTapGesture { pickShape(shapes[i].0) }
+                    .accessibilityLabel(shapes[i].1 + " brackets")
             }
-            dial(Clay.faces.count, at: faceAt, centre: 0, step: Self.hairStep, radius: Self.inner, span: 2) { i, on in
-                let (l, r) = BoxHead.eyes(Clay.faces[i].0)
+            dial(Clay.faces.count, at: faceAt, centre: 0, step: Self.innerStep, radius: Self.inner, span: 2) { i, on in
+                let (l, r) = BracketFace.eyes(Clay.faces[i].0)
                 chip("\(l) \(r)", on: on).help(Clay.faces[i].1 + " eyes")
                     .onTapGesture { pickFace(Clay.faces[i].0) }
                     .accessibilityLabel(Clay.faces[i].1 + " eyes")
@@ -69,7 +69,7 @@ struct LookDials: View {
             }
 
             // Up brings the choice above the dot to it: on the left dial that's the next one, on the right the previous.
-            stepper("Hair", hairs[hairAt].1, x: 40) { step(.hair, by: $0 ? 1 : -1) }
+            stepper("Shape", shapes[shapeAt].1, x: 40) { step(.shape, by: $0 ? 1 : -1) }
             stepper("Eyes", Clay.faces[faceAt].1, x: Self.width - 40) { step(.eyes, by: $0 ? -1 : 1) }
             Text(Clay.tones[toneAt].name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
                 .position(x: c.x, y: Self.height - 10)
@@ -77,7 +77,7 @@ struct LookDials: View {
         .frame(width: Self.width, height: Self.height)
         .contentShape(Rectangle())
         .gesture(turning)
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.68), value: hairAt)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.68), value: shapeAt)
         .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.68), value: faceAt)
         .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.68), value: toneAt)
     }
@@ -138,11 +138,11 @@ struct LookDials: View {
     }
 
     private func step(_ dial: Dial, by k: Int) { set(dial, (index(dial) + k + count(dial)) % count(dial)) }
-    private func index(_ dial: Dial) -> Int { switch dial { case .hair: hairAt; case .eyes: faceAt; case .colour: toneAt } }
-    private func count(_ dial: Dial) -> Int { switch dial { case .hair: hairs.count; case .eyes: Clay.faces.count; case .colour: Clay.tones.count } }
+    private func index(_ dial: Dial) -> Int { switch dial { case .shape: shapeAt; case .eyes: faceAt; case .colour: toneAt } }
+    private func count(_ dial: Dial) -> Int { switch dial { case .shape: shapes.count; case .eyes: Clay.faces.count; case .colour: Clay.tones.count } }
     private func set(_ dial: Dial, _ i: Int) {
         switch dial {
-        case .hair: pickShape(hairs[i].0)
+        case .shape: pickShape(shapes[i].0)
         case .eyes: pickFace(Clay.faces[i].0)
         case .colour: pickTone(Clay.tones[i].hex)
         }
@@ -159,7 +159,7 @@ struct LookDials: View {
                     let p = v.startLocation, r = hypot(p.x - c.x, p.y - c.y)
                     let dial: Dial
                     if abs(r - Self.outer) < 24 { dial = .colour }
-                    else if abs(r - Self.inner) < 30 { dial = p.x < c.x ? .hair : .eyes }
+                    else if abs(r - Self.inner) < 30 { dial = p.x < c.x ? .shape : .eyes }
                     else { return }
                     drag = (dial, index(dial), angle(p), 0)
                 }
@@ -168,7 +168,7 @@ struct LookDials: View {
                 if d > 180 { d -= 360 } else if d < -180 { d += 360 }
                 g.last += d; g.turned += d
                 drag = g
-                let n = count(g.dial), step = g.dial == .colour ? Self.colourStep : Self.hairStep
+                let n = count(g.dial), step = g.dial == .colour ? Self.colourStep : Self.innerStep
                 let i = ((g.start - Int((g.turned / step).rounded())) % n + n) % n
                 if i != index(g.dial) { set(g.dial, i) }
             }

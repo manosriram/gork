@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A bot's avatar: a box head typed in characters, in its colour, with its shape's hair and its face's eyes (BoxAvatar.swift).
-/// Gork always wears its own light blue, a plain top and the attentive face.
+/// A bot's avatar: a bracket face typed in characters, in its colour, with its shape's brackets and its face's eyes (BracketAvatar.swift).
+/// Gork always wears its own light blue, square brackets and the attentive face: [O_O].
 struct AvatarView: View {
     var tone: String
     var shape: String
@@ -28,7 +28,7 @@ struct AvatarView: View {
     }
 
     var body: some View {
-        BoxAvatar(tone: Clay.tone(tone, master: master), shape: master ? "gork" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
+        BracketAvatar(tone: Clay.tone(tone, master: master), shape: master ? "gork" : Clay.shape(shape), mood: master ? "attentive" : Clay.mood(mood),
                    size: size, working: working && !blinkOnly, idle: idle || working, incognito: botId.map(incognito.bots.contains) ?? false)
     }
 }

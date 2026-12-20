@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon: Gork's head as in ic_launcher_fg (a square box, two small O eyes), measured from the Mac's rendered icon. -->
+<!-- Themed (monochrome) icon: Gork's face, [O_O], placed as in ic_launcher_fg, measured from the Mac's rendered icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:pathData="M28.6,39.8 h50.5 v30.9 h-50.5 Z" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:pathData="M41.3,54.3 a3.7,5.2 0 1,0 7.4,0 a3.7,5.2 0 1,0 -7.4,0 Z" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:pathData="M58.5,54.3 a3.7,5.2 0 1,0 7.4,0 a3.7,5.2 0 1,0 -7.4,0 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M26.93,45.14 H33.86 V47.88 H30.31 V61.57 H33.86 V64.31 H26.93 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M81.07,45.14 H74.14 V47.88 H77.69 V61.57 H74.14 V64.31 H81.07 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M48.68,62.38 H58.83 V65.44 H48.68 Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.54" android:pathData="M37.72,54.4 a4.11,5.88 0 1,0 8.22,0 a4.11,5.88 0 1,0 -8.22,0 Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.54" android:pathData="M61.41,54.4 a4.11,5.88 0 1,0 8.22,0 a4.11,5.88 0 1,0 -8.22,0 Z" />
 </vector>
