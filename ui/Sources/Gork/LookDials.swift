@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Picks a bot's look with three dials round its head: hair on the left, eyes on the right, colour underneath.
+/// Picks a bot's look with three dials round its face: brackets on the left, eyes on the right, colour underneath.
 /// Tap a choice, use the arrows, or drag a dial round: it turns to bring the pick to its dot.
 /// Same layout as Android's LookDials.kt; keep the two in step.
 struct LookDials: View {
@@ -26,7 +26,7 @@ struct LookDials: View {
     private static let inner: CGFloat = 104, outer: CGFloat = 142
     private static let hairStep = 26.0, colourStep = 14.0
 
-    private var hairs: [(String, String)] { Clay.shapes.map { ($0.0, BoxHead.hairName($0.0)) } }
+    private var hairs: [(String, String)] { Clay.shapes.map { ($0.0, BoxHead.bracketName($0.0)) } }
     private var hairAt: Int { hairs.firstIndex { $0.0 == shape } ?? 0 }
     private var faceAt: Int { Clay.faces.firstIndex { $0.0 == mood } ?? 0 }
     private var toneAt: Int { Clay.tones.firstIndex { $0.hex.caseInsensitiveCompare(Clay.tone(tone).hex) == .orderedSame } ?? 0 }
@@ -46,9 +46,9 @@ struct LookDials: View {
             BoxAvatar(tone: Clay.tone(tone), shape: shape, mood: mood, size: 96).position(c)
 
             dial(hairs.count, at: hairAt, centre: 180, step: Self.hairStep, radius: Self.inner, span: 2) { i, on in
-                chip(BoxHead.hair[hairs[i].0].map { String($0.0) } ?? "", on: on).help(hairs[i].1 + " hair")
+                chip(BoxHead.bracketText(hairs[i].0), on: on).help(hairs[i].1 + " brackets")
                     .onTapGesture { pickShape(hairs[i].0) }
-                    .accessibilityLabel(hairs[i].1 + " hair")
+                    .accessibilityLabel(hairs[i].1 + " brackets")
             }
             dial(Clay.faces.count, at: faceAt, centre: 0, step: Self.hairStep, radius: Self.inner, span: 2) { i, on in
                 let (l, r) = BoxHead.eyes(Clay.faces[i].0)
@@ -69,7 +69,7 @@ struct LookDials: View {
             }
 
             // Up brings the choice above the dot to it: on the left dial that's the next one, on the right the previous.
-            stepper("Hair", hairs[hairAt].1, x: 40) { step(.hair, by: $0 ? 1 : -1) }
+            stepper("Shape", hairs[hairAt].1, x: 40) { step(.hair, by: $0 ? 1 : -1) }
             stepper("Eyes", Clay.faces[faceAt].1, x: Self.width - 40) { step(.eyes, by: $0 ? -1 : 1) }
             Text(Clay.tones[toneAt].name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
                 .position(x: c.x, y: Self.height - 10)

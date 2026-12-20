@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 
 fun hex(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(if (s.startsWith("#")) s else "#$s")) }.getOrDefault(Color(0xFF888888))
 
-/** The look a bot wears: its colour, shape and face. Gork always wears its light blue, its plain top ("gork") and the attentive face. */
+/** The look a bot wears: its colour, shape and face. Gork always wears its light blue, its square brackets ("gork") and the attentive face: [O_O]. */
 fun Bot.clayTone() = Clay.tone(tone, isMaster)
 fun Bot.clayShape() = if (isMaster) "gork" else Clay.shape(shape)
 fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
@@ -20,7 +20,7 @@ fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 /** Bots whose open chat is incognito: their avatars wash out to grey. */
 val LocalIncognito = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
 
-/** A bot's avatar (BoxAvatar.kt). Working bots glance about while a ripple runs along their hair; the rest blink.
+/** A bot's avatar (BoxAvatar.kt). Working bots open their mouth as if talking; the rest blink.
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
@@ -36,7 +36,7 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     return img.asAndroidBitmap()
 }
 
-/** The Gork mark: Gork's box head in light blue with its plain top, no tile, as on the Mac. */
+/** The Gork mark: Gork's bracket face, [O_O], in light blue, no tile, as on the Mac. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()

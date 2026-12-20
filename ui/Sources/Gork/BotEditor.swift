@@ -41,7 +41,6 @@ final class BotEditorModel: ObservableObject {
     func shape(_ id: String) { draft.shape = id; autoLook = false }
     func face(_ id: String) { draft.mood = id; autoLook = false }
     func colour(_ hex: String) { draft.tone = hex; autoLook = false }
-    /// A random look: any hair, eyes and colour.
     /// A random look no other bot wears; any look once every combination is taken.
     func surprise(others: [Bot]) {
         let key = { (s: String, m: String, t: String) in "\(Clay.shape(s))|\(Clay.mood(m))|\(Clay.tone(t).hex.lowercased())" }
@@ -429,7 +428,7 @@ struct BotEditor: View {
         AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, master: m.original?.isMaster == true, size: size)
     }
 
-    /// The avatar: hair, eyes and a colour, turned on three dials round the head (LookDials.swift).
+    /// The avatar: brackets, eyes and a colour, turned on three dials round the face (LookDials.swift).
     /// Picked from the name until the person turns one. Gork keeps its own look.
     private var looks: some View {
         let master = m.original?.isMaster == true

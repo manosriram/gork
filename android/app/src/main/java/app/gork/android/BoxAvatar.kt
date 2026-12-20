@@ -27,26 +27,20 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 
-/** Box head avatars: a head typed as a box of characters, with a line of hair on top and two typed eyes.
- *  The bot's colour tints it all, its shape picks the hair (its signature) and its face picks the eyes.
- *  Gork wears light blue and no hair, a plain top. Same spec as the Mac's BoxAvatar.swift; keep the two in step. */
+/** Bracket face avatars: a face typed on one line, two eyes and a mouth between a pair of brackets: [o_o] (^_^) {u_u} <-_->.
+ *  The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
+ *  Gork wears light blue and its own wide-eyed [O_O]. Same spec as the Mac's BoxAvatar.swift; keep the two in step. */
 object BoxHead {
-    const val ROWS = 3
-
-    /** The hair for each shape, and the characters each hair flicks to while the bot works. Gork's is plain: a flat top that waves while it works. */
-    private val hair = mapOf(
-        "gork" to ("---" to "~~~"),
-        "circle" to ("^^^" to "'''"), "pebble" to ("~~~" to "---"), "squircle" to ("###" to "+++"),
-        "capsule" to ("|||" to "///"), "cloud" to ("&&&" to "%%%"), "hexagon" to ("===" to "---"),
-        "droplet" to ("***" to "+++"),
+    /** The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape). */
+    private val brackets = mapOf(
+        "gork" to ('[' to ']'), "circle" to ('[' to ']'), "pebble" to ('(' to ')'), "squircle" to ('{' to '}'), "capsule" to ('<' to '>'),
     )
 
-    /** What each hair is called in the editor. */
-    fun hairName(shape: String) = mapOf("circle" to "Spiky", "pebble" to "Wavy", "squircle" to "Buzz", "capsule" to "Tall", "cloud" to "Curly",
-        "hexagon" to "Flat", "droplet" to "Sparkly")[shape] ?: "Spiky"
+    /** What each pair of brackets is called in the editor. */
+    fun bracketName(shape: String) = mapOf("circle" to "Square", "pebble" to "Round", "squircle" to "Curly", "capsule" to "Pointy")[shape] ?: "Square"
 
-    /** The hair itself, as typed. */
-    fun hairText(shape: String) = (hair[shape] ?: hair.getValue("circle")).first
+    /** The brackets round a mouth, for the dial's chips: `[_]`. */
+    fun bracketText(shape: String) = (brackets[shape] ?: brackets.getValue("circle")).let { (l, r) -> "${l}_$r" }
 
     /** The eyes for each face. Gork's attentive face has the big round ones. */
     fun eyes(mood: String): kotlin.Pair<Char, Char> = when (mood) {
@@ -71,43 +65,36 @@ object BoxHead {
         else -> hex(tone.hex)
     }
 
-    /** The box as rows of characters, seven wide, the same at every size. wave: which hair (0 … 2) is flicked, or none. shut: blinking. */
-    fun lines(shape: String, mood: String, wave: Int? = null, shut: Boolean = false): List<String> {
-        val (h, alt) = hair[shape] ?: hair.getValue("circle")
-        val cols = 7
-        val top = ".-" + h.indices.map { if (it == wave) alt[it] else h[it] }.joinToString("") + "-."
+    /** The face as five characters. talking: the mouth opens to a dot, while the bot works. shut: blinking. */
+    fun line(shape: String, mood: String, talking: Boolean = false, shut: Boolean = false): String {
+        val (bl, br) = brackets[shape] ?: brackets.getValue("circle")
         val (l, r) = if (shut) '-' to '-' else eyes(mood)
-        val face = ("|" + " ".repeat(cols - 2) + "|").toCharArray().also { it[cols / 2 - 1] = l; it[cols / 2 + 1] = r }.concatToString()
-        return listOf(top, face, "'" + "-".repeat(cols - 2) + "'")
+        return "$bl$l${if (talking) '.' else '_'}$r$br" // a low dot for an open mouth: an o would sit level with the eyes
     }
 
-    /** Draws the head, as wide as a clay body (200 of 224 units). Lines sit close, so the head is a little wider than tall.
-     *  The eyes are a size up, so the face reads even in the sidebar.
-     *  wave: the flicked hair while working; the eyes glance left, then right, half a character, as it runs. shut: blinking. */
+    /** Draws the face across the box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
+     *  wave: while working, a step of 0 … 6: the mouth opens on some; the eyes stay put, so they never crowd it. shut: blinking. */
     fun DrawScope.drawBox(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
         val s = size.width
-        val cols = 7
-        val cw = s * 200 / 224 / cols
-        val pt = cw / 0.6f // each character fills exactly its cell, so the head reads as typed
-        val rowH = pt * 1.1f
-        val glance = (wave?.let { listOf(-1, -1, 0, 0, 1, 1, 0)[it % 7] } ?: 0) * cw / 2
+        val chars = line(shape, mood, wave?.let { it % 7 in listOf(1, 2, 4) } ?: false, shut)
+        val cw = s * 200 / 224 / chars.length
+        val pt = cw / 0.6f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
         }
         val eye = Paint(paint).apply { textSize = pt * 1.05f }
         drawIntoCanvas { canvas ->
-            for ((r, line) in lines(shape, mood, wave, shut).withIndex()) for ((c, ch) in line.withIndex()) if (ch != ' ') {
-                val big = r == 1 && ch != '|'
-                val p = if (big) eye else paint
-                val x = s / 2 + (c - (cols - 1) / 2f) * cw + (if (big) glance else 0f)
-                val y = s / 2 + (r - (ROWS - 1) / 2f) * rowH - (p.ascent() + p.descent()) / 2
-                canvas.nativeCanvas.drawText(ch.toString(), x, y, p)
+            for ((c, ch) in chars.withIndex()) {
+                val isEye = c == 1 || c == 3
+                val p = if (isEye) eye else paint
+                val x = s / 2 + (c - (chars.length - 1) / 2f) * cw
+                canvas.nativeCanvas.drawText(ch.toString(), x, s / 2 - (p.ascent() + p.descent()) / 2, p)
             }
         }
     }
 }
 
-/** One box head. Idle ones blink now and then; working ones glance about while a ripple runs along their hair. */
+/** One bracket face. Idle ones blink now and then; working ones open their mouth as if talking. */
 @Composable
 fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier, incognito: Boolean = false) {
     val dark = isSystemInDarkTheme()
@@ -118,7 +105,7 @@ fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: B
         if (!(idle && size.value >= 30f)) return@LaunchedEffect
         while (true) { delay((3000..7000).random().toLong()); shut = true; delay(120); shut = false }
     }
-    // Seven positions at eight a second, so the ripple rests for two beats between runs.
+    // Seven positions at eight a second: the mouth opens on three.
     val wave = if (working) rememberInfiniteTransition(label = "box").animateFloat(0f, 7f, infiniteRepeatable(tween(875, easing = LinearEasing), RepeatMode.Restart), label = "wave").value.toInt() else null
     Canvas(modifier.size(size)) { with(BoxHead) { drawBox(color, shape, mood, wave, shut) } }
 }

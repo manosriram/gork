@@ -102,7 +102,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         if (bot?.isMaster == true) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
         Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        // Gork's look is fixed: light blue, its crown, the attentive face. Everyone else turns three dials.
+        // Gork's look is fixed: light blue, square brackets, the attentive face. Everyone else turns three dials.
         if (bot?.isMaster != true) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LookDials(shape, mood, tone, { shape = it; autoLook = false }, { mood = it; autoLook = false }, { tone = it; autoLook = false })

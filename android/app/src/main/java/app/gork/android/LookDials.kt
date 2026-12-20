@@ -45,7 +45,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Picks a bot's look with three dials round its head: hair on the left, eyes on the right, colour underneath.
+/** Picks a bot's look with three dials round its face: brackets on the left, eyes on the right, colour underneath.
  *  Tap a choice, use the arrows, or drag a dial round: it turns to bring the pick to its dot.
  *  Same layout as the Mac's LookDials.swift; keep the two in step. */
 @Composable
@@ -110,7 +110,7 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
 
         for ((i, s) in Clay.shapes.withIndex())
             DialItem(i, hairAt, Clay.shapes.size, 180.0, Dials.HAIR_STEP, Dials.INNER, 2) { on ->
-                Chip(BoxHead.hairText(s.first), on, ink, BoxHead.hairName(s.first) + " hair") { pickShape(s.first) }
+                Chip(BoxHead.bracketText(s.first), on, ink, BoxHead.bracketName(s.first) + " brackets") { pickShape(s.first) }
             }
         for ((i, f) in Clay.faces.withIndex())
             DialItem(i, faceAt, Clay.faces.size, 0.0, Dials.HAIR_STEP, Dials.INNER, 2) { on ->
@@ -124,7 +124,7 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
                     .clip(CircleShape).background(hex(t.hex)).border(1.dp, cs.outlineVariant, CircleShape))
             }
 
-        Stepper("HAIR", BoxHead.hairName(shape), 56f) { pickers[0]((hairAt + it + counts[0]) % counts[0]) }
+        Stepper("SHAPE", BoxHead.bracketName(shape), 56f) { pickers[0]((hairAt + it + counts[0]) % counts[0]) }
         Stepper("EYES", Clay.faces[faceAt].second, Dials.SIZE - 56f) { pickers[1]((faceAt + it + counts[1]) % counts[1]) }
         Box(Modifier.at(Dials.CX, Dials.SIZE - 10f)) {
             Text(Clay.tones[toneAt].name, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)

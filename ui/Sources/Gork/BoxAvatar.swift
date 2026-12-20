@@ -1,27 +1,26 @@
 import SwiftUI
 
-/// Box head avatars: a head typed as a box of characters, with a line of hair on top and two typed eyes.
+/// Bracket face avatars: a face typed on one line, two eyes and a mouth between a pair of brackets.
 ///
-///     .-^^^-.
-///     | o o |
-///     '-----'      (the same at every size)
+///     [o_o]   (^_^)   {u_u}   <-_->
 ///
-/// The bot's colour tints it all, its shape picks the hair (its signature) and its face picks the eyes.
-/// Gork wears light blue and no hair, a plain top. Same spec as Android's BoxAvatar.kt; keep the two in step.
+/// The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
+/// Gork wears light blue and its own wide-eyed [O_O]. Same spec as Android's BoxAvatar.kt; keep the two in step.
 enum BoxHead {
-    static let rows = 3
-
-    /// The hair for each shape, and the character each hair flicks to while the bot works. Gork's is plain: a flat top that waves while it works.
-    static let hair: [String: (Array<Character>, Array<Character>)] = [
-        "gork": (Array("---"), Array("~~~")),
-        "circle": (Array("^^^"), Array("'''")), "pebble": (Array("~~~"), Array("---")), "squircle": (Array("###"), Array("+++")),
-        "capsule": (Array("|||"), Array("///")), "cloud": (Array("&&&"), Array("%%%")), "hexagon": (Array("==="), Array("---")),
-        "droplet": (Array("***"), Array("+++")),
+    /// The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape).
+    static let brackets: [String: (Character, Character)] = [
+        "gork": ("[", "]"), "circle": ("[", "]"), "pebble": ("(", ")"), "squircle": ("{", "}"), "capsule": ("<", ">"),
     ]
 
-    /// What each hair is called in the editor.
-    static func hairName(_ shape: String) -> String {
-        ["circle": "Spiky", "pebble": "Wavy", "squircle": "Buzz", "capsule": "Tall", "cloud": "Curly", "hexagon": "Flat", "droplet": "Sparkly"][shape] ?? "Spiky"
+    /// What each pair of brackets is called in the editor.
+    static func bracketName(_ shape: String) -> String {
+        ["circle": "Square", "pebble": "Round", "squircle": "Curly", "capsule": "Pointy"][shape] ?? "Square"
+    }
+
+    /// The brackets round a mouth, for the dial's chips: `[_]`.
+    static func bracketText(_ shape: String) -> String {
+        let (l, r) = brackets[shape] ?? brackets["circle"]!
+        return "\(l)_\(r)"
     }
 
     /// The eyes for each face. Gork's attentive face has the big round ones.
@@ -56,40 +55,29 @@ enum BoxHead {
         return Color(red: f(v >> 16), green: f(v >> 8), blue: f(v))
     }
 
-    /// The box as rows of characters, seven wide. wave: which hair (0 … 2) is flicked, or none. shut: blinking.
-    static func lines(_ shape: String, mood: String, wave: Int? = nil, shut: Bool = false) -> [[Character]] {
-        let (h, alt) = hair[shape] ?? hair["circle"]!
-        let cols = 7
-        let top: [Character] = [".", "-"] + h.indices.map { $0 == wave ? alt[$0] : h[$0] } + ["-", "."]
-        var face: [Character] = ["|"] + Array(repeating: " ", count: cols - 2) + ["|"]
+    /// The face as five characters. talking: the mouth opens to a dot, while the bot works. shut: blinking.
+    static func line(_ shape: String, mood: String, talking: Bool = false, shut: Bool = false) -> [Character] {
+        let (bl, br) = brackets[shape] ?? brackets["circle"]!
         let (l, r) = shut ? ("-", "-") : eyes(mood)
-        face[cols / 2 - 1] = l; face[cols / 2 + 1] = r
-        return [top, face, ["'"] + Array(repeating: "-", count: cols - 2) + ["'"]]
+        return [bl, l, talking ? "." : "_", r, br] // a low dot for an open mouth: an o would sit level with the eyes
     }
 
-    /// Draws the head into a size×size box, as wide as a clay body (200 of 224 units). Lines sit close, so the head is a little
-    /// wider than tall. The eyes are a size up, so the face reads even in the sidebar.
-    /// wave: the flicked hair while working; the eyes glance left, then right, half a character, as it runs. shut: blinking.
+    /// Draws the face across a size×size box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
+    /// wave: while working, a step of 0 … 6: the mouth opens on some; the eyes stay put, so they never crowd it. shut: blinking.
     static func draw(_ ctx: GraphicsContext, size: CGFloat, color: Color, shape: String, mood: String, wave: Int? = nil, shut: Bool = false) {
-        let cols = 7
-        // Each character fills exactly its cell, so the head reads as typed: dashes stay separate.
-        let cw = size * 200 / 224 / CGFloat(cols), pt = cw / 0.6, rowH = pt * 1.1
+        let chars = line(shape, mood: mood, talking: wave.map { [1, 2, 4].contains($0 % 7) } ?? false, shut: shut)
+        let cw = size * 200 / 224 / CGFloat(chars.count), pt = cw / 0.6
         let font = Font.system(size: pt, weight: .heavy, design: .monospaced), eye = Font.system(size: pt * 1.05, weight: .heavy, design: .monospaced)
-        let glance = CGFloat(wave.map { [-1, -1, 0, 0, 1, 1, 0][$0 % 7] } ?? 0) * cw / 2
-        var glyphs: [String: GraphicsContext.ResolvedText] = [:]
-        for (r, line) in lines(shape, mood: mood, wave: wave, shut: shut).enumerated() {
-            for (c, ch) in line.enumerated() where ch != " " {
-                let big = r == 1 && ch != "|", key = (big ? "e" : "") + String(ch)
-                let g = glyphs[key] ?? ctx.resolve(Text(String(ch)).font(big ? eye : font).foregroundColor(color))
-                glyphs[key] = g
-                let at = CGPoint(x: size / 2 + (CGFloat(c) - CGFloat(cols - 1) / 2) * cw + (big ? glance : 0), y: size / 2 + (CGFloat(r) - CGFloat(rows - 1) / 2) * rowH)
-                ctx.draw(g, at: at, anchor: .center)
-            }
+        for (c, ch) in chars.enumerated() {
+            let isEye = c == 1 || c == 3
+            let g = ctx.resolve(Text(String(ch)).font(isEye ? eye : font).foregroundColor(color))
+            let x = size / 2 + (CGFloat(c) - CGFloat(chars.count - 1) / 2) * cw
+            ctx.draw(g, at: CGPoint(x: x, y: size / 2), anchor: .center)
         }
     }
 }
 
-/// One box head. Idle ones blink now and then; working ones glance about while a ripple runs along their hair.
+/// One bracket face. Idle ones blink now and then; working ones open their mouth as if talking.
 struct BoxAvatar: View {
     var tone: Clay.Tone
     var shape: String
@@ -106,7 +94,7 @@ struct BoxAvatar: View {
     var body: some View {
         let moving = working && !reduceMotion, dark = scheme == .dark
         let color = BoxHead.color(incognito ? Clay.incognito : tone, dark: dark)
-        // Eight steps a second; seven positions, so the ripple rests for two beats between runs.
+        // Eight steps a second over seven positions: the mouth opens on three.
         TimelineView(.animation(minimumInterval: 1 / 8, paused: !moving)) { tl in
             Canvas { ctx, s in
                 let wave = moving ? Int(tl.date.timeIntervalSinceReferenceDate * 8) % 7 : nil

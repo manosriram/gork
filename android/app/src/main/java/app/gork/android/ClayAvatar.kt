@@ -64,7 +64,8 @@ object Clay {
     val tones = pastels + brights + mattes
     /** Gork's own colour, light blue, which no other bot can pick: gorkd refuses its hex, and other bots' tones snap to the rest. */
     val gork = Tone("Sky", listOf("#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"))
-    val shapes = listOf("circle" to "Circle", "pebble" to "Pebble", "squircle" to "Squircle", "capsule" to "Capsule", "cloud" to "Cloud", "hexagon" to "Hexagon", "droplet" to "Droplet")
+    /** The shapes the editor offers: each is a pair of brackets on the face (BoxHead's brackets). */
+    val shapes = listOf("circle" to "Square", "pebble" to "Round", "squircle" to "Curly", "capsule" to "Pointy")
     /** The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can. */
     val faces = listOf("dots" to "Calm", "happy" to "Happy", "wink" to "Wink", "content" to "Content", "cool" to "Cool",
         "starry" to "Starry", "shy" to "Shy", "blush" to "Blush", "sleepy" to "Sleepy")
@@ -76,7 +77,9 @@ object Clay {
         val v = rgb(hex)
         return tones.minBy { t -> rgb(t.hex).zip(v).sumOf { (a, b) -> (a - b) * (a - b) } }
     }
-    fun shape(s: String) = if (shapes.any { it.first == s }) s else "circle"
+    /** The shape a bot wears: one of the four, with older shapes folded onto the nearest brackets. */
+    fun shape(s: String) = if (shapes.any { it.first == s }) s else mapOf("cloud" to "pebble", "bean" to "pebble", "blob" to "pebble", "egg" to "pebble",
+        "droplet" to "squircle", "flower" to "squircle", "tall" to "capsule", "dome" to "capsule")[s] ?: "circle"
     fun mood(m: String) = if (faces.any { it.first == m }) m else "dots"
     private fun rgb(h: String): List<Int> { val v = h.trimStart('#').toLongOrNull(16) ?: 0; return listOf((v shr 16 and 255).toInt(), (v shr 8 and 255).toInt(), (v and 255).toInt()) }
 
