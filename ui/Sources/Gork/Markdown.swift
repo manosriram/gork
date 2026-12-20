@@ -186,3 +186,40 @@ enum MarkdownBlock: Equatable {
         return out
     }
 }
+
+/// Read-only AppKit text that sizes itself to its content, for text you can select across paragraphs.
+/// TextKit 1, because code blocks, quotes and rules are drawn with NSTextBlock.
+struct RichText: NSViewRepresentable {
+    let text: NSAttributedString
+
+    func makeNSView(context: Context) -> NSTextView {
+        let v = NSTextView(usingTextLayoutManager: false)
+        v.isEditable = false
+        v.isSelectable = true
+        v.drawsBackground = false
+        v.isRichText = true
+        v.textContainerInset = .zero
+        v.textContainer?.lineFragmentPadding = 0
+        v.textContainer?.widthTracksTextView = true
+        v.linkTextAttributes = [.underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return v
+    }
+
+    func updateNSView(_ v: NSTextView, context: Context) {
+        guard let storage = v.textStorage, !storage.isEqual(to: text) else { return }
+        storage.setAttributedString(text)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView v: NSTextView, context: Context) -> CGSize? {
+        guard let container = v.textContainer, let layout = v.layoutManager else { return nil }
+        let fixed = proposal.width.map { $0.isFinite } ?? false
+        let width = fixed ? proposal.width! : 100_000
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        // Put the container back to the view's own width, which it tracks; measuring must not leave it wrapped wrong.
+        if v.frame.width > 0 { container.containerSize = NSSize(width: v.frame.width, height: .greatestFiniteMagnitude) }
+        return CGSize(width: fixed ? width : ceil(used.width), height: ceil(used.height))
+    }
+}
