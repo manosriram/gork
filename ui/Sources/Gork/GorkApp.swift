@@ -370,7 +370,7 @@ private struct Sidebar: View {
     @Environment(\.theme) private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("sidebarCollapsed") private var collapsed = false
-    @AppStorage("botsSectionHidden") private var botsHidden = false
+    @AppStorage(Pins.key) private var pinsRaw: String?
 
     var body: some View {
         VStack(alignment: collapsed ? .center : .leading, spacing: 0) {
@@ -406,30 +406,37 @@ private struct Sidebar: View {
             if collapsed {
                 Rectangle().fill(t.line).frame(width: 28, height: 1).padding(.vertical, 14)
             } else {
-                botsHeader.padding(.top, 22).padding(.bottom, 8)
+                SectionLabel("Pinned").padding(.horizontal, 6).frame(height: 20).padding(.top, 22).padding(.bottom, 8)
             }
 
-            // The icon-only sidebar has no header to reopen the list, so it always shows the bots.
-            if botsHidden && !collapsed {
-                Spacer(minLength: 0)
-            } else {
+            // Pinned bots, then any other bot that is working or waiting on you, so nothing that needs you is out of sight.
+            // The rest fold into one row that opens the Bots page.
+            let bots = root.bots.filter { !$0.isMaster }
+            let pinned = Pins.ids(pinsRaw, bots: bots)
+            let shown = pinned.compactMap { id in bots.first { $0.id == id } }
+                + bots.filter { !pinned.contains($0.id) && (root.working.contains($0.id) || root.waiting($0.id)) }
+            let rest = bots.filter { b in !shown.contains { $0.id == b.id } }
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(root.bots.filter { !$0.isMaster }) { bot in
-                        botRow(bot)
-                    }
-                    Button { root.editor = .init(bot: nil) } label: {
-                        row(on: false, label: "New bot") {
-                            Image(systemName: "plus").frame(width: 36)
-                            if !collapsed { Text("New bot") }
+                    ForEach(shown) { bot in botRow(bot) }
+                    if bots.isEmpty {
+                        Button { root.editor = .init(bot: nil) } label: {
+                            row(on: false, label: "New bot") {
+                                Image(systemName: "plus").frame(width: 36)
+                                if !collapsed { Text("New bot") }
+                            }
                         }
+                        .buttonStyle(.plain).pointerCursor()
+                    } else if shown.isEmpty && !collapsed {
+                        Text("Right-click a bot to pin it here.")
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                            .padding(.horizontal, 6).padding(.bottom, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.plain).pointerCursor()
+                    if !rest.isEmpty { moreRow(rest) }
                 }
             }
             .scrollIndicators(.never)
-            .transition(.opacity)
-            }
 
             if collapsed {
                 Circle().fill(root.error == nil ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
@@ -447,32 +454,40 @@ private struct Sidebar: View {
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
     }
 
-    /// "Your bots", folding the list away; when folded it says how many there are.
-    private var botsHeader: some View {
-        Hovering { hover in
-            Button { withAnimation(.easeOut(duration: 0.2)) { botsHidden.toggle() } } label: {
-                HStack(spacing: 6) {
-                    SectionLabel("Your bots")
-                    if botsHidden { Text("\(root.bots.filter { !$0.isMaster }.count)").font(.ui(size: TextSize.caption, weight: .semibold)).foregroundStyle(t.muted) }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .font(.ui(size: TextSize.micro, weight: .semibold))
-                        .foregroundStyle(t.muted)
-                        .rotationEffect(.degrees(botsHidden ? -90 : 0))
-                        .opacity(hover || botsHidden ? 1 : 0)
+    /// The bots that aren't pinned, as a stack of faces and a count. Opens the Bots page.
+    private func moreRow(_ rest: [Bot]) -> some View {
+        let label = "\(rest.count) more bot\(rest.count == 1 ? "" : "s")"
+        return Button { root.route = .bots } label: {
+            Hovering { hover in
+                HStack(spacing: 10) {
+                    if collapsed {
+                        Text("+\(rest.count)").font(.ui(size: TextSize.label, weight: .semibold))
+                    } else {
+                        HStack(spacing: -8) {
+                            ForEach(rest.prefix(3)) { bot in
+                                AvatarView(bot: bot, size: 22, idle: false)
+                                    .padding(2)
+                                    .background(t.sidebar, in: Circle())
+                            }
+                        }
+                        .padding(.leading, 4)
+                        Text(label).font(.ui(size: TextSize.label, weight: .medium))
+                        Spacer(minLength: 0)
+                    }
                 }
-                .padding(.horizontal, 6)
-                .frame(height: 20)
+                .foregroundStyle(hover ? t.ink : t.muted)
+                .padding(.horizontal, collapsed ? 0 : 6)
+                .frame(height: collapsed ? 44 : 40)
+                .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
+                .background(hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
+                .overlay { if !collapsed { RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line) } }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).pointerCursor()
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your bots")
-        .accessibilityValue(botsHidden ? "Collapsed" : "Expanded")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { withAnimation(.easeOut(duration: 0.2)) { botsHidden.toggle() } }
-        .help(botsHidden ? "Show your bots" : "Hide your bots")
+        .buttonStyle(.plain).pointerCursor()
+        .padding(.top, 8)
+        .help(collapsed ? label : "Show all bots")
+        .accessibilityLabel(label)
     }
 
     private func botRow(_ bot: Bot) -> some View {
