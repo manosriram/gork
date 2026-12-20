@@ -531,3 +531,17 @@ struct InfoTip: View {
             .accessibilityLabel(text)
     }
 }
+
+/// The same faces as Font.ui and Font.code, for AppKit text.
+extension NSFont {
+    static func ui(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        let d = NSFontDescriptor(fontAttributes: [
+            .family: size >= 18 ? "Bricolage Grotesque" : "DM Sans",
+            .traits: [NSFontDescriptor.TraitKey.weight: weight],
+        ])
+        return NSFont(descriptor: d, size: size) ?? .systemFont(ofSize: size, weight: weight)
+    }
+    static func code(size: CGFloat) -> NSFont {
+        NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: "IBM Plex Mono"]), size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+}

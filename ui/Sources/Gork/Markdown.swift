@@ -2,69 +2,147 @@ import SwiftUI
 
 /// Renders chat Markdown: headings, lists, quotes, code blocks, tables and rules, with inline
 /// bold / italic / `code` / links from Foundation's parser. Unclosed code fences (while streaming) still render.
+/// Everything but tables goes into one AppKit text view, so a drag can select across paragraphs, lists and code.
+/// SwiftUI can only select inside a single Text, and it ignores paragraph indents, so lists could not hang.
 struct MarkdownText: View {
     @Environment(\.theme) private var t
     let text: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
-                view(block)
+            ForEach(Array(Self.runs(MarkdownBlock.parse(text)).enumerated()), id: \.offset) { _, run in
+                if case .table(let header, let rows) = run[0] {
+                    table(header, rows).textSelection(.enabled)
+                } else {
+                    RichText(text: prose(run))
+                }
             }
         }
-        .textSelection(.enabled)
     }
 
-    @ViewBuilder private func view(_ b: MarkdownBlock) -> some View {
-        switch b {
-        case .paragraph(let s):
-            inline(s).font(.ui(size: TextSize.body)).lineSpacing(4)
-        case .heading(let level, let s):
-            inline(s).font(.ui(size: [20, 17, 15.5, 14.5][min(level, 4) - 1], weight: .bold)).padding(.top, 4)
-        case .list(let items):
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.marker).font(.ui(size: TextSize.body, weight: item.marker == "•" ? .bold : .regular)).foregroundStyle(t.muted)
-                            .frame(minWidth: 14, alignment: .trailing)
-                        inline(item.text).font(.ui(size: TextSize.body)).lineSpacing(4)
-                    }
-                    .padding(.leading, CGFloat(item.depth) * 18)
-                }
-            }
-        case .quote(let s):
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(t.line).frame(width: 3)
-                inline(s).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineSpacing(4)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .code(let s):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(s).font(.code(size: 12.5)).lineSpacing(3).padding(12)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.md))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
-        case .table(let header, let rows):
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label, weight: .semibold)) } }
-                Rectangle().fill(t.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label)) } }
-                }
-            }
-            .padding(12)
-            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
-        case .rule:
-            Rectangle().fill(t.line).frame(height: 1).padding(.vertical, 2)
+    /// Blocks grouped into runs that share one text view: each table stands alone, everything between them is one run.
+    static func runs(_ blocks: [MarkdownBlock]) -> [[MarkdownBlock]] {
+        var out: [[MarkdownBlock]] = []
+        for b in blocks {
+            if !b.isTable, let last = out.last?.last, !last.isTable { out[out.count - 1].append(b) } else { out.append([b]) }
         }
+        return out
+    }
+
+    private func table(_ header: [String], _ rows: [[String]]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+            GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label, weight: .semibold)) } }
+            Rectangle().fill(t.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, c in inline(c).font(.ui(size: TextSize.label)) } }
+            }
+        }
+        .padding(12)
+        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
+    }
+
+    /// One run of blocks as a single attributed string: a paragraph per line of text, styled to match the old SwiftUI views.
+    private func prose(_ blocks: [MarkdownBlock]) -> NSAttributedString {
+        let ink = NSColor(t.ink), muted = NSColor(t.muted)
+        var paras: [(NSMutableAttributedString, NSMutableParagraphStyle)] = []
+        func add(_ s: NSMutableAttributedString, after: CGFloat = 10, _ style: (NSMutableParagraphStyle) -> Void = { _ in }) {
+            let p = NSMutableParagraphStyle()
+            p.lineSpacing = 4
+            p.paragraphSpacing = after
+            style(p)
+            paras.append((s, p))
+        }
+        func box() -> NSTextBlock {
+            let b = NSTextBlock()
+            b.setValue(100, type: .percentageValueType, for: .width)
+            return b
+        }
+        for b in blocks {
+            switch b {
+            case .paragraph(let s):
+                add(inline(s, size: TextSize.body, color: ink))
+            case .heading(let level, let s):
+                add(inline(s, size: [20, 17, 15.5, 14.5][min(level, 4) - 1], weight: .bold, color: ink)) { $0.paragraphSpacingBefore = 4 }
+            case .list(let items):
+                for (i, item) in items.enumerated() {
+                    let indent = CGFloat(item.depth) * 18, hang = indent + 22
+                    let line = NSMutableAttributedString(string: item.marker + "\t", attributes: [
+                        .font: NSFont.ui(size: TextSize.body, weight: item.marker == "•" ? .bold : .regular), .foregroundColor: muted,
+                    ])
+                    line.append(inline(item.text, size: TextSize.body, color: ink))
+                    add(line, after: i == items.count - 1 ? 10 : 5) {
+                        $0.firstLineHeadIndent = indent
+                        $0.headIndent = hang
+                        $0.tabStops = [NSTextTab(textAlignment: .left, location: hang)]
+                    }
+                }
+            case .quote(let s):
+                let q = box()
+                q.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
+                q.setBorderColor(NSColor(t.line), for: .minX)
+                q.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
+                add(inline(s, size: TextSize.body, color: muted)) { $0.textBlocks = [q] }
+            case .code(let s):
+                let c = box()
+                c.backgroundColor = NSColor(t.soft)
+                c.setBorderColor(NSColor(t.line))
+                c.setWidth(1, type: .absoluteValueType, for: .border)
+                c.setWidth(12, type: .absoluteValueType, for: .padding)
+                let code = NSMutableAttributedString(string: s.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: [
+                    .font: NSFont.code(size: 12.5), .foregroundColor: ink,
+                ])
+                add(code) { $0.lineSpacing = 3; $0.textBlocks = [c] }
+            case .rule:
+                let r = box()
+                r.setWidth(1, type: .absoluteValueType, for: .border, edge: .minY)
+                r.setBorderColor(NSColor(t.line), for: .minY)
+                add(NSMutableAttributedString(string: " ", attributes: [.font: NSFont.ui(size: 4)])) {
+                    $0.paragraphSpacingBefore = 6
+                    $0.textBlocks = [r]
+                }
+            case .table:
+                break // tables are rendered on their own, see `runs`
+            }
+        }
+        let out = NSMutableAttributedString()
+        for (i, (s, p)) in paras.enumerated() {
+            if i == paras.count - 1 { p.paragraphSpacing = 0 }
+            if i < paras.count - 1 { s.append(NSAttributedString(string: "\n")) } // ends this paragraph, so takes its style
+            s.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: s.length))
+            out.append(s)
+        }
+        return out
+    }
+
+    /// Inline Markdown as AppKit text. Soft line breaks stay inside the paragraph, so spacing only falls between paragraphs.
+    private func inline(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor) -> NSMutableAttributedString {
+        let a = Self.attributed(Self.serverLinks(s).replacingOccurrences(of: "\n", with: "\u{2028}"))
+        let out = NSMutableAttributedString()
+        for run in a.runs {
+            let intent = run.inlinePresentationIntent ?? []
+            var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
+            if intent.contains(.code) {
+                attrs[.font] = NSFont.code(size: size - 1)
+                attrs[.backgroundColor] = NSColor(t.soft)
+            } else {
+                attrs[.font] = NSFont.ui(size: size, weight: intent.contains(.stronglyEmphasized) ? .bold : weight)
+            }
+            if intent.contains(.emphasized) { attrs[.obliqueness] = 0.18 } // DM Sans ships no italic
+            if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link { attrs[.link] = link }
+            out.append(NSAttributedString(string: String(a[run.range].characters), attributes: attrs))
+        }
+        return out
+    }
+
+    /// Files bots copied from the phone are linked as /api/files/…: open them on the Gork server.
+    private static func serverLinks(_ s: String) -> String {
+        s.replacingOccurrences(of: "](/api/", with: "](\(API.base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/api/")
     }
 
     private func inline(_ s: String) -> Text {
-        // Files bots copied from the phone are linked as /api/files/…: open them on the Gork server.
-        let s = s.replacingOccurrences(of: "](/api/", with: "](\(API.base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/api/")
-        return Text(Self.attributed(s))
+        Text(Self.attributed(Self.serverLinks(s)))
     }
 
     /// Parsed inline Markdown, by text. While a reply streams only its last block changes, so every other block
@@ -99,6 +177,8 @@ enum MarkdownBlock: Equatable {
     case code(String)
     case table([String], [[String]])
     case rule
+
+    var isTable: Bool { if case .table = self { true } else { false } }
 
     static func parse(_ text: String) -> [MarkdownBlock] {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
@@ -184,5 +264,42 @@ enum MarkdownBlock: Equatable {
         }
         flush()
         return out
+    }
+}
+
+/// Read-only AppKit text that sizes itself to its content, for text you can select across paragraphs.
+/// TextKit 1, because code blocks, quotes and rules are drawn with NSTextBlock.
+struct RichText: NSViewRepresentable {
+    let text: NSAttributedString
+
+    func makeNSView(context: Context) -> NSTextView {
+        let v = NSTextView(usingTextLayoutManager: false)
+        v.isEditable = false
+        v.isSelectable = true
+        v.drawsBackground = false
+        v.isRichText = true
+        v.textContainerInset = .zero
+        v.textContainer?.lineFragmentPadding = 0
+        v.textContainer?.widthTracksTextView = true
+        v.linkTextAttributes = [.underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return v
+    }
+
+    func updateNSView(_ v: NSTextView, context: Context) {
+        guard let storage = v.textStorage, !storage.isEqual(to: text) else { return }
+        storage.setAttributedString(text)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView v: NSTextView, context: Context) -> CGSize? {
+        guard let container = v.textContainer, let layout = v.layoutManager else { return nil }
+        let fixed = proposal.width.map { $0.isFinite } ?? false
+        let width = fixed ? proposal.width! : 100_000
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        // Put the container back to the view's own width, which it tracks; measuring must not leave it wrapped wrong.
+        if v.frame.width > 0 { container.containerSize = NSSize(width: v.frame.width, height: .greatestFiniteMagnitude) }
+        return CGSize(width: fixed ? width : ceil(used.width), height: ceil(used.height))
     }
 }
