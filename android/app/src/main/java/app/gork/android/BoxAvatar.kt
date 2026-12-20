@@ -31,8 +31,10 @@ import kotlinx.coroutines.delay
  *  The bot's colour tints it all, its shape picks the hair (its signature) and its face picks the eyes.
  *  Gork wears light blue and a crown. Same spec as the Mac's BoxAvatar.swift; keep the two in step. */
 object BoxHead {
-    const val COLS = 7
     const val ROWS = 3
+    /** Below this size (dp) the head drops its dashes and its side walls, `.^^^.` over ` o o `, so each character is bigger
+     *  and the face isn't boxed in. */
+    const val COMPACT = 34f
 
     /** The hair for each shape, and the characters each hair flicks to while the bot works. Gork's is a crown. */
     private val hair = mapOf(
@@ -41,6 +43,13 @@ object BoxHead {
         "capsule" to ("|||" to "///"), "cloud" to ("&&&" to "%%%"), "hexagon" to ("===" to "---"),
         "droplet" to ("***" to "+++"),
     )
+
+    /** What each hair is called in the editor. */
+    fun hairName(shape: String) = mapOf("circle" to "Spiky", "pebble" to "Wavy", "squircle" to "Buzz", "capsule" to "Tall", "cloud" to "Curly",
+        "hexagon" to "Flat", "droplet" to "Sparkly")[shape] ?: "Spiky"
+
+    /** The hair itself, as typed. */
+    fun hairText(shape: String) = (hair[shape] ?: hair.getValue("circle")).first
 
     /** The eyes for each face. Gork's attentive face has the big round ones. */
     fun eyes(mood: String): kotlin.Pair<Char, Char> = when (mood) {
@@ -64,34 +73,38 @@ object BoxHead {
         else -> hex(tone.hex)
     }
 
-    /** The box as rows of characters. wave: which hair (0 … 2) is flicked, or none. shut: blinking. */
-    fun lines(shape: String, mood: String, wave: Int? = null, shut: Boolean = false): List<String> {
+    /** The box as rows of characters, seven wide, or five when small. wave: which hair (0 … 2) is flicked, or none. shut: blinking. */
+    fun lines(shape: String, mood: String, wave: Int? = null, shut: Boolean = false, small: Boolean = false): List<String> {
         val (h, alt) = hair[shape] ?: hair.getValue("circle")
-        val top = ".-" + h.indices.map { if (it == wave) alt[it] else h[it] }.joinToString("") + "-."
-        val side = "|" + " ".repeat(COLS - 2) + "|"
+        val dash = if (small) "" else "-"
+        val cols = if (small) 5 else 7
+        val top = "." + dash + h.indices.map { if (it == wave) alt[it] else h[it] }.joinToString("") + dash + "."
         val (l, r) = if (shut) '-' to '-' else eyes(mood)
-        val face = side.toCharArray().also { it[2] = l; it[4] = r }.concatToString()
-        return listOf(top, face, "'" + "-".repeat(COLS - 2) + "'")
+        val face = (if (small) " ".repeat(cols) else "|" + " ".repeat(cols - 2) + "|").toCharArray().also { it[cols / 2 - 1] = l; it[cols / 2 + 1] = r }.concatToString()
+        return listOf(top, face, "'" + "-".repeat(cols - 2) + "'")
     }
 
     /** Draws the head, as wide as a clay body (200 of 224 units). Lines sit close, so the head is a little wider than tall.
      *  The eyes are a size up, so the face reads even in the sidebar.
+     *  Small heads keep their eyes still: there's no room to glance.
      *  wave: the flicked hair while working; the eyes glance left, then right, half a character, as it runs. shut: blinking. */
     fun DrawScope.drawBox(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
         val s = size.width
-        val cw = s * 200 / 224 / COLS
+        val small = s / density < COMPACT
+        val cols = if (small) 5 else 7
+        val cw = s * 200 / 224 / cols
         val pt = cw / 0.6f
         val rowH = pt * 1.1f
-        val glance = (wave?.let { listOf(-1, -1, 0, 0, 1, 1, 0)[it % 7] } ?: 0) * cw / 2
+        val glance = if (small) 0f else (wave?.let { listOf(-1, -1, 0, 0, 1, 1, 0)[it % 7] } ?: 0) * cw / 2
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
         }
-        val eye = Paint(paint).apply { textSize = pt * 1.35f }
+        val eye = Paint(paint).apply { textSize = pt * (if (small) 1.2f else 1.35f) }
         drawIntoCanvas { canvas ->
-            for ((r, line) in lines(shape, mood, wave, shut).withIndex()) for ((c, ch) in line.withIndex()) if (ch != ' ') {
+            for ((r, line) in lines(shape, mood, wave, shut, small).withIndex()) for ((c, ch) in line.withIndex()) if (ch != ' ') {
                 val big = r == 1 && ch != '|'
                 val p = if (big) eye else paint
-                canvas.nativeCanvas.drawText(ch.toString(), s / 2 + (c - (COLS - 1) / 2f) * cw + (if (big) glance else 0f),
+                canvas.nativeCanvas.drawText(ch.toString(), s / 2 + (c - (cols - 1) / 2f) * cw + (if (big) glance else 0f),
                     s / 2 + (r - (ROWS - 1) / 2f) * rowH - (p.ascent() + p.descent()) / 2, p)
             }
         }

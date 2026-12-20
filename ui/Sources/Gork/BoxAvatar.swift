@@ -2,14 +2,17 @@ import SwiftUI
 
 /// Box head avatars: a head typed as a box of characters, with a line of hair on top and two typed eyes.
 ///
-///     .-^^^-.
-///     | o o |
-///     '-----'
+///     .-^^^-.        .^^^.
+///     | o o |         o o
+///     '-----'        '---'   (small)
 ///
 /// The bot's colour tints it all, its shape picks the hair (its signature) and its face picks the eyes.
 /// Gork wears light blue and a crown. Same spec as Android's BoxAvatar.kt; keep the two in step.
 enum BoxHead {
-    static let cols = 7, rows = 3
+    static let rows = 3
+    /// Below this size the head drops its dashes and its side walls, `.^^^.` over ` o o `, so each character is bigger
+    /// and the face isn't boxed in.
+    static let compact: CGFloat = 34
 
     /// The hair for each shape, and the character each hair flicks to while the bot works. Gork's is a crown.
     static let hair: [String: (Array<Character>, Array<Character>)] = [
@@ -18,6 +21,11 @@ enum BoxHead {
         "capsule": (Array("|||"), Array("///")), "cloud": (Array("&&&"), Array("%%%")), "hexagon": (Array("==="), Array("---")),
         "droplet": (Array("***"), Array("+++")),
     ]
+
+    /// What each hair is called in the editor.
+    static func hairName(_ shape: String) -> String {
+        ["circle": "Spiky", "pebble": "Wavy", "squircle": "Buzz", "capsule": "Tall", "cloud": "Curly", "hexagon": "Flat", "droplet": "Sparkly"][shape] ?? "Spiky"
+    }
 
     /// The eyes for each face. Gork's attentive face has the big round ones.
     static func eyes(_ mood: String) -> (Character, Character) {
@@ -50,26 +58,28 @@ enum BoxHead {
         return Color(red: f(v >> 16), green: f(v >> 8), blue: f(v))
     }
 
-    /// The box as rows of characters. wave: which hair (0 … 2) is flicked, or none. shut: blinking.
-    static func lines(_ shape: String, mood: String, wave: Int? = nil, shut: Bool = false) -> [[Character]] {
+    /// The box as rows of characters, seven wide, or five when small. wave: which hair (0 … 2) is flicked, or none. shut: blinking.
+    static func lines(_ shape: String, mood: String, wave: Int? = nil, shut: Bool = false, small: Bool = false) -> [[Character]] {
         let (h, alt) = hair[shape] ?? hair["circle"]!
-        let top: [Character] = [".", "-"] + h.indices.map { $0 == wave ? alt[$0] : h[$0] } + ["-", "."]
-        let side: [Character] = ["|"] + Array(repeating: " ", count: cols - 2) + ["|"]
-        var face = side
+        let dash: [Character] = small ? [] : ["-"], cols = small ? 5 : 7
+        let top: [Character] = ["."] + dash + h.indices.map { $0 == wave ? alt[$0] : h[$0] } + dash + ["."]
+        var face: [Character] = small ? Array(repeating: " ", count: cols) : ["|"] + Array(repeating: " ", count: cols - 2) + ["|"]
         let (l, r) = shut ? ("-", "-") : eyes(mood)
-        face[2] = l; face[4] = r
+        face[cols / 2 - 1] = l; face[cols / 2 + 1] = r
         return [top, face, ["'"] + Array(repeating: "-", count: cols - 2) + ["'"]]
     }
 
     /// Draws the head into a size×size box, as wide as a clay body (200 of 224 units). Lines sit close, so the head is a little
     /// wider than tall. The eyes are a size up, so the face reads even in the sidebar.
+    /// Small heads keep their eyes still: there's no room to glance.
     /// wave: the flicked hair while working; the eyes glance left, then right, half a character, as it runs. shut: blinking.
     static func draw(_ ctx: GraphicsContext, size: CGFloat, color: Color, shape: String, mood: String, wave: Int? = nil, shut: Bool = false) {
+        let small = size < compact, cols = small ? 5 : 7
         let cw = size * 200 / 224 / CGFloat(cols), pt = cw / 0.6, rowH = pt * 1.1
-        let font = Font.system(size: pt, weight: .heavy, design: .monospaced), eye = Font.system(size: pt * 1.35, weight: .heavy, design: .monospaced)
-        let glance = CGFloat(wave.map { [-1, -1, 0, 0, 1, 1, 0][$0 % 7] } ?? 0) * cw / 2
+        let font = Font.system(size: pt, weight: .heavy, design: .monospaced), eye = Font.system(size: pt * (small ? 1.2 : 1.35), weight: .heavy, design: .monospaced)
+        let glance = small ? 0 : CGFloat(wave.map { [-1, -1, 0, 0, 1, 1, 0][$0 % 7] } ?? 0) * cw / 2
         var glyphs: [String: GraphicsContext.ResolvedText] = [:]
-        for (r, line) in lines(shape, mood: mood, wave: wave, shut: shut).enumerated() {
+        for (r, line) in lines(shape, mood: mood, wave: wave, shut: shut, small: small).enumerated() {
             for (c, ch) in line.enumerated() where ch != " " {
                 let big = r == 1 && ch != "|", key = (big ? "e" : "") + String(ch)
                 let g = glyphs[key] ?? ctx.resolve(Text(String(ch)).font(big ? eye : font).foregroundColor(color))
