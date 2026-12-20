@@ -64,7 +64,7 @@ object Clay {
     val tones = pastels + brights + mattes
     /** Gork's own colour, light blue, which no other bot can pick: gorkd refuses its hex, and other bots' tones snap to the rest. */
     val gork = Tone("Sky", listOf("#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"))
-    /** The shapes the editor offers: each is a pair of brackets on the face (BoxHead's brackets). */
+    /** The shapes the editor offers: each is a pair of brackets on the face (BracketFace's brackets). */
     val shapes = listOf("circle" to "Square", "pebble" to "Round", "squircle" to "Curly", "capsule" to "Pointy")
     /** The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can. */
     val faces = listOf("dots" to "Calm", "happy" to "Happy", "wink" to "Wink", "content" to "Content", "cool" to "Cool",

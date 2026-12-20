@@ -177,7 +177,7 @@ private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, 
         Text("New bot", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BoxAvatar(Clay.gork, "gork", "attentive", 96.dp) }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BracketAvatar(Clay.gork, "gork", "attentive", 96.dp) }
         Text("What should your new bot do?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())

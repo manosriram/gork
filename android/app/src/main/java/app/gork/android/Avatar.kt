@@ -20,11 +20,11 @@ fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 /** Bots whose open chat is incognito: their avatars wash out to grey. */
 val LocalIncognito = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
 
-/** A bot's avatar (BoxAvatar.kt). Working bots talk, with a slow thinking blink; the rest blink.
+/** A bot's avatar (BracketAvatar.kt). Working bots talk, with a slow thinking blink; the rest blink.
  *  idle = false for avatars repeated down a list: they only move while working. */
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) =
-    BoxAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier, incognito = bot.id in LocalIncognito.current)
+    BracketAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier, incognito = bot.id in LocalIncognito.current)
 
 /** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
 fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {
@@ -32,7 +32,7 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
         androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { with(BoxHead) { drawBox(BoxHead.color(bot.clayTone(), dark), bot.clayShape(), bot.clayMood()) } }
+    ) { with(BracketFace) { drawFace(BracketFace.color(bot.clayTone(), dark), bot.clayShape(), bot.clayMood()) } }
     return img.asAndroidBitmap()
 }
 
@@ -40,5 +40,5 @@ fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bit
 @Composable
 fun Logo(size: Dp = 26.dp) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    Canvas(Modifier.size(size)) { with(BoxHead) { drawBox(BoxHead.color(Clay.gork, dark), "gork", "attentive") } }
+    Canvas(Modifier.size(size)) { with(BracketFace) { drawFace(BracketFace.color(Clay.gork, dark), "gork", "attentive") } }
 }

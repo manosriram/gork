@@ -26,7 +26,7 @@ enum Clay {
     static let gork = Tone(name: "Sky", stops: ["#E4F1FD", "#B8D9FA", "#98C6F5", "#5F8CC0"])
     /// Incognito: the bot washes out to plain grey.
     static let incognito = Tone(name: "Incognito", stops: ["#F4F4F6", "#DCDCE1", "#C3C4CB", "#80828C"])
-    /// The shapes the editor offers: each is a pair of brackets on the face (BoxHead.brackets).
+    /// The shapes the editor offers: each is a pair of brackets on the face (BracketFace.brackets).
     static let shapes = [("circle", "Square"), ("pebble", "Round"), ("squircle", "Curly"), ("capsule", "Pointy")]
     /// The faces a bot can pick, by the mood ids gorkd accepts. None has a mouth: a bot that wore one shows Calm. Gork wears "attentive", which no other bot can.
     static let faces = [("dots", "Calm"), ("happy", "Happy"), ("wink", "Wink"), ("content", "Content"), ("cool", "Cool"),

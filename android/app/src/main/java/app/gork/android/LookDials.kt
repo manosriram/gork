@@ -52,13 +52,13 @@ import kotlin.math.sin
 fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> Unit, pickFace: (String) -> Unit, pickTone: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
-    val ink = BoxHead.color(Clay.tone(tone), dark)
-    val hairAt = Clay.shapes.indexOfFirst { it.first == shape }.coerceAtLeast(0)
+    val ink = BracketFace.color(Clay.tone(tone), dark)
+    val shapeAt = Clay.shapes.indexOfFirst { it.first == shape }.coerceAtLeast(0)
     val faceAt = Clay.faces.indexOfFirst { it.first == mood }.coerceAtLeast(0)
     val toneAt = Clay.tones.indexOfFirst { it.hex.equals(Clay.tone(tone).hex, ignoreCase = true) }.coerceAtLeast(0)
     val pickers = listOf<(Int) -> Unit>({ pickShape(Clay.shapes[it].first) }, { pickFace(Clay.faces[it].first) }, { pickTone(Clay.tones[it].hex) })
     val counts = listOf(Clay.shapes.size, Clay.faces.size, Clay.tones.size)
-    val at = listOf(hairAt, faceAt, toneAt)
+    val at = listOf(shapeAt, faceAt, toneAt)
     val px = with(LocalDensity.current) { 1.dp.toPx() }
     val cx = Dials.CX * px
     val cy = Dials.CY * px
@@ -66,7 +66,7 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
     Box(Modifier.size(Dials.SIZE.dp)
         // Dragging: press on a ring, then the dial follows the finger round, one choice per step of angle. Anywhere else
         // the press is left alone, so the page still scrolls.
-        .pointerInput(hairAt, faceAt, toneAt) {
+        .pointerInput(shapeAt, faceAt, toneAt) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val p = down.position
@@ -76,7 +76,7 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
                     abs(r - Dials.INNER) < 30 -> if (p.x < cx) 0 else 1
                     else -> return@awaitEachGesture
                 }
-                val step = if (dial == 2) Dials.COLOUR_STEP else Dials.HAIR_STEP
+                val step = if (dial == 2) Dials.COLOUR_STEP else Dials.INNER_STEP
                 val start = at[dial]
                 var last = Math.toDegrees(atan2((p.y - cy).toDouble(), (p.x - cx).toDouble()))
                 var turned = 0.0
@@ -106,15 +106,15 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
             for (p in listOf(Offset(cx - (Dials.INNER + 30) * px, cy), Offset(cx + (Dials.INNER + 30) * px, cy), Offset(cx, cy + (Dials.OUTER + 18) * px)))
                 drawCircle(cs.onSurface, 2.5f * px, p)
         }
-        Box(Modifier.at(Dials.CX, Dials.CY)) { BoxAvatar(Clay.tone(tone), shape, mood, 92.dp) }
+        Box(Modifier.at(Dials.CX, Dials.CY)) { BracketAvatar(Clay.tone(tone), shape, mood, 92.dp) }
 
         for ((i, s) in Clay.shapes.withIndex())
-            DialItem(i, hairAt, Clay.shapes.size, 180.0, Dials.HAIR_STEP, Dials.INNER, 2) { on ->
-                Chip(BoxHead.bracketText(s.first), on, ink, BoxHead.bracketName(s.first) + " brackets") { pickShape(s.first) }
+            DialItem(i, shapeAt, Clay.shapes.size, 180.0, Dials.INNER_STEP, Dials.INNER, 2) { on ->
+                Chip(BracketFace.bracketText(s.first), on, ink, BracketFace.bracketName(s.first) + " brackets") { pickShape(s.first) }
             }
         for ((i, f) in Clay.faces.withIndex())
-            DialItem(i, faceAt, Clay.faces.size, 0.0, Dials.HAIR_STEP, Dials.INNER, 2) { on ->
-                val (l, r) = BoxHead.eyes(f.first)
+            DialItem(i, faceAt, Clay.faces.size, 0.0, Dials.INNER_STEP, Dials.INNER, 2) { on ->
+                val (l, r) = BracketFace.eyes(f.first)
                 Chip("$l $r", on, ink, f.second + " eyes") { pickFace(f.first) }
             }
         for ((i, t) in Clay.tones.withIndex())
@@ -124,7 +124,7 @@ fun LookDials(shape: String, mood: String, tone: String, pickShape: (String) -> 
                     .clip(CircleShape).background(hex(t.hex)).border(1.dp, cs.outlineVariant, CircleShape))
             }
 
-        Stepper("SHAPE", BoxHead.bracketName(shape), 56f) { pickers[0]((hairAt + it + counts[0]) % counts[0]) }
+        Stepper("SHAPE", BracketFace.bracketName(shape), 56f) { pickers[0]((shapeAt + it + counts[0]) % counts[0]) }
         Stepper("EYES", Clay.faces[faceAt].second, Dials.SIZE - 56f) { pickers[1]((faceAt + it + counts[1]) % counts[1]) }
         Box(Modifier.at(Dials.CX, Dials.SIZE - 10f)) {
             Text(Clay.tones[toneAt].name, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
@@ -136,10 +136,10 @@ private object Dials {
     const val SIZE = 320f
     const val CX = 160f
     const val CY = 141f
-    /** Hair and eyes share the inner ring, one on each side; colours sit on the outer one, underneath. */
+    /** Shape and eyes share the inner ring, one on each side; colours sit on the outer one, underneath. */
     const val INNER = 98f
     const val OUTER = 134f
-    const val HAIR_STEP = 26.0
+    const val INNER_STEP = 26.0
     const val COLOUR_STEP = 14.0
 }
 

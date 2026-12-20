@@ -29,8 +29,8 @@ import kotlinx.coroutines.delay
 
 /** Bracket face avatars: a face typed on one line, two eyes and a mouth between a pair of brackets: [o_o] (^_^) {u_u} <-_->.
  *  The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
- *  Gork wears light blue and its own wide-eyed [O_O]. Same spec as the Mac's BoxAvatar.swift; keep the two in step. */
-object BoxHead {
+ *  Gork wears light blue and its own wide-eyed [O_O]. Same spec as the Mac's BracketAvatar.swift; keep the two in step. */
+object BracketFace {
     /** The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape). */
     private val brackets = mapOf(
         "gork" to ('[' to ']'), "circle" to ('[' to ']'), "pebble" to ('(' to ')'), "squircle" to ('{' to '}'), "capsule" to ('<' to '>'),
@@ -74,7 +74,7 @@ object BoxHead {
 
     /** Draws the face across the box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
      *  wave: while working, a step of 0 … 13: the mouth opens on some, then the eyes close for a slow thinking blink. shut: blinking. */
-    fun DrawScope.drawBox(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
+    fun DrawScope.drawFace(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
         val s = size.width
         val chars = line(shape, mood, wave?.let { it % 14 in listOf(1, 2, 4, 7) } ?: false, shut || wave?.let { it % 14 in 10..12 } ?: false)
         val cw = s * 200 / 224 / chars.length
@@ -96,9 +96,9 @@ object BoxHead {
 
 /** One bracket face. Idle ones blink now and then; working ones talk, with a slow blink now and then as if thinking. */
 @Composable
-fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier, incognito: Boolean = false) {
+fun BracketAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: Boolean = false, idle: Boolean = true, modifier: Modifier = Modifier, incognito: Boolean = false) {
     val dark = isSystemInDarkTheme()
-    val color = BoxHead.color(if (incognito) Clay.incognito else tone, dark)
+    val color = BracketFace.color(if (incognito) Clay.incognito else tone, dark)
     var shut by remember { mutableStateOf(false) }
     LaunchedEffect(idle && size.value >= 30f) {
         shut = false
@@ -107,5 +107,5 @@ fun BoxAvatar(tone: Clay.Tone, shape: String, mood: String, size: Dp, working: B
     }
     // Fourteen positions at eight a second: the mouth opens on four, the eyes close on three.
     val wave = if (working) rememberInfiniteTransition(label = "box").animateFloat(0f, 14f, infiniteRepeatable(tween(1750, easing = LinearEasing), RepeatMode.Restart), label = "wave").value.toInt() else null
-    Canvas(modifier.size(size)) { with(BoxHead) { drawBox(color, shape, mood, wave, shut) } }
+    Canvas(modifier.size(size)) { with(BracketFace) { drawFace(color, shape, mood, wave, shut) } }
 }

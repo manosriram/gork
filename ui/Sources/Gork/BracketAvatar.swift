@@ -5,8 +5,8 @@ import SwiftUI
 ///     [o_o]   (^_^)   {u_u}   <-_->
 ///
 /// The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
-/// Gork wears light blue and its own wide-eyed [O_O]. Same spec as Android's BoxAvatar.kt; keep the two in step.
-enum BoxHead {
+/// Gork wears light blue and its own wide-eyed [O_O]. Same spec as Android's BracketAvatar.kt; keep the two in step.
+enum BracketFace {
     /// The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape).
     static let brackets: [String: (Character, Character)] = [
         "gork": ("[", "]"), "circle": ("[", "]"), "pebble": ("(", ")"), "squircle": ("{", "}"), "capsule": ("<", ">"),
@@ -78,7 +78,7 @@ enum BoxHead {
 }
 
 /// One bracket face. Idle ones blink now and then; working ones talk, with a slow blink now and then as if thinking.
-struct BoxAvatar: View {
+struct BracketAvatar: View {
     var tone: Clay.Tone
     var shape: String
     var mood: String
@@ -93,12 +93,12 @@ struct BoxAvatar: View {
 
     var body: some View {
         let moving = working && !reduceMotion, dark = scheme == .dark
-        let color = BoxHead.color(incognito ? Clay.incognito : tone, dark: dark)
+        let color = BracketFace.color(incognito ? Clay.incognito : tone, dark: dark)
         // Eight steps a second over fourteen: the mouth opens on four, the eyes close on three.
         TimelineView(.animation(minimumInterval: 1 / 8, paused: !moving)) { tl in
             Canvas { ctx, s in
                 let wave = moving ? Int(tl.date.timeIntervalSinceReferenceDate * 8) % 14 : nil
-                BoxHead.draw(ctx, size: s.width, color: color, shape: shape, mood: mood, wave: wave, shut: shut)
+                BracketFace.draw(ctx, size: s.width, color: color, shape: shape, mood: mood, wave: wave, shut: shut)
             }
         }
         // Blinks are two redraws (shut, open), never a running timeline: that would redraw the window every frame.

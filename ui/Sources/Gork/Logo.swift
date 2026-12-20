@@ -16,10 +16,10 @@ struct GorkLogo: View {
                 ctx.scaleBy(x: canvas.width / 100, y: canvas.width / 100)
                 ctx.translateBy(x: 10, y: 10)
                 ctx.scaleBy(x: 0.8, y: 0.8)
-                BoxHead.draw(ctx, size: 100, color: BoxHead.color(Clay.gork, dark: false), shape: "gork", mood: "attentive")
+                BracketFace.draw(ctx, size: 100, color: BracketFace.color(Clay.gork, dark: false), shape: "gork", mood: "attentive")
             } else {
                 let dark = scheme == .dark
-                BoxHead.draw(ctx, size: canvas.width, color: BoxHead.color(Clay.gork, dark: dark),
+                BracketFace.draw(ctx, size: canvas.width, color: BracketFace.color(Clay.gork, dark: dark),
                          shape: "gork", mood: "attentive")
             }
         }
