@@ -170,22 +170,32 @@ object Clay {
             val brush = Brush.radialGradient(*listOf(0f, 0.32f, 0.72f, 1f).zip(tone.stops.map(::hex)).toTypedArray(), center = Offset(-40f, -50f), radius = 193.75f)
             drawContext.canvas.saveLayer(Rect(-112f, -112f, 112f, 112f), Paint())
             body(shape, brush)
-            for (m in marks) when (m) {
-                is Mark.Pill -> {
-                    val h = if (m.eye) max(3f, m.h * blink) else m.h
-                    translate(if (m.eye) m.x + look * 9 else m.x, m.y) {
-                        rotate(m.rot, Offset.Zero) {
-                            drawRoundRect(mark, Offset(-m.w / 2, -h / 2), Size(m.w, h), CornerRadius(min(m.w, h) / 2), blendMode = blend)
-                        }
+            drawMarks(marks, mark, blend, blink, look)
+            drawContext.canvas.restore()
+            drawBlush(marks)
+        }
+    }
+
+    /** The face's eyes and curves, in a scope already centred and scaled to 224 units. The ASCII avatars wear the same faces. */
+    fun DrawScope.drawMarks(marks: List<Mark>, mark: Color, blend: BlendMode = BlendMode.SrcOver, blink: Float = 1f, look: Float = 0f) {
+        for (m in marks) when (m) {
+            is Mark.Pill -> {
+                val h = if (m.eye) max(3f, m.h * blink) else m.h
+                translate(if (m.eye) m.x + look * 9 else m.x, m.y) {
+                    rotate(m.rot, Offset.Zero) {
+                        drawRoundRect(mark, Offset(-m.w / 2, -h / 2), Size(m.w, h), CornerRadius(min(m.w, h) / 2), blendMode = blend)
                     }
                 }
-                is Mark.Arc -> drawPath(Path().apply { moveTo(m.x0, m.y0); quadraticTo(m.cx, m.cy, m.x1, m.y1) }, mark,
-                    style = Stroke(13f, cap = StrokeCap.Round), blendMode = blend)
-                is Mark.Blush -> {}
             }
-            drawContext.canvas.restore()
-            for (m in marks) if (m is Mark.Blush) drawOval(hex("#FF7AA8").copy(alpha = 0.55f), Offset(m.x - 16, m.y - 9), Size(32f, 18f))
+            is Mark.Arc -> drawPath(Path().apply { moveTo(m.x0, m.y0); quadraticTo(m.cx, m.cy, m.x1, m.y1) }, mark,
+                style = Stroke(13f, cap = StrokeCap.Round), blendMode = blend)
+            is Mark.Blush -> {}
         }
+    }
+
+    /** The pink cheeks, painted on top. */
+    fun DrawScope.drawBlush(marks: List<Mark>) {
+        for (m in marks) if (m is Mark.Blush) drawOval(hex("#FF7AA8").copy(alpha = 0.55f), Offset(m.x - 16, m.y - 9), Size(32f, 18f))
     }
 }
 

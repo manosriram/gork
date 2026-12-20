@@ -129,20 +129,29 @@ enum Clay {
         c.drawLayer { l in
             l.fill(body(shape), with: .radialGradient(g, center: CGPoint(x: -40, y: -50), startRadius: 0, endRadius: 193.75))
             if ink == nil { l.blendMode = .destinationOut }
-            let mark = GraphicsContext.Shading.color(ink ?? .black)
-            for m in marks {
-                switch m {
-                case let .pill(x, y, w, h, rot, eye):
-                    let h = eye ? max(3, h * blink) : h, x = eye ? x + look * 9 : x
-                    let p = Path(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: min(w, h) / 2)
-                    l.fill(p.applying(CGAffineTransform(translationX: x, y: y).rotated(by: rot * .pi / 180)), with: mark)
-                case let .arc(x0, y0, cx, cy, x1, y1):
-                    var p = Path(); p.move(to: CGPoint(x: x0, y: y0)); p.addQuadCurve(to: CGPoint(x: x1, y: y1), control: CGPoint(x: cx, y: cy))
-                    l.stroke(p, with: mark, style: StrokeStyle(lineWidth: 13, lineCap: .round))
-                case .blush: break
-                }
+            drawMarks(l, marks, .color(ink ?? .black), blink: blink, look: look)
+        }
+        drawBlush(c, marks)
+    }
+
+    /// The face's eyes and curves, into a context already centred and scaled to 224 units. The ASCII avatars wear the same faces.
+    static func drawMarks(_ l: GraphicsContext, _ marks: [Mark], _ mark: GraphicsContext.Shading, blink: Double = 1, look: Double = 0) {
+        for m in marks {
+            switch m {
+            case let .pill(x, y, w, h, rot, eye):
+                let h = eye ? max(3, h * blink) : h, x = eye ? x + look * 9 : x
+                let p = Path(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: min(w, h) / 2)
+                l.fill(p.applying(CGAffineTransform(translationX: x, y: y).rotated(by: rot * .pi / 180)), with: mark)
+            case let .arc(x0, y0, cx, cy, x1, y1):
+                var p = Path(); p.move(to: CGPoint(x: x0, y: y0)); p.addQuadCurve(to: CGPoint(x: x1, y: y1), control: CGPoint(x: cx, y: cy))
+                l.stroke(p, with: mark, style: StrokeStyle(lineWidth: 13, lineCap: .round))
+            case .blush: break
             }
         }
+    }
+
+    /// The pink cheeks, painted on top.
+    static func drawBlush(_ c: GraphicsContext, _ marks: [Mark]) {
         for case let .blush(x, y) in marks {
             c.fill(Path(ellipseIn: CGRect(x: x - 16, y: y - 9, width: 32, height: 18)), with: .color(Color(hex: "#FF7AA8").opacity(0.55)))
         }
