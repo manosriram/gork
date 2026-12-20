@@ -63,8 +63,9 @@ object BoxHead {
     }
 
     /** The colour for a tone: on a light ground its rim, so pastels read and keep their hue; on a dark ground its own colour,
-     *  with the dark mattes lifted halfway to white. */
+     *  with the dark mattes lifted halfway to white. Gork always wears its own Sky, the logo's colour. */
     fun color(tone: Clay.Tone, dark: Boolean): Color = when {
+        tone.hex == Clay.gork.hex -> hex(tone.hex)
         !dark -> hex(tone.stops[3])
         Clay.mattes.any { it.hex == tone.hex } -> lerp(hex(tone.hex), Color.White, 0.5f)
         else -> hex(tone.hex)
@@ -87,23 +88,20 @@ object BoxHead {
         val s = size.width
         val cols = 7
         val cw = s * 200 / 224 / cols
-        val pt = cw / 0.5f // glyphs a fifth wider than their cell, so the dashes run together into solid lines
-        val rowH = cw / 0.6f * 1.1f
+        val pt = cw / 0.6f // each character fills exactly its cell, so the head reads as typed
+        val rowH = pt * 1.1f
         val glance = (wave?.let { listOf(-1, -1, 0, 0, 1, 1, 0)[it % 7] } ?: 0) * cw / 2
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
         }
-        val eye = Paint(paint).apply { textSize = pt * 1.35f }
+        val eye = Paint(paint).apply { textSize = pt * 1.05f }
         drawIntoCanvas { canvas ->
             for ((r, line) in lines(shape, mood, wave, shut).withIndex()) for ((c, ch) in line.withIndex()) if (ch != ' ') {
                 val big = r == 1 && ch != '|'
                 val p = if (big) eye else paint
                 val x = s / 2 + (c - (cols - 1) / 2f) * cw + (if (big) glance else 0f)
                 val y = s / 2 + (r - (ROWS - 1) / 2f) * rowH - (p.ascent() + p.descent()) / 2
-                if (ch == '-' && !big) {
-                    // A dash is about half its cell wide: stretch it to fill the cell, so the box's edges are solid lines.
-                    val n = canvas.nativeCanvas; n.save(); n.scale(1.7f, 1f, x, y); n.drawText("-", x, y, p); n.restore()
-                } else canvas.nativeCanvas.drawText(ch.toString(), x, y, p)
+                canvas.nativeCanvas.drawText(ch.toString(), x, y, p)
             }
         }
     }

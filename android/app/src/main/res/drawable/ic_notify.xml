@@ -1,7 +1,8 @@
-<!-- Status-bar icon: Gork's clay circle as a silhouette with its eyes cut out (same shape as ic_launcher_mono, cropped to the circle). -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="56" android:viewportHeight="56">
-    <group android:translateX="-26" android:translateY="-26">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-            android:pathData="M54,26 A28,28 0 1 1 54,82 A28,28 0 1 1 54,26 Z M46.30,48.26 A2.94,2.94 0 0 1 52.18,48.26 L52.18,54.70 A2.94,2.94 0 0 1 46.30,54.70 Z M61.42,47.14 A2.94,2.94 0 0 1 67.30,47.14 L67.30,53.58 A2.94,2.94 0 0 1 61.42,53.58 Z" />
+<!-- Status-bar icon: Gork's head (same shapes as ic_launcher_mono), cropped to it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="58" android:viewportHeight="58">
+    <group android:translateX="-25" android:translateY="-26">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:pathData="M28.6,39.8 h50.5 v30.9 h-50.5 Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:pathData="M41.3,54.3 a3.7,5.2 0 1,0 7.4,0 a3.7,5.2 0 1,0 -7.4,0 Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:pathData="M58.5,54.3 a3.7,5.2 0 1,0 7.4,0 a3.7,5.2 0 1,0 -7.4,0 Z" />
     </group>
 </vector>
