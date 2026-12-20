@@ -154,7 +154,7 @@ struct LookDials: View {
         DragGesture(minimumDistance: 4)
             .onChanged { v in
                 let c = Self.centre
-                let angle = { (p: CGPoint) in atan2(p.y - c.y, p.x - c.x) * 180 / .pi }
+                let angle = { (p: CGPoint) -> Double in Double(atan2(p.y - c.y, p.x - c.x)) * 180 / .pi } // Double, not CGFloat: older Swift will not convert inside the drag tuple
                 if drag == nil {
                     let p = v.startLocation, r = hypot(p.x - c.x, p.y - c.y)
                     let dial: Dial
