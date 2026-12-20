@@ -66,7 +66,6 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     var idea by remember { mutableStateOf("") }
     var drafting by remember { mutableStateOf(false) }
     var drafted by remember { mutableStateOf(false) }
-    var lookOpen by remember { mutableStateOf(false) }
     if (asking) {
         fun draft() = scope.launch {
             drafting = true; error = null
@@ -100,32 +99,18 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (drafted) Text("Gork drafted this from “${idea.trim()}”. Change anything, then create it.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
+        if (bot?.isMaster == true) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
         Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        // Gork's look is fixed: black, a circle, the attentive face.
-        if (bot?.isMaster != true) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ClayChip(if (lookOpen) "Done" else "Change look", lookOpen, { lookOpen = !lookOpen }) }
-        if (lookOpen && bot?.isMaster != true) { // the pickers, folded away until asked for
-            if (bot?.isMaster != true) { // Gork keeps its circle and face
-                Label("Shape")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((id, label) in Clay.shapes) Pick(shape == id, label, { shape = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), id, mood, 40.dp, idle = false) }
-                }
-                Label("Face")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((id, label) in Clay.faces) Pick(mood == id, label, { mood = id; autoLook = false }) { ClayAvatar(Clay.tone(tone), shape, id, 40.dp, idle = false) }
-                }
+        // Gork's look is fixed: light blue, square brackets, the attentive face. Everyone else turns three dials.
+        if (bot?.isMaster != true) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LookDials(shape, mood, tone, { shape = it; autoLook = false }, { mood = it; autoLook = false }, { tone = it; autoLook = false })
             }
-            for ((title, list) in listOf("Pastel" to Clay.pastels, "Bright" to Clay.brights, "Matte" to Clay.mattes)) {
-                Label(title)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (c in list) {
-                        val on = tone.equals(c.hex, ignoreCase = true)
-                        Box(Modifier.size(48.dp).clip(CircleShape).border(if (on) 2.dp else 0.dp, if (on) cs.onSurface else Color.Transparent, CircleShape)
-                            .clickable(onClickLabel = c.name) { tone = c.hex; autoLook = false }.padding(6.dp)
-                            .clip(CircleShape).background(hex(c.hex)).border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape))
-                    }
-                }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ClayChip("Surprise me", false, {
+                    shape = Clay.shapes.random().first; mood = Clay.faces.random().first; tone = Clay.tones.random().hex; autoLook = false
+                })
             }
         }
         Label("Name")
@@ -192,7 +177,7 @@ private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, 
         Text("New bot", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { ClayAvatar(Clay.gork, "circle", "attentive", 96.dp) }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { BracketAvatar(Clay.gork, "gork", "attentive", 96.dp) }
         Text("What should your new bot do?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text("Say it in a sentence. Gork drafts the rest, and you can change anything before it's made.", style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -206,11 +191,3 @@ private fun IdeaStep(idea: String, onIdea: (String) -> Unit, drafting: Boolean, 
     }
 }
 
-/** One shape or face to pick: a 56 dp tile, outlined when picked. */
-@Composable
-private fun Pick(on: Boolean, label: String, pick: () -> Unit, content: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(if (on) cs.surfaceContainer else Color.Transparent)
-        .border(if (on) 1.5.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(14.dp))
-        .clickable(onClickLabel = label, onClick = pick), contentAlignment = Alignment.Center) { content() }
-}

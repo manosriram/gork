@@ -463,19 +463,16 @@ private struct Sidebar: View {
                     if collapsed {
                         Text("+\(rest.count)").font(.ui(size: TextSize.label, weight: .semibold))
                     } else {
-                        HStack(spacing: -8) {
-                            ForEach(rest.prefix(3)) { bot in
-                                AvatarView(bot: bot, size: 22, idle: false)
-                                    .padding(2)
-                                    .background(t.sidebar, in: Circle())
-                            }
+                        // Side by side, not overlapped: an overlap hides each head's edge.
+                        HStack(spacing: 2) {
+                            ForEach(rest.prefix(3)) { bot in AvatarView(bot: bot, size: 22, idle: false) }
                         }
                         .padding(.leading, 4)
                         Text(label).font(.ui(size: TextSize.label, weight: .medium))
                         Spacer(minLength: 0)
                     }
                 }
-                .foregroundStyle(hover ? t.ink : t.muted)
+                .foregroundStyle(t.ink)
                 .padding(.horizontal, collapsed ? 0 : 6)
                 .frame(height: collapsed ? 44 : 40)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
@@ -492,7 +489,7 @@ private struct Sidebar: View {
 
     private func botRow(_ bot: Bot) -> some View {
         Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id), label: bot.name) {
+            row(on: root.route == .chat(bot.id), label: bot.name, height: 40) {
                 let dot = Group {
                     if root.waiting(bot.id) {
                         Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
@@ -500,9 +497,9 @@ private struct Sidebar: View {
                         BlinkDot()
                     }
                 }
-                // Same row height and 36pt column as the nav rows, so the sidebar is one even list.
-                AvatarView(bot: bot, size: 32, working: root.working.contains(bot.id), waiting: root.waiting(bot.id), blinkOnly: true)
-                    .frame(width: 36, height: 32)
+                // Taller than the nav rows so the heads read; still the 36pt column, so names line up with the nav labels.
+                AvatarView(bot: bot, size: 38, working: root.working.contains(bot.id), waiting: root.waiting(bot.id), blinkOnly: true)
+                    .frame(width: 36, height: 38)
                     .overlay(alignment: .topTrailing) { if collapsed { dot } }
                 if !collapsed {
                     Text(bot.name).lineLimit(1)
@@ -522,7 +519,7 @@ private struct Sidebar: View {
     private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             row(on: on, label: title) {
-                Image(systemName: icon).font(.ui(size: TextSize.body)).frame(width: 36)
+                Image(systemName: icon).font(.ui(size: TextSize.body)).foregroundStyle(on ? t.ink : t.muted).frame(width: 36)
                 if !collapsed {
                     Text(title)
                     Spacer(minLength: 0)
@@ -532,14 +529,14 @@ private struct Sidebar: View {
         .buttonStyle(.plain).pointerCursor()
     }
 
-    private func row<C: View>(on: Bool, label: String, @ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(on: Bool, label: String, height: CGFloat = 36, @ViewBuilder _ content: () -> C) -> some View {
         let inner = content()
         return Hovering { hover in
             HStack(spacing: 10) { inner }
                 .font(.ui(size: TextSize.body, weight: on ? .semibold : .medium))
-                .foregroundStyle(on || hover ? t.ink : t.muted)
+                .foregroundStyle(t.ink) // muted labels read washed out on the sidebar's grey; hover shows as the background
                 .padding(.horizontal, collapsed ? 0 : 6)
-                .frame(height: collapsed ? 44 : 36)
+                .frame(height: collapsed ? 44 : height)
                 .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
                 .help(collapsed ? label : "")
                 .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Radius.md))

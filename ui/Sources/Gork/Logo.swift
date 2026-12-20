@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: Gork's own clay avatar, with no tile behind it (in the app and as the app icon).
-/// Drawn on a 100×100 grid. `appIcon` adds the macOS icon margin (for the Dock / app switcher).
+/// The Gork mark: Gork's bracket face, [O_O], in its Sky blue, the same face in the app and as the app icon.
+/// No tile behind it. `appIcon` adds the macOS icon margin and always uses the light-theme colour.
+/// Android's ic_launcher_mono.xml and ic_notify.xml trace this icon; keep them in step.
 struct GorkLogo: View {
     var size: CGFloat
     var appIcon = false
@@ -10,14 +11,17 @@ struct GorkLogo: View {
 
     var body: some View {
         Canvas { ctx, canvas in
-            let s = canvas.width / 100
-            ctx.scaleBy(x: s, y: s)
             if appIcon {
                 // macOS icon grid: the shape is ~80% of the canvas, centred.
+                ctx.scaleBy(x: canvas.width / 100, y: canvas.width / 100)
                 ctx.translateBy(x: 10, y: 10)
                 ctx.scaleBy(x: 0.8, y: 0.8)
+                BracketFace.draw(ctx, size: 100, color: BracketFace.color(Clay.gork, dark: false), shape: "gork", mood: "attentive")
+            } else {
+                let dark = scheme == .dark
+                BracketFace.draw(ctx, size: canvas.width, color: BracketFace.color(Clay.gork, dark: dark),
+                         shape: "gork", mood: "attentive")
             }
-            Clay.draw(ctx, size: 100, tone: Clay.gork, shape: "circle", marks: Clay.face("attentive"), ink: Clay.ink(Clay.gork, dark: appIcon ? false : scheme == .dark))
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Gork")
