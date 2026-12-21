@@ -118,23 +118,24 @@ struct LookDials: View {
 
     /// go(true) for up, go(false) for down.
     private func stepper(_ title: String, _ value: String, x: CGFloat, _ go: @escaping (Bool) -> Void) -> some View {
-        VStack(spacing: 6) {
-            arrow("chevron.up", title + ": turn up") { go(true) }
-            VStack(spacing: 0) {
-                Text(title.uppercased()).font(.ui(size: 10, weight: .semibold)).foregroundStyle(t.muted)
-                Text(value).font(.ui(size: TextSize.meta, weight: .semibold)).lineLimit(1)
-            }.frame(width: 64)
-            arrow("chevron.down", title + ": turn down") { go(false) }
+        VStack(spacing: 4) {
+            Text(title).font(.ui(size: TextSize.caption, weight: .medium)).foregroundStyle(t.muted)
+            arrow("chevron.up", "Previous " + title.lowercased()) { go(true) }
+            Text(value).font(.ui(size: TextSize.meta, weight: .semibold)).lineLimit(1).frame(width: 64)
+            arrow("chevron.down", "Next " + title.lowercased()) { go(false) }
         }
         .position(x: x, y: Self.centre.y)
     }
 
     private func arrow(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22)
-                .overlay(Circle().strokeBorder(t.line)).contentShape(Circle())
+            Hovering { hover in
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(t.muted).frame(width: 22, height: 22)
+                    .background(hover ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(.plain).pointerCursor().accessibilityLabel(label)
+        .buttonStyle(.plain).pointerCursor().help(label).accessibilityLabel(label)
     }
 
     private func step(_ dial: Dial, by k: Int) { set(dial, (index(dial) + k + count(dial)) % count(dial)) }
