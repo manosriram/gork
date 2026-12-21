@@ -22,7 +22,7 @@ private func duration(_ run: TaskRun) -> String? {
 private func statusColor(_ status: String) -> Color {
     switch status {
     case "ok": Theme.ok
-    case "error": Theme.attention
+    case "error": Theme.danger
     default: Color(hex: "#8A8A93")
     }
 }
@@ -31,10 +31,10 @@ private func statusColor(_ status: String) -> Color {
 
 @MainActor
 final class TasksModel: ObservableObject {
-    enum Tab: String, CaseIterable { case recurring = "Recurring", once = "One-time", done = "Done" }
+    enum Tab: String, CaseIterable { case all = "All", recurring = "Recurring", once = "One-time", done = "Done" }
 
     @Published var tasks: [GorkTask] = []
-    @Published var tab: Tab = .recurring
+    @Published var tab: Tab = .all
     @Published var selected: Int?
     @Published var runs: [TaskRun] = []
     @Published var error: String?
@@ -42,6 +42,7 @@ final class TasksModel: ObservableObject {
 
     func items(_ tab: Tab) -> [GorkTask] {
         switch tab {
+        case .all: tasks
         case .recurring: tasks.filter(\.repeats)
         case .once: tasks.filter { !$0.repeats && !$0.finished }
         case .done: tasks.filter(\.finished)
@@ -69,7 +70,7 @@ final class TasksModel: ObservableObject {
     /// Selects a task, switching to the tab it lives on.
     func focus(_ id: Int) {
         guard let task = tasks.first(where: { $0.id == id }) else { return }
-        tab = task.repeats ? .recurring : task.finished ? .done : .once
+        if !items(tab).contains(where: { $0.id == id }) { tab = .all }
         selected = id
     }
 
@@ -114,44 +115,39 @@ final class TasksModel: ObservableObject {
 
 // MARK: - Page
 
+/// Tasks as a table, since they share the same fields and columns compare fastest, with the chosen task's
+/// detail in a card beside it so the list stays in view.
 struct TasksPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @StateObject private var m = TasksModel()
     @State private var editing: GorkTask?
     @State private var confirmDelete: GorkTask?
-    @State private var runsHeight: CGFloat = 0 // the run history's own height, so the panel ends where it does
+    @State private var width: CGFloat = 1100
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Tasks").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
-                Text("Things your bots do on repeat. Just say “every Monday…” in chat to add one.")
-                    .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
-            }
-            .textSelection(.enabled)
-            tabs
-            if let error = m.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
-            }
-            if m.loaded && m.items(m.tab).isEmpty {
-                empty
-            } else {
-                HStack(alignment: .top, spacing: 18) {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(m.items(m.tab)) { row($0) }
-                        }
-                        .padding(2)
+        let wide = width >= 900 // the 340pt detail card fits beside the table
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                if let error = m.error {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                }
+                if m.loaded && m.items(m.tab).isEmpty {
+                    empty
+                } else {
+                    let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                    layout {
+                        table(compact: !wide && width < 640)
+                        if let task = m.current { detail(task).frame(width: wide ? 340 : nil).frame(maxWidth: wide ? 340 : .infinity) }
                     }
-                    .scrollIndicators(.never)
-                    if let task = m.current { detail(task).frame(width: 400) }
                 }
             }
+            .padding(.horizontal, 32).padding(.bottom, 32)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         }
-        .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 28)
-        .frame(maxWidth: 1100, maxHeight: .infinity, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .leading) // left, like the other pages, not centred
         .task(id: root.taskTick) { await m.load(); focusPending() }
         .onChange(of: root.pendingTask) { focusPending() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
@@ -170,36 +166,35 @@ struct TasksPage: View {
         }
     }
 
-    private var tabs: some View {
-        HStack(spacing: 4) {
-            ForEach(TasksModel.Tab.allCases, id: \.self) { tab in
-                let count = m.items(tab).count
-                Button { m.tab = tab } label: {
-                    Text(tab == .done ? tab.rawValue : "\(tab.rawValue) · \(count)")
-                        .font(.ui(size: TextSize.label, weight: m.tab == tab ? .semibold : .medium))
-                        .foregroundStyle(m.tab == tab ? t.ink : t.muted)
-                        .padding(.horizontal, 14).frame(height: 32)
-                        .background(m.tab == tab ? t.card : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
-                        .shadow(color: .black.opacity(m.tab == tab && !t.isDark ? 0.06 : 0), radius: 2, y: 1)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).pointerCursor()
-            }
+    private var header: some View {
+        HStack(spacing: 12) {
+            Text("Tasks").font(.ui(size: TextSize.title, weight: .semibold))
+            Spacer()
+            Segmented(options: TasksModel.Tab.allCases.map { ($0.rawValue, $0.rawValue) },
+                      selected: Binding(get: { m.tab.rawValue }, set: { m.tab = TasksModel.Tab(rawValue: $0) ?? .all }))
+            Button { newTask() } label: { Label("New task", systemImage: "plus") }
+                .buttonStyle(SecondaryButton(height: 28))
+                .help("Tasks are made by asking: this opens Gork's chat to describe one")
         }
-        .padding(4)
-        .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .padding(.top, 20)
+    }
+
+    /// Tasks come from asking in chat ("every Monday…"), so New task opens Gork's chat with the start of one.
+    private func newTask() {
+        guard let gork = root.master else { return }
+        let chat = root.chat(for: gork)
+        if chat.input.isEmpty { chat.input = "Every " }
+        root.route = .home
     }
 
     private var empty: some View {
-        VStack(spacing: 12) {
-            Image(systemName: m.tab == .done ? "checkmark.circle" : "calendar.badge.clock").font(.ui(size: TextSize.hero)).foregroundStyle(t.muted)
-            Text(m.tab == .done ? "Nothing finished yet" : "Nothing here yet").font(.ui(size: TextSize.heading, weight: .semibold))
-            Text(m.tab == .recurring
-                 ? "Ask Gork something like “every morning at 8, sum up my inbox”."
-                 : m.tab == .once ? "Ask Gork something like “remind me to call Mom at 6”." : "One-time tasks show up here once they've run.")
-                .font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
+        VStack(spacing: 8) {
+            Text(m.tab == .done ? "Nothing finished yet" : "No tasks yet").font(.ui(size: TextSize.subhead, weight: .semibold))
+            Text(m.tab == .done ? "One-time tasks show up here once they've run."
+                 : "Ask Gork something like “every morning at 8, sum up my inbox” or “remind me to call Mom at 6”.")
+                .font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center)
             if m.tab != .done {
-                Button("Open chat") { root.route = .home }.buttonStyle(SecondaryButton(height: 34)).padding(.top, 4)
+                Button("New task") { newTask() }.buttonStyle(SecondaryButton(height: 28)).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity).padding(.top, 70)
@@ -211,57 +206,120 @@ struct TasksPage: View {
         m.focus(id)
     }
 
-    private func row(_ task: GorkTask) -> some View {
+    // MARK: Table
+
+    /// Column widths. The task's title takes what's left. Compact drops Schedule and Next, for narrow windows.
+    private enum Col { static let bot: CGFloat = 124, schedule: CGFloat = 150, next: CGFloat = 124, last: CGFloat = 84, on: CGFloat = 54 }
+
+    private func table(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                cell("Task", nil); cell("Bot", Col.bot)
+                if !compact { cell("Schedule", Col.schedule); cell("Next", Col.next) }
+                cell("Last run", Col.last); cell("On", Col.on)
+            }
+            .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+            .frame(height: 32)
+            .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
+            ForEach(m.items(m.tab)) { task in row(task, compact: compact) }
+        }
+        .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+    }
+
+    private func cell(_ text: String, _ w: CGFloat?) -> some View {
+        Text(text).lineLimit(1).padding(.horizontal, 12)
+            .frame(width: w, alignment: .leading).frame(maxWidth: w == nil ? .infinity : nil, alignment: .leading)
+    }
+
+    private func row(_ task: GorkTask, compact: Bool) -> some View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
-        return HStack(spacing: 14) {
-            if let bot { AvatarView(bot: bot, size: 40, working: task.running, idle: false) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(task.title).font(.ui(size: TextSize.body, weight: .semibold)).lineLimit(1)
-                Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+        return HStack(spacing: 0) {
+            Text(task.title).lineLimit(1).padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading).help(task.title)
+            HStack(spacing: 6) {
+                if let bot { AvatarView(bot: bot, size: 22, working: task.running, idle: false) }
+                Text(bot?.name ?? task.bot_id).lineLimit(1)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                if task.running {
-                    Text("Running…").font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(Theme.ok)
-                } else if let next = task.next_run_at, task.isOn {
-                    Text("Next: \(friendlyTime(date(next)))").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                } else if !task.isOn {
-                    Text("Paused").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+            .padding(.horizontal, 12).frame(width: Col.bot, alignment: .leading)
+            if !compact {
+                Text(task.when).foregroundStyle(t.muted).lineLimit(1).padding(.horizontal, 12).frame(width: Col.schedule, alignment: .leading)
+                    .help(task.when)
+                Text(next(task)).lineLimit(1).padding(.horizontal, 12).frame(width: Col.next, alignment: .leading)
+            }
+            lastRun(task).padding(.horizontal, 12).frame(width: Col.last, alignment: .leading)
+            ZStack(alignment: .leading) { // keeps the column when a finished task has no switch
+                Color.clear
+                if !task.finished {
+                    Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
+                        .toggleStyle(SwitchStyle())
+                        .help(task.isOn ? "Pause" : "Resume").accessibilityLabel("\(task.title) on")
                 }
-                if let last = task.last, last.status != "running" {
-                    HStack(spacing: 5) {
-                        Circle().fill(last.status == "ok" ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
-                        Text(last.status == "ok" ? "Last run OK" : "Last run failed").font(.ui(size: TextSize.caption, weight: .medium)).foregroundStyle(t.muted)
-                    }
-                }
             }
-            if !task.finished {
-                Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
-                    .toggleStyle(SwitchStyle())
-                    .help(task.isOn ? "Pause" : "Resume").accessibilityLabel("Task on")
-            }
+            .padding(.horizontal, 12).frame(width: Col.on)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(on ? t.ink : t.line, lineWidth: on ? 1.5 : 1))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
+        .font(.ui(size: TextSize.label))
+        .frame(height: 44)
+        .background(on ? t.selected : .clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
+        .contentShape(Rectangle())
         .pointerCursor()
         .onTapGesture { m.selected = task.id }
-        .accessibilityAddTraits(.isButton)
-        .opacity(task.isOn || task.finished ? 1 : 0.65)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
+
+    /// When it runs next: "Tomorrow 8:00 AM", "Running", "Paused", or nothing for a finished one.
+    private func next(_ task: GorkTask) -> String {
+        if task.running { return "Running" }
+        if !task.isOn { return "Paused" }
+        return task.next_run_at.map { friendlyTime(date($0)) } ?? "—"
+    }
+
+    /// The last run in words and colour, so a failure reads without a legend.
+    @ViewBuilder private func lastRun(_ task: GorkTask) -> some View {
+        if let last = task.last, last.status != "running" {
+            let ok = last.status == "ok"
+            HStack(spacing: 6) {
+                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
+                Text(ok ? "OK" : "Failed").foregroundStyle(ok ? Self.okText(t) : Self.failText(t))
+            }
+        } else {
+            Text("Not yet").foregroundStyle(t.muted)
+        }
+    }
+    /// Status colours dark enough to read as text on white; the bright ones on dark.
+    static func okText(_ t: Theme) -> Color { t.isDark ? Theme.ok : Color(hex: "#237032") }
+    static func failText(_ t: Theme) -> Color { t.isDark ? Theme.danger : Color(hex: "#C92A2A") }
+
+    // MARK: Detail
 
     private func detail(_ task: GorkTask) -> some View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                if let bot { AvatarView(bot: bot, size: 52, working: task.running, idle: false) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(task.title).font(.ui(size: TextSize.heading, weight: .bold)).textSelection(.enabled)
-                    Text("\(bot?.name ?? task.bot_id) · \(task.when)").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+            HStack(spacing: 10) {
+                if let bot { AvatarView(bot: bot, size: 32, working: task.running, idle: false) }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(task.title).font(.ui(size: TextSize.subhead, weight: .semibold)).lineLimit(2).textSelection(.enabled)
+                    Text(bot?.name ?? task.bot_id).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                }
+                Spacer(minLength: 0)
+                Button { confirmDelete = task } label: { Image(systemName: "trash") }
+                    .buttonStyle(IconButton(size: 28)).help("Delete task").accessibilityLabel("Delete task")
+            }
+            HStack(spacing: 8) {
+                Text(task.when).font(.ui(size: TextSize.label)).lineLimit(1)
+                Spacer(minLength: 0)
+                if !task.finished {
+                    Button("Edit") { editing = task }.buttonStyle(.plain).pointerCursor()
+                        .font(.ui(size: TextSize.label, weight: .medium))
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .accessibilityLabel("Edit schedule")
                 }
             }
+            .padding(.leading, 10).padding(.trailing, 4).frame(height: 32)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
             TaskPrompt(task: task) { body in await m.update(task, body) }.id(task.id)
             HStack(spacing: 8) {
                 Button {
@@ -269,64 +327,52 @@ struct TasksPage: View {
                         // A run opens its chat, where the bot is shown at work; a reminder just goes out.
                         if let run = await m.runNow(task), task.action == "run", let c = run.conversation_id { root.open(bot: task.bot_id, conversation: c, message: run.message_id) }
                     }
-                } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
-                    .buttonStyle(PrimaryButton(height: 34))
+                } label: { Text(task.action == "remind" ? "Send now" : "Run now") }
+                    .buttonStyle(PrimaryButton(height: 28))
                     .disabled(task.running)
                 // A run in progress stops like a chat reply: by its chat.
                 if task.running, let c = m.runs.first(where: { $0.status == "running" })?.conversation_id {
-                    Button { Task { await m.stop(c) } } label: { Label("Stop", systemImage: "stop.fill") }
-                        .buttonStyle(SecondaryButton(height: 34, danger: true))
+                    Button("Stop") { Task { await m.stop(c) } }.buttonStyle(SecondaryButton(height: 28, danger: true))
                 }
-                if !task.finished {
-                    Button { editing = task } label: { Label("Edit schedule", systemImage: "calendar") }
-                        .buttonStyle(SecondaryButton(height: 34))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("History").font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+                if m.runs.isEmpty {
+                    Text(task.next_run_at.map { "Hasn't run yet. First run: \(friendlyTime(date($0)))." } ?? "Hasn't run yet.")
+                        .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).padding(.top, 4)
                 }
-                Spacer()
-                Button { confirmDelete = task } label: { Image(systemName: "trash") }
-                    .buttonStyle(SecondaryButton(height: 34, danger: true))
-                    .help("Delete task")
+                ForEach(m.runs.prefix(20)) { run in runRow(run, task: task) }
             }
-            Rectangle().fill(t.line).frame(height: 1)
-            SectionLabel("Run history")
-            if m.runs.isEmpty {
-                Text(task.next_run_at.map { "Hasn't run yet. First run: \(friendlyTime(date($0)))." } ?? "Hasn't run yet.")
-                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-            }
-            // The panel hugs its content; a long history scrolls inside 320pt.
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(m.runs) { run in runRow(run, task: task) }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { runsHeight = $0 }
-            }
-            .scrollIndicators(.never)
-            .frame(height: min(runsHeight, 320))
         }
-        .padding(20)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
+        .padding(16)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
     }
 
+    /// One line: when, then what came of it. Click to open the run's chat; hover for the whole summary.
     private func runRow(_ run: TaskRun, task: GorkTask) -> some View {
-        // One line: when, how it went, how long. Hover for its summary; the chat has the rest.
-        let status = run.status == "running" ? "Running" : run.status == "ok" ? (run.quiet == 1 ? "Nothing new" : "Done")
-            : run.summary == "Stopped by you." ? "Stopped" : "Failed"
-        return HStack(spacing: 10) {
-            Circle().fill(statusColor(run.status)).frame(width: 7, height: 7)
-            Text(friendlyTime(date(run.started_at))).frame(maxWidth: .infinity, alignment: .leading)
-            Text(status).foregroundStyle(t.muted).frame(width: 80, alignment: .leading)
-            Text(duration(run) ?? "").monospacedDigit().foregroundStyle(t.muted).frame(width: 64, alignment: .trailing)
-            Group {
-                if let convo = run.conversation_id {
-                    Button(run.status == "running" ? "Watch" : "Open") { root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil)) }
-                        .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
-                }
+        let note = run.status == "running" ? "Running…" : run.quiet == 1 ? "Nothing new"
+            : run.summary.isEmpty ? (run.status == "ok" ? "Done" : "Failed") : MarkdownBlock.plain(run.summary)
+        return Button {
+            if let convo = run.conversation_id {
+                root.open(bot: task.bot_id, conversation: convo, message: run.message_id ?? (run.task_id > 0 && task.action == "run" ? 0 : nil))
             }
-            .frame(width: 44, alignment: .trailing)
+        } label: {
+            HStack(spacing: 8) {
+                Circle().fill(statusColor(run.status)).frame(width: 7, height: 7)
+                Text(friendlyTime(date(run.started_at))).foregroundStyle(t.ink).fixedSize()
+                Text(note).foregroundStyle(t.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.ui(size: TextSize.meta))
+            .frame(height: 28)
+            .overlay(alignment: .bottom) { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
+            .contentShape(Rectangle())
         }
-        .font(.ui(size: TextSize.label))
-        .padding(.vertical, 2)
-        .help(run.status == "running" ? "" : MarkdownBlock.plain(run.summary))
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .disabled(run.conversation_id == nil)
+        .help(run.status == "running" ? "" : MarkdownBlock.plain(run.summary) + (duration(run).map { "\n\nTook \($0)." } ?? ""))
     }
 }
 
@@ -347,26 +393,25 @@ private struct TaskPrompt: View {
     }
 
     private var shown: some View {
-        let text = VStack(alignment: .leading, spacing: 10) {
-            Text(task.action == "remind" ? "Reminder: “\(task.prompt)”" : "“\(task.prompt)”")
-        }
-            .font(.ui(size: TextSize.body)).lineSpacing(3)
-            .textSelection(.enabled)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        return VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionLabel(task.action == "remind" ? "Reminder" : "What the bot is told")
+                Text(task.action == "remind" ? "Reminder" : "What it does").font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
                 Spacer()
-                Button { draft = task.prompt } label: { Label("Edit", systemImage: "pencil") }
-                    .buttonStyle(SecondaryButton(height: 28))
-                    .accessibilityLabel("Edit the task's description")
+                Button { draft = task.prompt } label: { Image(systemName: "pencil") }
+                    .buttonStyle(IconButton(size: 22))
+                    .help("Edit").accessibilityLabel("Edit what the task does")
             }
-            // Fits a short prompt; a long one scrolls inside 220pt instead of pushing the buttons and run history away.
-            ScrollView { text.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 } }
-                .scrollIndicators(.automatic)
-                .frame(height: min(max(textHeight, 44), 220))
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
+            // Fits a short prompt; a long one scrolls inside 200pt instead of pushing Run now and the history away.
+            ScrollView {
+                Text(task.prompt)
+                    .font(.ui(size: TextSize.label)).lineSpacing(3)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+            }
+            .frame(height: min(max(textHeight, 38), 200))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
         }
     }
 
