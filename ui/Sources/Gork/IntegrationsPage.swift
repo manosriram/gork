@@ -19,35 +19,34 @@ struct IntegrationsPage: View {
     // Cards edited from here; the rest (phone, Backrest) are set up where they run.
     private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards", "swiggy"]
 
+    @State private var width: CGFloat = 1100
+
     var body: some View {
+        // Four columns: eight integrations fit in two rows. Three, then two, as the window narrows.
+        let cols = width >= 900 ? 4 : width >= 640 ? 3 : 2
+        // What's working (or needs a look) first, then what isn't set up.
+        let sorted = items.filter { $0.status != "off" } + items.filter { $0.status == "off" }
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Integrations").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
-                    Text("What your bots can reach, and where you connect it.")
-                        .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
-                }
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).padding(.top, 20)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
                 }
-                // What's working (or needs a look) first, then what isn't set up. One card each, every row the same height.
-                ForEach([("Connected", items.filter { $0.status != "off" }), ("Not set up", items.filter { $0.status == "off" })], id: \.0) { title, list in
-                    if !list.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionLabel(title)
-                            ForEach(list) { i in
-                                row(i) { editing = i }
-                                    .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-                                    .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
+                // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
+                Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                    ForEach(Array(stride(from: 0, to: sorted.count, by: cols)), id: \.self) { start in
+                        GridRow {
+                            ForEach(start..<start + cols, id: \.self) { i in
+                                if i < sorted.count { card(sorted[i]) } else { Color.clear.gridCellUnsizedAxes(.vertical) }
                             }
                         }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 28)
-            .frame(maxWidth: 1100, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 32).padding(.bottom, 32)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
         }
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { i in editor(i) }
         // Reload on open, when Google changes, and every 30s while shown (the phone comes and goes).
@@ -97,55 +96,68 @@ struct IntegrationsPage: View {
         }
     }
 
-    private func row(_ i: Integration, edit: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let logo = BrandLogo.view(i.id) { logo.frame(width: 16, height: 16) }
-                else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 13, weight: .medium)) }
-            }
-            .frame(width: 40, height: 40)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(i.name).font(.ui(size: TextSize.lead, weight: .semibold))
-                Text(i.detail).font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                    .help(i.detail)
-            }
-            Spacer(minLength: 12)
-            status(i.status).frame(width: 120, alignment: .leading)
-            // Same-width slot either way, so the status column lines up on every row.
-            Group {
-                if Self.editable.contains(i.id) {
-                    // Setting one up is the thing to do next, so it gets the dark button.
-                    if i.status == "off" {
-                        Button(action: edit) { Text("Set up").frame(minWidth: 56) }.buttonStyle(PrimaryButton(height: 32))
-                            .accessibilityLabel("Set up \(i.name)")
-                    } else {
-                        Button(action: edit) { Text("Manage").frame(minWidth: 56) }.buttonStyle(SecondaryButton(height: 32))
-                            .accessibilityLabel("Manage \(i.name)")
-                    }
-                } else {
-                    Text(i.id == "phone" ? "On the phone" : "On the server").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                        .help(i.id == "phone" ? "Set up in the Gork app on the phone" : "Set up on the machine gorkd runs on")
+    /// One integration: its logo, name and status dot, what it's connected to, and the one thing to do there.
+    /// A card with a problem gets an amber border and amber text, so it stands out without reading every card.
+    private func card(_ i: Integration) -> some View {
+        let attention = i.status == "attention"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Group {
+                    if let logo = BrandLogo.view(i.id) { logo.frame(width: 14, height: 14) }
+                    else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(t.muted) }
                 }
+                .frame(width: 28, height: 28)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+                Text(i.name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 4)
+                Circle().fill(dot(i.status)).frame(width: 7, height: 7)
+                    .help(statusWord(i.status)).accessibilityLabel(statusWord(i.status))
             }
-            .frame(width: 100, alignment: .trailing)
+            Text(i.status == "off" ? "Not set up" : i.detail)
+                .font(.ui(size: TextSize.meta)).lineSpacing(2)
+                .foregroundStyle(attention ? (t.isDark ? Theme.attention : Color(hex: "#A15C00")) : t.muted)
+                .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                .help(i.detail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+            action(i)
         }
-        .padding(.horizontal, 16).frame(height: 72)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(attention ? Theme.attention : t.line))
         .accessibilityElement(children: .contain)
     }
 
-    /// Word plus dot, so the state doesn't rest on colour alone.
-    private func status(_ s: String) -> some View {
-        let (word, color): (String, Color) = switch s {
-        case "connected": ("Connected", Theme.ok)
-        case "attention": ("Needs attention", Theme.attention)
-        default: ("Off", t.muted)
+    /// Set up (filled: it's the next step there), Manage, or where it's set up when that isn't here.
+    @ViewBuilder private func action(_ i: Integration) -> some View {
+        if Self.editable.contains(i.id) {
+            if i.status == "off" {
+                Button("Set up") { editing = i }.buttonStyle(PrimaryButton(height: 26)).accessibilityLabel("Set up \(i.name)")
+            } else {
+                Button("Manage") { editing = i }.buttonStyle(SecondaryButton(height: 26)).accessibilityLabel("Manage \(i.name)")
+            }
+        } else {
+            Text(i.id == "phone" ? "Set up on the phone" : "Set up on the server").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                .frame(height: 26)
+                .help(i.id == "phone" ? "Set up in the Gork app on the phone" : "Set up on the machine gorkd runs on")
         }
-        return HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(word).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(s == "off" ? t.muted : color)
+    }
+
+    private func dot(_ s: String) -> Color {
+        switch s {
+        case "connected": Theme.ok
+        case "attention": Theme.attention
+        default: t.isDark ? t.muted : Color(hex: "#B4B4BB")
+        }
+    }
+
+    private func statusWord(_ s: String) -> String {
+        switch s {
+        case "connected": "Connected"
+        case "attention": "Needs attention"
+        default: "Not set up"
         }
     }
 }

@@ -79,7 +79,8 @@ struct Hovering<Content: View>: View {
 }
 
 /// The heights callers ask for, as the Mac's own control sizes.
-private func controlSize(_ height: CGFloat) -> ControlSize { height >= 38 ? .large : height <= 28 ? .small : .regular }
+/// 26 to 32 is the Mac's regular button (13pt text, as the design draws them); only below that is it small.
+private func controlSize(_ height: CGFloat) -> ControlSize { height >= 38 ? .large : height < 26 ? .small : .regular }
 
 /// The Mac's own filled button (.borderedProminent) in the system accent colour; red for the confirming button of a destructive dialog.
 struct PrimaryButton: PrimitiveButtonStyle {
