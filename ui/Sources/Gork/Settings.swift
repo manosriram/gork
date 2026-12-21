@@ -53,7 +53,7 @@ struct SettingsPage: View {
                 look
                 server
             }
-            .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 36)
+            .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 36)
             .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading) // left, like the other pages, not centred
         }

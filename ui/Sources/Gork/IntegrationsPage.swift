@@ -45,7 +45,7 @@ struct IntegrationsPage: View {
                     }
                 }
             }
-            .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 28)
+            .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 28)
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }

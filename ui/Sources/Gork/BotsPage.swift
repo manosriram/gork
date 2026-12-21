@@ -36,7 +36,7 @@ struct BotsPage: View {
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 44).padding(.top, 52).padding(.bottom, 32) // same as the other pages, so titles line up
+            .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 32) // same as the other pages, so titles line up
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -69,14 +69,6 @@ private struct BotCard: View {
     @Environment(\.theme) private var t
     let bot: Bot
 
-    private var summary: String {
-        if bot.isMaster { return "Your main assistant. Picks the right helper for each job." }
-        // First sentence of the persona, minus a leading "You are X."
-        let sentences = bot.persona.split(separator: ".", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let useful = sentences.first { !$0.lowercased().hasPrefix("you are") } ?? sentences.first ?? ""
-        return useful.isEmpty ? "" : useful + "."
-    }
-
     var body: some View {
         let busy = root.working.contains(bot.id), waiting = root.waiting(bot.id)
         Button { root.route(to: bot) } label: {
@@ -85,7 +77,7 @@ private struct BotCard: View {
                     AvatarView(bot: bot, size: 40, working: busy, waiting: waiting)
                     Text(bot.name).font(.ui(size: TextSize.subhead, weight: .bold)).tracking(-0.2).lineLimit(1)
                 }
-                Text(summary).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(2)
+                Text(bot.summary).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
@@ -117,7 +109,6 @@ private struct BotCard: View {
         }
         .buttonStyle(.plain).pointerCursor()
         .contextMenu {
-            PinButton(bot: bot)
             Button("Edit…") { root.editor = .init(bot: bot) }
             if !bot.isMaster { Button("Delete…", role: .destructive) { root.confirmDelete = bot } }
         }
@@ -129,5 +120,15 @@ private struct BotCard: View {
         case "balanced": "Asks before anything big"
         default: bot.skills.contains("payments") ? "Just does it · asks before paying" : "Just does it"
         }
+    }
+}
+
+extension Bot {
+    /// What the bot is for, in one sentence: the first of its persona, minus a leading "You are X."
+    var summary: String {
+        if isMaster { return "Your main assistant. Picks the right helper for each job." }
+        let sentences = persona.split(separator: ".", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let useful = sentences.first { !$0.lowercased().hasPrefix("you are") } ?? sentences.first ?? ""
+        return useful.isEmpty ? "" : useful + "."
     }
 }
