@@ -294,10 +294,7 @@ struct ChatView: View {
     }
 
     private var subtitle: String {
-        if bot.isMaster {
-            let helpers = root.bots.filter { !$0.isMaster }.map(\.name)
-            return helpers.isEmpty ? "Your main assistant" : "Your main assistant · hands work to \(ListFormatter.localizedString(byJoining: helpers))"
-        }
+        if bot.isMaster { return "Your main assistant" }
         return bot.skills.isEmpty ? "Chat directly" : bot.skills.map(skillName).joined(separator: ", ")
     }
 
