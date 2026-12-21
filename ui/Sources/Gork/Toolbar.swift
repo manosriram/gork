@@ -176,7 +176,7 @@ struct Disc: View {
     var body: some View {
         let tone = Clay.tone(bot.tone, master: bot.isMaster)
         let waiting = root.waiting(bot.id), working = root.working.contains(bot.id)
-        AvatarView(bot: bot, size: disc ? size * 0.86 : size, working: working, waiting: waiting, blinkOnly: true)
+        AvatarView(bot: bot, size: disc ? size * 0.92 : size, working: working, waiting: waiting, blinkOnly: true)
             .frame(width: disc ? Self.width(size) : size, height: disc ? Self.height(size) : size)
             .background(disc ? Self.fill(tone, dark: t.isDark) : .clear, in: RoundedRectangle(cornerRadius: Self.radius(size)))
             .overlay(alignment: .bottomTrailing) {
@@ -189,7 +189,8 @@ struct Disc: View {
             }
     }
 
-    /// The tile for a face of `size`: 34 by 22 with 6pt corners at 30, as the design draws it.
+    /// The tile for a face of `size`: 34 by 22 with 6pt corners at 30, as the design draws it. The face inside is
+    /// drawn at 0.92 of `size`, which puts its type at the design's 8.2pt at 30, nearly filling the tile.
     static func width(_ size: CGFloat) -> CGFloat { (size * 34 / 30).rounded() }
     static func height(_ size: CGFloat) -> CGFloat { (size * 22 / 30).rounded() }
     static func radius(_ size: CGFloat) -> CGFloat { (size * 6 / 30).rounded() }
@@ -198,7 +199,7 @@ struct Disc: View {
     /// In dark mode, a faint wash of the bot's colour.
     static func fill(_ tone: Clay.Tone, dark: Bool) -> Color {
         if dark { return BracketFace.color(tone, dark: true).opacity(0.18) }
-        return Clay.mattes.contains { $0.hex == tone.hex } ? Color(hex: "#E6E6EA") : Color(hex: tone.stops[0])
+        return Clay.mattes.contains { $0.hex == tone.hex } ? Color(hex: "#ECECEE") : Color(hex: tone.stops[0])
     }
 }
 
