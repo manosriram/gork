@@ -155,25 +155,25 @@ struct PillButton: ButtonStyle {
     }
 }
 
-/// Soft toggle chip (skills, suggestions) with a status dot: on turns it pale blue.
+/// A pill chip (skills, examples, suggestions): white with a hairline; chosen, a pale blue with blue text and border.
 struct ChipButton: ButtonStyle {
     @Environment(\.theme) private var t
     var on = false
+    var height: CGFloat = 28
 
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
-            HStack(spacing: 7) {
-                Circle().fill(on ? t.accent : t.muted).frame(width: 7, height: 7).opacity(on ? 1 : 0.5)
-                configuration.label.lineLimit(1)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .font(.ui(size: TextSize.label, weight: .medium))
-            .padding(.leading, 11).padding(.trailing, 14)
-            .frame(height: 32)
-            .background(on ? t.accent.opacity(0.14) : configuration.isPressed || hover ? t.selected : t.soft, in: Capsule())
-            .foregroundStyle(on ? t.accent : t.ink)
-            .contentShape(Capsule())
-            .pointerCursor()
+            configuration.label
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .font(.ui(size: TextSize.meta, weight: .medium))
+                .padding(.horizontal, height < 28 ? 10 : 12)
+                .frame(height: height)
+                .background(on ? t.accent.opacity(t.isDark ? 0.22 : 0.1) : configuration.isPressed || hover ? t.soft : t.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? t.accent : t.line))
+                .foregroundStyle(on ? t.accent : t.ink)
+                .contentShape(Capsule())
+                .pointerCursor()
         }
     }
 }
@@ -407,13 +407,16 @@ struct Dropdown: View {
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(options.contains { $0.0 == selected } ? t.ink : t.muted)
                 Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.ui(size: TextSize.caption, weight: .semibold)).foregroundStyle(t.muted).accessibilityHidden(true)
+                // The Mac pop-up button's blue chevrons, so it reads as a menu at a glance.
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 18, height: 18).background(t.accent, in: RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
             }
-            .font(.ui(size: TextSize.body))
-            .padding(.horizontal, 12)
-            .frame(minHeight: ControlHeight.field)
-            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.md))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line))
+            .font(.ui(size: TextSize.label))
+            .padding(.leading, 10).padding(.trailing, 6)
+            .frame(height: 30)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
+            .shadow(color: .black.opacity(t.isDark ? 0 : 0.05), radius: 0.5, y: 1)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
