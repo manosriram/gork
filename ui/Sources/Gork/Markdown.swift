@@ -48,7 +48,7 @@ struct MarkdownText: View {
         var paras: [(NSMutableAttributedString, NSMutableParagraphStyle)] = []
         func add(_ s: NSMutableAttributedString, after: CGFloat = 10, _ style: (NSMutableParagraphStyle) -> Void = { _ in }) {
             let p = NSMutableParagraphStyle()
-            p.lineSpacing = 4
+            p.lineSpacing = 3
             p.paragraphSpacing = after
             style(p)
             paras.append((s, p))
@@ -61,16 +61,16 @@ struct MarkdownText: View {
         for b in blocks {
             switch b {
             case .paragraph(let s):
-                add(inline(s, size: TextSize.body, color: ink))
+                add(inline(s, size: TextSize.label, color: ink))
             case .heading(let level, let s):
                 add(inline(s, size: [20, 17, 15.5, 14.5][min(level, 4) - 1], weight: .bold, color: ink)) { $0.paragraphSpacingBefore = 4 }
             case .list(let items):
                 for (i, item) in items.enumerated() {
                     let indent = CGFloat(item.depth) * 18, hang = indent + 22
                     let line = NSMutableAttributedString(string: item.marker + "\t", attributes: [
-                        .font: NSFont.ui(size: TextSize.body, weight: item.marker == "•" ? .bold : .regular), .foregroundColor: muted,
+                        .font: NSFont.ui(size: TextSize.label, weight: item.marker == "•" ? .bold : .regular), .foregroundColor: muted,
                     ])
-                    line.append(inline(item.text, size: TextSize.body, color: ink))
+                    line.append(inline(item.text, size: TextSize.label, color: ink))
                     add(line, after: i == items.count - 1 ? 10 : 5) {
                         $0.firstLineHeadIndent = indent
                         $0.headIndent = hang
@@ -82,7 +82,7 @@ struct MarkdownText: View {
                 q.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
                 q.setBorderColor(NSColor(t.line), for: .minX)
                 q.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
-                add(inline(s, size: TextSize.body, color: muted)) { $0.textBlocks = [q] }
+                add(inline(s, size: TextSize.label, color: muted)) { $0.textBlocks = [q] }
             case .code(let s):
                 let c = box()
                 c.backgroundColor = NSColor(t.soft)

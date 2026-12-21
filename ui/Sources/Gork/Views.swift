@@ -3,13 +3,13 @@ import UniformTypeIdentifiers
 
 // MARK: - Chat
 
-/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 46pt avatar and its 12pt gap,
-/// and every card (commands, hand-offs, tasks, approvals) has the same width, padding and 36pt icon slot.
+/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 26pt face and its 10pt gap,
+/// and every card (commands, hand-offs, tasks, approvals) fills the rest of the 720 column, with the same padding and 36pt icon slot.
 enum Reply {
-    static let indent: CGFloat = 46 + 12
-    static let cardWidth: CGFloat = 540
+    static let indent: CGFloat = 26 + 10
+    static let cardWidth: CGFloat = 720 - indent
     static let icon: CGFloat = 36
-    static let gap: CGFloat = 12
+    static let gap: CGFloat = 10
     static let padH: CGFloat = 14
     static let padV: CGFloat = 12
 }
@@ -596,14 +596,14 @@ private struct MessageRow: View {
                         Spacer(minLength: 160)
                         TextAndTime {
                             Text(text)
-                                .font(.ui(size: TextSize.body))
-                                .lineSpacing(4)
+                                .font(.ui(size: TextSize.label))
+                                .lineSpacing(3)
                                 .textSelection(.enabled)
                             Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().opacity(0.72)
                         }
-                        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, time == nil ? 12 : 8)
+                        .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, time == nil ? 7 : 5)
                             // Grey, not the accent: blue is kept for the things you click.
-                            .background(t.selected, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
+                            .background(t.selected, in: RoundedRectangle(cornerRadius: 12))
                             .foregroundStyle(t.ink)
                     }
                 }
@@ -643,7 +643,7 @@ private struct MessageRow: View {
                     }
                     Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().foregroundStyle(t.muted)
                 }
-                Spacer(minLength: 80)
+                Spacer(minLength: 0)
             }
         }
     }
@@ -811,18 +811,19 @@ private struct Composer: View {
             }
             row
         }
-        .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(t.line))
-        .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 8, y: 2)
+        // A 40pt pill at one line (6 + 28 + 6); it grows into a rounded box as the text wraps.
+        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 6)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(t.line))
+        .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 1, y: 1)
     }
 
     private var row: some View {
-        HStack(alignment: .bottom, spacing: 10) {
+        HStack(alignment: .bottom, spacing: 6) {
             Button(action: pick) {
                 Image(systemName: "paperclip")
-                    .font(.ui(size: TextSize.lead, weight: .semibold))
-                    .frame(width: 34, height: 40)
+                    .font(.ui(size: TextSize.label, weight: .semibold))
+                    .frame(width: 28, height: 28)
                     .foregroundStyle(t.muted)
             }
             .buttonStyle(.plain).pointerCursor()
@@ -830,10 +831,10 @@ private struct Composer: View {
             .accessibilityLabel("Attach files")
             TextField("", text: text, prompt: Text(placeholder).foregroundStyle(t.muted), axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.ui(size: TextSize.lead))
+                .font(.ui(size: TextSize.label))
                 .foregroundStyle(t.ink)
                 .lineLimit(1...8)
-                .padding(.vertical, 10)
+                .padding(.vertical, 6)
                 .focused($focused)
                 .onSubmit { recalled = nil; send() }
                 .onKeyPress(.upArrow) { recall(-1) }
@@ -847,9 +848,9 @@ private struct Composer: View {
             // While a reply runs, the send button becomes Stop.
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
-                    .font(.ui(size: busy ? TextSize.label : TextSize.lead, weight: .bold))
-                    .frame(width: 34, height: 34)
-                    .background(busy ? t.ink : Color.accentColor, in: Circle())
+                    .font(.ui(size: busy ? TextSize.caption : TextSize.label, weight: .bold))
+                    .frame(width: 28, height: 28)
+                    .background(busy ? t.ink : t.accent, in: Circle())
                     .foregroundStyle(busy ? t.bg : .white)
             }
             .buttonStyle(.plain).pointerCursor()
