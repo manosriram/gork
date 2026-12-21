@@ -412,7 +412,7 @@ struct ChatView: View {
         }
         .dropFiles(attach: model.attach)
         // Tell the app which approvals this chat already shows (its own, streaming or not, and its hand-offs'),
-        // so the floating prompt doesn't ask twice.
+        // so the banner doesn't ask twice.
         .onChange(of: Set(root.approvals.filter { a in a.conversation_id == model.current || model.live.contains { $0.conversation_id == a.conversation_id } }.map(\.id)), initial: true) { _, ids in
             root.approvalsOnScreen = ids
         }
@@ -1118,64 +1118,28 @@ struct CommandText: View {
     }
 }
 
-/// Approvals waiting on you that aren't on screen (another chat, Bots, Tasks, Settings…): floating cards at the
-/// bottom right, so a bot never sits waiting unseen. Answer here, or jump to its chat.
-struct ApprovalPrompts: View {
-    @EnvironmentObject private var root: RootModel
-    @Environment(\.theme) private var t
-
-    var body: some View {
-        let waiting = root.approvals.filter { !root.approvalsOnScreen.contains($0.id) }
-        VStack(alignment: .trailing, spacing: 10) {
-            ForEach(waiting.suffix(3)) { a in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 10) {
-                        if let b = root.bot(a.bot_id) { AvatarView(bot: b, size: 30, waiting: true) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(a.bot_name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
-                            Text(a.reason.isEmpty ? "Wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(3)
-                        }
-                        Spacer(minLength: 0)
-                        Button { root.open(bot: a.bot_id, conversation: a.conversation_id) } label: { Image(systemName: "arrow.up.right") }
-                            .buttonStyle(IconButton()).help("Open its chat")
-                    }
-                    CommandText(command: a.command, email: a.kind != nil)
-                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
-                }
-                .padding(14)
-                .frame(width: 360, alignment: .leading)
-                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.attention.opacity(0.5)))
-                .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-            if waiting.count > 3 {
-                Text("+\(waiting.count - 3) more waiting").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
-            }
-        }
-        .padding(20)
-        .animation(.spring(duration: 0.3), value: waiting.map(\.id))
-    }
-}
-
 /// The chat's height and how far its bottom is below the view: enough to tell growth from the user scrolling.
 private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 
-/// Yes / no for a pending command or email action. Used in chat and in the floating prompts.
+/// Yes / no for a pending command or email action. Used in chat and in the asks banner.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     let id: String
     var kind: String?
     var options: [String]? = nil // a question: one button per choice
     var allowOther = false
+    var height: CGFloat = 32
+    /// The banner's one-line form: the no first and the yes on the right, as Mac dialogs order them, with short labels.
+    var short = false
     @State private var answered = false
     @State private var other = ""
 
     private var labels: (String, String) {
         switch kind {
-        case nil: return ("Run it", "Don't run")
+        case nil: return ("Run it", short ? "Don't" : "Don't run")
         case "handoff": return ("I'm done", "Cancel")
         case "payment": return ("Pay", "Don't pay")
+        case "email": return ("Send", "Don't send")
         default: return ("Approve", "Don't")
         }
     }
@@ -1209,15 +1173,16 @@ struct ApprovalButtons: View {
     }
 
     private var yesNo: some View {
-        HStack(spacing: 8) {
-            Button(labels.0) {
-                answered = true
-                guard kind == "payment" else { return root.answer(id, true) }
-                Task { // money: Touch ID first
-                    if await confirmWithTouchID("approve this payment") { root.answer(id, true) } else { answered = false }
-                }
-            }.buttonStyle(PrimaryButton(height: 32))
-            Button(labels.1) { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: 32))
+        let yes = Button(labels.0) {
+            answered = true
+            guard kind == "payment" else { return root.answer(id, true) }
+            Task { // money: Touch ID first
+                if await confirmWithTouchID("approve this payment") { root.answer(id, true) } else { answered = false }
+            }
+        }.buttonStyle(PrimaryButton(height: height))
+        let no = Button(labels.1) { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: height))
+        return HStack(spacing: 8) {
+            if short { no; yes } else { yes; no }
         }
         .disabled(answered)
     }

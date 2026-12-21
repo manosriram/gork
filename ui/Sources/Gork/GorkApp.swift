@@ -76,7 +76,7 @@ final class RootModel: ObservableObject {
     @Published var approvals: [Approval] = []
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
-    /// Approvals already on screen in the open chat: the floating prompt skips those.
+    /// Approvals already on screen in the open chat: the asks banner skips those.
     @Published var approvalsOnScreen: Set<String> = []
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
@@ -263,6 +263,8 @@ struct Shell: View {
         let t = Theme(dark: scheme == .dark)
         VStack(spacing: 0) {
             Toolbar().background(TallTitleBar())
+            // A bot waiting on your OK asks wherever you are, not only inside its chat.
+            AsksBanner()
             // Pages cross-fade; they don't slide, so the window stays calm.
             content
                 .id(root.route)
@@ -271,8 +273,6 @@ struct Shell: View {
                 .background(t.backdrop)
         }
         .animation(.easeOut(duration: 0.15), value: root.route)
-        // A bot waiting on your OK asks wherever you are, not only inside its chat.
-        .overlay(alignment: .bottomTrailing) { ApprovalPrompts() }
         // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "gork" else { return .systemAction }
