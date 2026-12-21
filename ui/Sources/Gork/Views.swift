@@ -305,7 +305,6 @@ struct ChatView: View {
         HStack(spacing: 0) {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(t.line).frame(height: 1)
             if model.incognito {
                 Label("Incognito: this chat isn't saved, and it's erased when you close it.", systemImage: "eye.slash")
                     .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
@@ -366,8 +365,8 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(.horizontal, 40).padding(.vertical, 28)
-                    .frame(maxWidth: 820)
+                    .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 28)
+                    .frame(maxWidth: 768) // a 720 column: about 75 characters a line at 13pt
                     .frame(maxWidth: .infinity)
                 }
                 .thinScrollbar() // drawn over the edge: a scroller gutter would shift messages off the composer's edges
@@ -405,8 +404,8 @@ struct ChatView: View {
                 }
                 Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
             }
-            .padding(.horizontal, 40).padding(.bottom, 24).padding(.top, 8)
-            .frame(maxWidth: 820)
+            .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
+            .frame(maxWidth: 768)
             .frame(maxWidth: .infinity)
         }
         }
@@ -449,39 +448,28 @@ struct ChatView: View {
         }
     }
 
+    /// One thin line above the chat: what the bot does, then its actions. The toolbar tab already says which bot this is.
     private var header: some View {
-        HStack(spacing: 12) {
-            // The avatar and name open the bot's settings, like the menu's Edit item.
-            Button { root.editor = .init(bot: bot) } label: {
-                AvatarView(bot: bot, size: 52, working: root.working.contains(bot.id), waiting: root.waiting(bot.id))
-            }
-            .buttonStyle(.plain).pointerCursor().help("Edit \(bot.name)").accessibilityLabel("Edit \(bot.name)")
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(bot.name).font(.ui(size: TextSize.subhead, weight: .bold)).lineLimit(1)
-                        .onTapGesture { root.editor = .init(bot: bot) }.pointerCursor().help("Edit \(bot.name)")
-                    if root.bot(bot.id)?.auto_mode == true {
-                        HStack(spacing: 3) {
-                            Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
-                            Text("Auto").font(.ui(size: TextSize.micro, weight: .semibold))
-                        }
-                        .frame(height: 18)
-                        .padding(.horizontal, 7)
-                        .background(Theme.attention.opacity(0.12), in: Capsule())
-                        .foregroundStyle(Color(hex: "#B8761F"))
-                        .fixedSize()
-                        .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
-                    }
+        HStack(spacing: 8) {
+            Text(subtitle).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                .help(subtitle)
+            if root.bot(bot.id)?.auto_mode == true {
+                HStack(spacing: 3) {
+                    Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
+                    Text("Auto").font(.ui(size: TextSize.micro, weight: .semibold))
                 }
-                .frame(height: 20)
-                Text(subtitle).font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).lineLimit(1)
+                .frame(height: 18)
+                .padding(.horizontal, 7)
+                .background(Theme.attention.opacity(0.12), in: Capsule())
+                .foregroundStyle(Color(hex: "#B8761F"))
+                .fixedSize()
+                .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
             }
-            .layoutPriority(1) // the name shortens before it disappears
             Spacer(minLength: 16)
             // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
             let chatPage = model.pageChat == model.current ? model.page : nil
-            Button(action: model.newChat) { GlyphView(glyph: .compose) }
-                .buttonStyle(IconButton()).help("New chat (⌘N)").accessibilityLabel("New chat").keyboardShortcut("n")
+            Button(action: model.newChat) { Label("New chat", systemImage: "square.and.pencil") }
+                .buttonStyle(PillButton()).help("New chat (⌘N)").keyboardShortcut("n")
             Menu {
                 Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.sending)
                 Menu("Past chats") {
@@ -510,7 +498,7 @@ struct ChatView: View {
                     }
             }
             .menuStyle(.button)
-            .buttonStyle(IconButton())
+            .buttonStyle(IconButton(size: 28))
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Incognito, past chats, browser, edit")
@@ -522,8 +510,8 @@ struct ChatView: View {
                     .disabled(model.sending).opacity(0).accessibilityHidden(true)
             }
         }
-        .padding(.leading, 28).padding(.trailing, 20)
-        .frame(height: 64)
+        .padding(.leading, 16).padding(.trailing, 12)
+        .frame(height: 36)
     }
 }
 
