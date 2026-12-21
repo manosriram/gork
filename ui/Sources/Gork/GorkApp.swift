@@ -16,7 +16,7 @@ struct GorkApp: App {
                 .onAppear(perform: applyAppearance)
                 .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
-                .frame(minWidth: 960, minHeight: 620)
+                .frame(minWidth: 760, minHeight: 560) // no side panels: the chat works down to here
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
@@ -70,15 +70,14 @@ final class RootModel: ObservableObject {
             if busy[bot]?.isEmpty == true { busy[bot] = nil }
         }
     }
-    /// Bumped whenever tasks change or run, so the Tasks page and Today panel reload.
+    /// Bumped whenever tasks change or run, so the Tasks page reloads.
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
     @Published var approvals: [Approval] = []
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
-    /// Approvals already on screen (in the open chat, or the Today panel): the floating prompt skips those.
+    /// Approvals already on screen in the open chat: the floating prompt skips those.
     @Published var approvalsOnScreen: Set<String> = []
-    @Published var todayOnScreen = false
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
     /// so the sidebar and other pages (which observe this model) don't redraw per word.
@@ -262,12 +261,16 @@ struct Shell: View {
 
     var body: some View {
         let t = Theme(dark: scheme == .dark)
-        HStack(spacing: 0) {
-            Sidebar()
+        VStack(spacing: 0) {
+            Toolbar().background(TallTitleBar())
+            // Pages cross-fade; they don't slide, so the window stays calm.
             content
+                .id(root.route)
+                .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(t.backdrop)
         }
+        .animation(.easeOut(duration: 0.15), value: root.route)
         // A bot waiting on your OK asks wherever you are, not only inside its chat.
         .overlay(alignment: .bottomTrailing) { ApprovalPrompts() }
         // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.
@@ -317,17 +320,7 @@ struct Shell: View {
         } else {
             switch root.route {
             case .home:
-                if let gork = root.master {
-                    // Today needs 290pt; below that the chat would be squeezed past its header and clip the whole window.
-                    GeometryReader { g in
-                        HStack(spacing: 0) {
-                            ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id)
-                            if g.size.width >= 920 { // its "Needs you" list answers approvals: no floating prompt then
-                                TodayPanel().onAppear { root.todayOnScreen = true }.onDisappear { root.todayOnScreen = false }
-                            }
-                        }
-                    }
-                }
+                if let gork = root.master { ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id) }
             case .tasks:
                 TasksPage()
             case .integrations:
@@ -360,210 +353,6 @@ private struct Unreachable: View {
             .padding(.top, 6)
         }
         .padding(40)
-    }
-}
-
-// MARK: - Sidebar
-
-private struct Sidebar: View {
-    @EnvironmentObject private var root: RootModel
-    @Environment(\.theme) private var t
-    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
-    @AppStorage("sidebarCollapsed") private var collapsed = false
-    @AppStorage(Pins.key) private var pinsRaw: String?
-
-    var body: some View {
-        VStack(alignment: collapsed ? .center : .leading, spacing: 0) {
-            let toggle = Button { withAnimation(.easeOut(duration: 0.2)) { collapsed.toggle() } } label: {
-                GlyphView(glyph: .sidebar, size: 17).foregroundStyle(t.muted).frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).pointerCursor()
-            .keyboardShortcut("\\", modifiers: .command)
-            .help(collapsed ? "Show sidebar (⌘\\)" : "Hide sidebar (⌘\\)")
-            .accessibilityLabel(collapsed ? "Show sidebar" : "Hide sidebar")
-            if collapsed {
-                VStack(spacing: 10) { GorkLogo(size: 44); toggle }.padding(.bottom, 14)
-            } else {
-                HStack(spacing: 10) {
-                    // Laid out in the nav icons' 36pt column (drawn a little wider), so the mark centres over the icons and the title starts where the labels do.
-                    GorkLogo(size: 44).frame(width: 36)
-                    Text("gork").font(.ui(size: TextSize.title, weight: .bold)).tracking(-0.3)
-                    Spacer(minLength: 0)
-                    toggle
-                }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 18)
-            }
-
-            VStack(spacing: 2) {
-                navRow("Home", icon: "house", on: root.route == .home) { root.route = .home }
-                navRow("Bots", icon: "square.grid.2x2", on: root.route == .bots) { root.route = .bots }
-                navRow("Tasks", icon: "checklist", on: root.route == .tasks) { root.route = .tasks }
-                navRow("Integrations", icon: "puzzlepiece.extension", on: root.route == .integrations) { root.route = .integrations }
-                navRow("Settings", icon: "gearshape", on: root.route == .settings) { root.route = .settings }
-            }
-
-            if collapsed {
-                Rectangle().fill(t.line).frame(width: 28, height: 1).padding(.vertical, 14)
-            } else {
-                SectionLabel("Pinned").padding(.horizontal, 6).frame(height: 20).padding(.top, 22).padding(.bottom, 8)
-            }
-
-            // Pinned bots, then any other bot that is working or waiting on you, so nothing that needs you is out of sight.
-            // The rest fold into one row that opens the Bots page.
-            let bots = root.bots.filter { !$0.isMaster }
-            let pinned = Pins.ids(pinsRaw, bots: bots)
-            let shown = pinned.compactMap { id in bots.first { $0.id == id } }
-                + bots.filter { !pinned.contains($0.id) && (root.working.contains($0.id) || root.waiting($0.id)) }
-            let rest = bots.filter { b in !shown.contains { $0.id == b.id } }
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(shown) { bot in botRow(bot) }
-                    if bots.isEmpty {
-                        Button { root.editor = .init(bot: nil) } label: {
-                            row(on: false, label: "New bot") {
-                                Image(systemName: "plus").frame(width: 36)
-                                if !collapsed { Text("New bot") }
-                            }
-                        }
-                        .buttonStyle(.plain).pointerCursor()
-                    } else if shown.isEmpty && !collapsed {
-                        Text("Right-click a bot to pin it here.")
-                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                            .padding(.horizontal, 6).padding(.bottom, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if !rest.isEmpty { moreRow(rest) }
-                }
-            }
-            .scrollIndicators(.never)
-
-            if collapsed {
-                Circle().fill(root.error == nil ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
-                    .help(root.error == nil ? "Connected to \(URL(string: serverURL)?.host() ?? serverURL)" : "Can't reach gorkd")
-            } else {
-                statusCard
-            }
-        }
-        .padding(.horizontal, collapsed ? 8 : 12)
-        .padding(.top, 44) // room for the window's traffic lights
-        .padding(.bottom, 16)
-        .frame(width: collapsed ? 64 : 240)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(t.sidebar)
-        .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
-    }
-
-    /// The bots that aren't pinned, as a stack of faces and a count. Opens the Bots page.
-    private func moreRow(_ rest: [Bot]) -> some View {
-        let label = "\(rest.count) more bot\(rest.count == 1 ? "" : "s")"
-        return Button { root.route = .bots } label: {
-            Hovering { hover in
-                HStack(spacing: 10) {
-                    if collapsed {
-                        Text("+\(rest.count)").font(.ui(size: TextSize.label, weight: .semibold))
-                    } else {
-                        // Side by side, not overlapped: an overlap hides each head's edge.
-                        HStack(spacing: 2) {
-                            ForEach(rest.prefix(3)) { bot in AvatarView(bot: bot, size: 22, idle: false) }
-                        }
-                        .padding(.leading, 4)
-                        Text(label).font(.ui(size: TextSize.label, weight: .medium))
-                        Spacer(minLength: 0)
-                    }
-                }
-                .foregroundStyle(t.ink)
-                .padding(.horizontal, collapsed ? 0 : 6)
-                .frame(height: collapsed ? 44 : 40)
-                .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
-                .background(hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
-                .overlay { if !collapsed { RoundedRectangle(cornerRadius: Radius.md).strokeBorder(t.line) } }
-                .contentShape(Rectangle())
-            }
-        }
-        .buttonStyle(.plain).pointerCursor()
-        .padding(.top, 8)
-        .help(collapsed ? label : "Show all bots")
-        .accessibilityLabel(label)
-    }
-
-    private func botRow(_ bot: Bot) -> some View {
-        Button { root.route(to: bot) } label: {
-            row(on: root.route == .chat(bot.id), label: bot.name, height: 40) {
-                let dot = Group {
-                    if root.waiting(bot.id) {
-                        Circle().fill(Theme.attention).frame(width: 7, height: 7).help("Waiting for you")
-                    } else if root.working.contains(bot.id) {
-                        BlinkDot()
-                    }
-                }
-                // Taller than the nav rows so the heads read; still the 36pt column, so names line up with the nav labels.
-                AvatarView(bot: bot, size: 38, working: root.working.contains(bot.id), waiting: root.waiting(bot.id), blinkOnly: true)
-                    .frame(width: 36, height: 38)
-                    .overlay(alignment: .topTrailing) { if collapsed { dot } }
-                if !collapsed {
-                    Text(bot.name).lineLimit(1)
-                    Spacer(minLength: 0)
-                    dot
-                }
-            }
-        }
-        .buttonStyle(.plain).pointerCursor()
-        .contextMenu {
-            PinButton(bot: bot)
-            Button("Edit…") { root.editor = .init(bot: bot) }
-            Button("Delete…", role: .destructive) { root.confirmDelete = bot }
-        }
-    }
-
-    private func navRow(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            row(on: on, label: title) {
-                Image(systemName: icon).font(.ui(size: TextSize.body)).foregroundStyle(on ? t.ink : t.muted).frame(width: 36)
-                if !collapsed {
-                    Text(title)
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .buttonStyle(.plain).pointerCursor()
-    }
-
-    private func row<C: View>(on: Bool, label: String, height: CGFloat = 36, @ViewBuilder _ content: () -> C) -> some View {
-        let inner = content()
-        return Hovering { hover in
-            HStack(spacing: 10) { inner }
-                .font(.ui(size: TextSize.body, weight: on ? .semibold : .medium))
-                .foregroundStyle(t.ink) // muted labels read washed out on the sidebar's grey; hover shows as the background
-                .padding(.horizontal, collapsed ? 0 : 6)
-                .frame(height: collapsed ? 44 : height)
-                .frame(maxWidth: .infinity, alignment: collapsed ? .center : .leading)
-                .help(collapsed ? label : "")
-                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
-                .contentShape(Rectangle())
-                .pointerCursor()
-        }
-    }
-
-    private var statusCard: some View {
-        let ok = root.error == nil
-        let busy = !root.working.isEmpty
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 8, height: 8)
-                Text(!ok ? "Can't reach gorkd" : busy ? "\(root.working.count) bot\(root.working.count == 1 ? "" : "s") working" : "All bots ready")
-                    .font(.ui(size: TextSize.label, weight: .semibold))
-            }
-            Text("Connected to \(URL(string: serverURL)?.host() ?? serverURL)")
-                .font(.ui(size: TextSize.meta))
-                .foregroundStyle(t.muted)
-                .lineLimit(1)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(t.line))
-        .padding(.top, 12)
     }
 }
 
@@ -614,34 +403,5 @@ struct BlinkDot: View {
             .opacity(dim ? 0.25 : 1)
             .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dim)
             .onAppear { dim = true }
-    }
-}
-
-/// Bots pinned to the sidebar, by id, in the order they were pinned. Kept on this Mac only.
-/// Never set yet: the first three bots, so a new sidebar isn't empty.
-enum Pins {
-    static let key = "pinnedBots"
-    static func ids(_ raw: String?, bots: [Bot]) -> [String] {
-        guard let raw else { return bots.prefix(3).map(\.id) }
-        return raw.split(separator: ",").map(String.init)
-    }
-}
-
-/// "Pin to sidebar" or "Unpin", for a bot's context menu.
-struct PinButton: View {
-    @EnvironmentObject private var root: RootModel
-    @AppStorage(Pins.key) private var raw: String?
-    let bot: Bot
-
-    var body: some View {
-        if !bot.isMaster {
-            let bots = root.bots.filter { !$0.isMaster }
-            var ids = Pins.ids(raw, bots: bots).filter { id in bots.contains { $0.id == id } } // drops deleted bots
-            let pinned = ids.contains(bot.id)
-            Button(pinned ? "Unpin from sidebar" : "Pin to sidebar") {
-                if pinned { ids.removeAll { $0 == bot.id } } else { ids.append(bot.id) }
-                raw = ids.joined(separator: ",")
-            }
-        }
     }
 }

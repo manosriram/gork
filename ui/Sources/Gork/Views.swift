@@ -342,7 +342,7 @@ struct ChatView: View {
                         if !model.sending, let cur = model.current, let h = helpers.live[cur] {
                             MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
                         }
-                        // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here, not only on Today.
+                        // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here too.
                         if model.current != nil {
                             ForEach(approvalsHere) { a in
                                 VStack(alignment: .leading, spacing: 8) {
@@ -524,7 +524,6 @@ struct ChatView: View {
         }
         .padding(.leading, 28).padding(.trailing, 20)
         .frame(height: 64)
-        .padding(.top, 8) // title-bar strip
     }
 }
 
@@ -1126,7 +1125,7 @@ struct ApprovalPrompts: View {
     @Environment(\.theme) private var t
 
     var body: some View {
-        let waiting = root.approvals.filter { !root.approvalsOnScreen.contains($0.id) && !root.todayOnScreen }
+        let waiting = root.approvals.filter { !root.approvalsOnScreen.contains($0.id) }
         VStack(alignment: .trailing, spacing: 10) {
             ForEach(waiting.suffix(3)) { a in
                 VStack(alignment: .leading, spacing: 10) {
@@ -1151,7 +1150,7 @@ struct ApprovalPrompts: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             if waiting.count > 3 {
-                Text("+\(waiting.count - 3) more waiting · see Today").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
+                Text("+\(waiting.count - 3) more waiting").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
             }
         }
         .padding(20)
@@ -1162,7 +1161,7 @@ struct ApprovalPrompts: View {
 /// The chat's height and how far its bottom is below the view: enough to tell growth from the user scrolling.
 private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 
-/// Yes / no for a pending command or email action. Used in chat and in the Today panel.
+/// Yes / no for a pending command or email action. Used in chat and in the floating prompts.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     let id: String

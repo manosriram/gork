@@ -203,11 +203,6 @@ struct GorkTask: Codable, Hashable, Identifiable {
     var finished: Bool { cron == nil && next_run_at == nil && last != nil }
 }
 
-struct Today: Codable {
-    let upcoming: [GorkTask]
-    let done: [TaskRun]
-}
-
 /// One event from GET /api/events.
 struct GorkEvent: Decodable {
     let type: String // task_run | task_progress | tasks_changed | approval | approval_done
