@@ -602,8 +602,9 @@ private struct MessageRow: View {
                             Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().opacity(0.72)
                         }
                         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, time == nil ? 12 : 8)
-                            .background(t.accent, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
-                            .foregroundStyle(t.onAccent)
+                            // Grey, not the accent: blue is kept for the things you click.
+                            .background(t.selected, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
+                            .foregroundStyle(t.ink)
                     }
                 }
             }

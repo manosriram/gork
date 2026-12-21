@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Graphite: near-black (or cool off-white) grounds, hairline borders, monochrome buttons.
-/// Colour comes from the bots' block characters, not the chrome.
+/// Graphite: near-black (or cool off-white) grounds and hairline borders. Colour comes from the bots' faces;
+/// the one blue accent marks what you can click (filled buttons, switches, chosen chips).
 struct Theme {
     let bg, sidebar, line, card, soft, panel, ink, muted, accent, warn, selected: Color
     let isDark: Bool
@@ -11,19 +11,19 @@ struct Theme {
         if dark {
             bg = Color(hex: "#111113"); sidebar = Color(hex: "#0C0C0E"); line = Color(hex: "#26262B"); card = Color(hex: "#18181B")
             soft = Color(hex: "#202024"); panel = Color(hex: "#141417"); ink = Color(hex: "#F4F4F5"); muted = Color(hex: "#9C9CA4")
-            warn = Color(hex: "#2B2618"); selected = Color(hex: "#26262B"); accent = Color(hex: "#F4F4F5")
+            warn = Color(hex: "#2B2618"); selected = Color(hex: "#26262B"); accent = Color(hex: "#0A6CDB")
         } else {
             bg = Color(hex: "#F7F7F8"); sidebar = Color(hex: "#EEEEF0"); line = Color(hex: "#E1E1E5"); card = .white
             soft = Color(hex: "#F0F0F2"); panel = Color(hex: "#F3F3F5"); ink = Color(hex: "#141416"); muted = Color(hex: "#6C6C74")
-            warn = Color(hex: "#FFF6E5"); selected = Color(hex: "#E6E6EA"); accent = Color(hex: "#141416")
+            warn = Color(hex: "#FFF6E5"); selected = Color(hex: "#E6E6EA"); accent = Color(hex: "#0A6CDB")
         }
     }
 
     /// Status colours, the same in both modes: running/connected, needs you (approvals, warnings), failed/destructive.
     static let ok = Color(hex: "#2F9E44"), attention = Color(hex: "#D08A2E"), danger = Color(hex: "#E03131")
 
-    /// Text on top of the accent color.
-    var onAccent: Color { isDark ? Color(hex: "#111113") : .white }
+    /// Text on top of the accent colour. The blue is a touch darker than the Mac's own, so white on it passes 4.5:1.
+    var onAccent: Color { .white }
     /// The page ground: a soft vertical fall-off rather than a flat fill.
     var backdrop: LinearGradient {
         LinearGradient(colors: isDark ? [Color(hex: "#18181B"), Color(hex: "#0D0D0F")] : [Color(hex: "#FBFBFC"), Color(hex: "#F0F0F2")], startPoint: .top, endPoint: .bottom)
@@ -154,7 +154,7 @@ struct PillButton: ButtonStyle {
     }
 }
 
-/// Soft toggle chip (skills, suggestions) with a status dot: on turns it green.
+/// Soft toggle chip (skills, suggestions) with a status dot: on turns it pale blue.
 struct ChipButton: ButtonStyle {
     @Environment(\.theme) private var t
     var on = false
@@ -162,15 +162,15 @@ struct ChipButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Hovering { hover in
             HStack(spacing: 7) {
-                Circle().fill(on ? Theme.ok : t.muted).frame(width: 7, height: 7).opacity(on ? 1 : 0.5)
+                Circle().fill(on ? t.accent : t.muted).frame(width: 7, height: 7).opacity(on ? 1 : 0.5)
                 configuration.label.lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
             .font(.ui(size: TextSize.label, weight: .medium))
             .padding(.leading, 11).padding(.trailing, 14)
             .frame(height: 32)
-            .background(on ? Theme.ok.opacity(0.16) : configuration.isPressed || hover ? t.selected : t.soft, in: Capsule())
-            .foregroundStyle(t.ink)
+            .background(on ? t.accent.opacity(0.14) : configuration.isPressed || hover ? t.selected : t.soft, in: Capsule())
+            .foregroundStyle(on ? t.accent : t.ink)
             .contentShape(Capsule())
             .pointerCursor()
         }
