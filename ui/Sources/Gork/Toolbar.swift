@@ -9,7 +9,6 @@ struct Toolbar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("appearance") private var appearance = "system"
-    @AppStorage(Recent.key) private var recentRaw = ""
     @Namespace private var pill
     @State private var moreOpen = false
 
@@ -43,26 +42,16 @@ struct Toolbar: View {
         .frame(height: 60)
         .background(t.sidebar)
         .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
-        .onChange(of: root.route, initial: true) {
-            if case .chat(let id) = root.route { recentRaw = Recent.bump(id, in: recentRaw) }
-        }
     }
 
-    /// Gork first, then the bots in the order you last used them. A bot that needs you takes the last tab
-    /// until you answer, so an approval never hides in More.
+    /// Gork first, then the bots in their fixed order, so a tab is always where you left it.
+    /// A hidden bot that needs you puts an amber dot on More instead of moving into the tabs.
     private func split() -> (tabs: [Bot], rest: [Bot]) {
         let others = root.bots.filter { !$0.isMaster }
-        let recent = recentRaw.split(separator: ",").map(String.init)
-        let ordered = recent.compactMap { id in others.first { $0.id == id } } + others.filter { !recent.contains($0.id) }
         let room = Self.maxTabs - (root.master == nil ? 0 : 1)
-        var shown = Array(ordered.prefix(room))
-        if ordered.count > room, !shown.contains(where: { root.waiting($0.id) }),
-           let asking = ordered.dropFirst(room).first(where: { root.waiting($0.id) }) {
-            shown[shown.count - 1] = asking
-        }
-        if ordered.count == room + 1 { shown = ordered } // More for a single bot would only hide it
-        let rest = ordered.filter { b in !shown.contains { $0.id == b.id } }
-        return ((root.master.map { [$0] } ?? []) + shown, rest)
+        // More for a single bot would only hide it.
+        let shown = others.count == room + 1 ? others : Array(others.prefix(room))
+        return ((root.master.map { [$0] } ?? []) + shown, Array(others.dropFirst(shown.count)))
     }
 
     private func isOn(_ bot: Bot) -> Bool { bot.isMaster ? root.route == .home : root.route == .chat(bot.id) }
@@ -99,9 +88,16 @@ struct Toolbar: View {
             Hovering { hover in
                 VStack(spacing: 2) {
                     Text("+\(rest.count)").font(.ui(size: TextSize.meta, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(t.card, in: Circle())
-                        .overlay(Circle().strokeBorder(t.line))
+                        .frame(width: Disc.width(30), height: Disc.height(30))
+                        .background(t.card, in: RoundedRectangle(cornerRadius: Disc.radius(30)))
+                        .overlay(RoundedRectangle(cornerRadius: Disc.radius(30)).strokeBorder(t.line))
+                        .overlay(alignment: .bottomTrailing) {
+                            if rest.contains(where: { root.waiting($0.id) }) {
+                                Circle().fill(Theme.attention).frame(width: 8, height: 8)
+                                    .overlay(Circle().strokeBorder(t.sidebar, lineWidth: 2).padding(-2))
+                                    .offset(x: 1, y: 1)
+                            }
+                        }
                     Text("More").font(.ui(size: TextSize.caption, weight: .medium)).lineLimit(1)
                 }
                 .frame(width: 60, height: 50)
@@ -111,10 +107,10 @@ struct Toolbar: View {
         }
         .buttonStyle(.plain).pointerCursor()
         .help("\(rest.count) more bots")
-        .accessibilityLabel("\(rest.count) more bots")
+        .accessibilityLabel(rest.contains { root.waiting($0.id) } ? "\(rest.count) more bots, one needs you" : "\(rest.count) more bots")
         .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
             MoreBots(bots: rest) { bot in moreOpen = false; root.route(to: bot) }
-                .environment(\.theme, t)
+                .environment(\.theme, t).environmentObject(root)
         }
     }
 
@@ -167,7 +163,8 @@ private struct TabBackground: View {
     }
 }
 
-/// A bot's face on a pale disc of its colour, with a dot when it's working (green) or needs you (amber).
+/// A bot's face on a pale tile of its colour, with a dot when it's working (green) or needs you (amber).
+/// The tile is a short rounded rectangle, the face's own shape, so there's no empty band above and below it.
 struct Disc: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -180,8 +177,8 @@ struct Disc: View {
         let tone = Clay.tone(bot.tone, master: bot.isMaster)
         let waiting = root.waiting(bot.id), working = root.working.contains(bot.id)
         AvatarView(bot: bot, size: disc ? size * 0.86 : size, working: working, waiting: waiting, blinkOnly: true)
-            .frame(width: size, height: size)
-            .background(disc ? Self.fill(tone, dark: t.isDark) : .clear, in: Circle())
+            .frame(width: disc ? Self.width(size) : size, height: disc ? Self.height(size) : size)
+            .background(disc ? Self.fill(tone, dark: t.isDark) : .clear, in: RoundedRectangle(cornerRadius: Self.radius(size)))
             .overlay(alignment: .bottomTrailing) {
                 if waiting || working {
                     Circle().fill(waiting ? Theme.attention : Theme.ok)
@@ -191,6 +188,11 @@ struct Disc: View {
                 }
             }
     }
+
+    /// The tile for a face of `size`: 34 by 22 with 6pt corners at 30, as the design draws it.
+    static func width(_ size: CGFloat) -> CGFloat { (size * 34 / 30).rounded() }
+    static func height(_ size: CGFloat) -> CGFloat { (size * 22 / 30).rounded() }
+    static func radius(_ size: CGFloat) -> CGFloat { (size * 6 / 30).rounded() }
 
     /// The palest stop of the tone, so the chrome stays calm. The dark mattes have no pale stop: a light grey instead.
     /// In dark mode, a faint wash of the bot's colour.
@@ -222,7 +224,7 @@ private struct MoreBots: View {
                         Button { open(bot) } label: {
                             Hovering { hover in
                                 HStack(spacing: 10) {
-                                    AvatarView(bot: bot, size: 24, idle: false)
+                                    Disc(bot: bot, size: 26)
                                     Text(bot.name).font(.ui(size: TextSize.label, weight: .medium)).foregroundStyle(t.ink)
                                     Text(bot.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                                     Spacer(minLength: 0)
@@ -245,14 +247,6 @@ private struct MoreBots: View {
         .padding(8)
         .frame(width: 300)
         .onAppear { focused = true }
-    }
-}
-
-/// The bots you opened, most recent first, by id. Kept on this Mac only; the toolbar orders its tabs by it.
-enum Recent {
-    static let key = "recentBots"
-    static func bump(_ id: String, in raw: String) -> String {
-        ([id] + raw.split(separator: ",").map(String.init).filter { $0 != id }).prefix(50).joined(separator: ",")
     }
 }
 
