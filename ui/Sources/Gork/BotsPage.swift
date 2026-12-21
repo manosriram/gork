@@ -17,6 +17,7 @@ struct BotsPage: View {
                     Button { root.editor = .init(bot: nil) } label: { Label("New bot", systemImage: "plus") }
                         .buttonStyle(PrimaryButton(height: 28))
                 }
+                .frame(height: 28)
                 .padding(.top, 20)
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 Grid(horizontalSpacing: 12, verticalSpacing: 12) {
