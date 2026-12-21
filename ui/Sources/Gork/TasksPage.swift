@@ -176,6 +176,7 @@ struct TasksPage: View {
                 .buttonStyle(SecondaryButton(height: 28))
                 .help("Tasks are made by asking: this opens Gork's chat to describe one")
         }
+        .frame(height: 28) // the same header row on every page, so titles don't shift between tabs
         .padding(.top, 20)
     }
 

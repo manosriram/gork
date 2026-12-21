@@ -28,7 +28,7 @@ struct IntegrationsPage: View {
         let sorted = items.filter { $0.status != "off" } + items.filter { $0.status == "off" }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).padding(.top, 20)
+                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).frame(height: 28).padding(.top, 20)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
                 }
