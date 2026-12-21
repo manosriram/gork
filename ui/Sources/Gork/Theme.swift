@@ -191,11 +191,11 @@ struct SwitchStyle: ToggleStyle {
             Capsule()
                 .fill(configuration.isOn ? t.accent : t.selected)
                 .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : t.line))
-                .frame(width: 34, height: 20)
+                .frame(width: 30, height: 18)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(configuration.isOn ? t.onAccent : t.isDark ? t.muted : t.card)
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
-                        .padding(2.5)
+                        .padding(2)
                 }
                 .animation(Motion.appear, value: configuration.isOn)
                 .opacity(enabled ? 1 : 0.45)
