@@ -173,18 +173,20 @@ struct Disc: View {
     @Environment(\.theme) private var t
     let bot: Bot
     var size: CGFloat
+    /// Off: the face alone, on a card (the dot still shows).
+    var disc = true
 
     var body: some View {
         let tone = Clay.tone(bot.tone, master: bot.isMaster)
         let waiting = root.waiting(bot.id), working = root.working.contains(bot.id)
-        AvatarView(bot: bot, size: size * 0.86, working: working, waiting: waiting, blinkOnly: true)
+        AvatarView(bot: bot, size: disc ? size * 0.86 : size, working: working, waiting: waiting, blinkOnly: true)
             .frame(width: size, height: size)
-            .background(Self.fill(tone, dark: t.isDark), in: Circle())
+            .background(disc ? Self.fill(tone, dark: t.isDark) : .clear, in: Circle())
             .overlay(alignment: .bottomTrailing) {
                 if waiting || working {
                     Circle().fill(waiting ? Theme.attention : Theme.ok)
                         .frame(width: 8, height: 8)
-                        .overlay(Circle().strokeBorder(t.sidebar, lineWidth: 2).padding(-2))
+                        .overlay(Circle().strokeBorder(disc ? t.sidebar : t.card, lineWidth: 2).padding(-2))
                         .offset(x: 1, y: 1)
                 }
             }
@@ -222,7 +224,7 @@ private struct MoreBots: View {
                                 HStack(spacing: 10) {
                                     AvatarView(bot: bot, size: 24, idle: false)
                                     Text(bot.name).font(.ui(size: TextSize.label, weight: .medium)).foregroundStyle(t.ink)
-                                    Text(bot.summary).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                                    Text(bot.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 8)

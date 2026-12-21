@@ -355,8 +355,8 @@ struct Tag: View {
         Text(text)
             .font(.ui(size: TextSize.meta, weight: .medium))
             .lineLimit(1).fixedSize() // a tag is one word or two: never broken mid-word
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
+            .padding(.horizontal, 7).frame(height: 20)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 4))
             .foregroundStyle(t.muted)
     }
 }
