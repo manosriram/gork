@@ -3,10 +3,10 @@ import UniformTypeIdentifiers
 
 // MARK: - Chat
 
-/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 26pt face and its 10pt gap,
+/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 32pt face and its 10pt gap,
 /// and every card (commands, hand-offs, tasks, approvals) fills the rest of the 720 column, with the same padding and 36pt icon slot.
 enum Reply {
-    static let indent: CGFloat = 26 + 10
+    static let indent: CGFloat = 32 + 10
     static let cardWidth: CGFloat = 720 - indent
     static let icon: CGFloat = 36
     static let gap: CGFloat = 10
