@@ -465,8 +465,11 @@ private struct TaskPrompt: View {
 
 // MARK: - Schedule editor
 
+/// When a task runs, in a small sheet: repeats or once, how often, which days, what time,
+/// and a sentence saying what that comes to, so nobody has to read the controls back.
 struct ScheduleEditor: View {
-    enum Freq: String, CaseIterable { case daily = "Every day", weekdays = "Weekdays", weekly = "Weekly", monthly = "Monthly", custom = "Custom" }
+    /// Custom shows only for a schedule these can't express (a cron line set by a bot), so it can be kept or edited.
+    enum Freq: String { case hourly = "Hourly", daily = "Daily", weekly = "Weekly", monthly = "Monthly", custom = "Custom" }
 
     @Environment(\.theme) private var t
     let task: GorkTask
@@ -475,12 +478,14 @@ struct ScheduleEditor: View {
     @State private var repeats: Bool
     @State private var freq: Freq = .daily
     @State private var time: Date
+    /// Cron weekdays: 0 is Sunday.
     @State private var days: Set<Int> = [1]
     @State private var dayOfMonth = 1
     @State private var custom: String
     @State private var once: Date
     @State private var error: String?
     @State private var saving = false
+    private let hadCustom: Bool
 
     init(task: GorkTask, done: @escaping (Bool) -> Void) {
         self.task = task
@@ -489,20 +494,24 @@ struct ScheduleEditor: View {
         _custom = State(initialValue: task.cron ?? "0 9 * * *")
         _once = State(initialValue: task.run_at.map(date).flatMap { $0 > Date() ? $0 : nil } ?? Date().addingTimeInterval(3600))
         var t = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
+        var f = Freq.daily
         // Pre-fill from the current cron when it's one of the simple shapes.
-        if let parts = task.cron?.split(separator: " ").map(String.init), parts.count == 5,
-           let m = Int(parts[0]), let h = Int(parts[1]) {
-            t = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date())!
-            let (dom, mon, dow) = (parts[2], parts[3], parts[4])
-            if dom == "*" && mon == "*" && dow == "*" { _freq = State(initialValue: .daily) }
-            else if dom == "*" && mon == "*" && dow == "1-5" { _freq = State(initialValue: .weekdays) }
-            else if dom == "*" && mon == "*", case let list = dow.split(separator: ",").compactMap({ Int($0) }), !list.isEmpty, list.count == dow.split(separator: ",").count {
-                _freq = State(initialValue: .weekly); _days = State(initialValue: Set(list.map { $0 % 7 }))
-            } else if let d = Int(dom), mon == "*", dow == "*" { _freq = State(initialValue: .monthly); _dayOfMonth = State(initialValue: d) }
-            else { _freq = State(initialValue: .custom) }
+        if let parts = task.cron?.split(separator: " ").map(String.init), parts.count == 5, let m = Int(parts[0]) {
+            let (h, dom, mon, dow) = (parts[1], parts[2], parts[3], parts[4])
+            t = Calendar.current.date(bySettingHour: Int(h) ?? 9, minute: m, second: 0, of: Date())!
+            let list = dow == "1-5" ? [1, 2, 3, 4, 5] : dow.split(separator: ",").compactMap { Int($0) }
+            if h == "*" && dom == "*" && mon == "*" && dow == "*" { f = .hourly }
+            else if Int(h) == nil || mon != "*" { f = .custom }
+            else if dom == "*" && dow == "*" { f = .daily }
+            else if dom == "*", !list.isEmpty, dow == "1-5" || list.count == dow.split(separator: ",").count {
+                f = .weekly; _days = State(initialValue: Set(list.map { $0 % 7 }))
+            } else if let d = Int(dom), dow == "*" { f = .monthly; _dayOfMonth = State(initialValue: d) }
+            else { f = .custom }
         } else if task.cron != nil {
-            _freq = State(initialValue: .custom)
+            f = .custom
         }
+        _freq = State(initialValue: f)
+        hadCustom = f == .custom
         _time = State(initialValue: t)
     }
 
@@ -510,74 +519,121 @@ struct ScheduleEditor: View {
         let c = Calendar.current.dateComponents([.hour, .minute], from: time)
         let (h, m) = (c.hour ?? 9, c.minute ?? 0)
         switch freq {
+        case .hourly: return "\(m) * * * *"
         case .daily: return "\(m) \(h) * * *"
-        case .weekdays: return "\(m) \(h) * * 1-5"
-        case .weekly: return "\(m) \(h) * * \(days.sorted().map(String.init).joined(separator: ","))"
+        case .weekly: return "\(m) \(h) * * \(days == [1, 2, 3, 4, 5] ? "1-5" : days.sorted().map(String.init).joined(separator: ","))"
         case .monthly: return "\(m) \(h) \(dayOfMonth) * *"
         case .custom: return custom.trimmingCharacters(in: .whitespaces)
         }
     }
 
+    /// The schedule in words, from the controls as they are now.
+    private var summary: String {
+        let at = time.formatted(date: .omitted, time: .shortened)
+        guard repeats else { return "Once, \(once.formatted(date: .abbreviated, time: .shortened))." }
+        switch freq {
+        case .hourly:
+            let m = Calendar.current.component(.minute, from: time)
+            return m == 0 ? "Every hour, on the hour." : "Every hour at \(m) past."
+        case .daily: return "Every day at \(at)."
+        case .weekly:
+            if days == [1, 2, 3, 4, 5] { return "Every weekday at \(at)." }
+            if days == [0, 6] { return "Every weekend at \(at)." }
+            if days.count == 7 { return "Every day at \(at)." }
+            let names = days.sorted { ($0 + 6) % 7 < ($1 + 6) % 7 }.map { Calendar.current.weekdaySymbols[$0] }
+            return "Every \(ListFormatter.localizedString(byJoining: names)) at \(at)."
+        case .monthly:
+            return "On day \(dayOfMonth) of every month at \(at)."
+        case .custom: return "Runs on the cron line “\(cron)”."
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Edit schedule").font(.ui(size: TextSize.title, weight: .bold))
-            Text(task.title).font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+        VStack(spacing: 0) {
+            Text("Schedule for \(task.title)").font(.ui(size: TextSize.subhead, weight: .semibold)).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 14)
+                .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
 
-            HStack(spacing: 4) {
-                ForEach([(true, "Repeats"), (false, "One time")], id: \.0) { value, label in
-                    Button(label) { repeats = value }.buttonStyle(ChipButton(on: repeats == value))
-                }
-            }
-
-            if repeats {
-                Dropdown(options: Freq.allCases.map { ($0.rawValue, $0.rawValue) }, selected: freq.rawValue) { freq = Freq(rawValue: $0)! }
-                if freq == .weekly {
-                    HStack(spacing: 6) {
-                        ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { i, d in
-                            Text(d).font(.ui(size: TextSize.label, weight: .semibold))
-                                .frame(width: 34, height: 34)
-                                .background(days.contains(i) ? t.accent : t.card, in: Circle())
-                                .overlay(Circle().strokeBorder(days.contains(i) ? .clear : t.line))
-                                .foregroundStyle(days.contains(i) ? t.onAccent : t.ink)
-                                .contentShape(Circle())
-                                .pointerCursor()
-                                .onTapGesture { if days.contains(i) { if days.count > 1 { days.remove(i) } } else { days.insert(i) } }
-                                .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+            VStack(alignment: .leading, spacing: 14) {
+                Segmented(options: [("repeats", "Repeats"), ("once", "Once")],
+                          selected: Binding(get: { repeats ? "repeats" : "once" }, set: { repeats = $0 == "repeats" })).fixedSize()
+                if repeats {
+                    field("How often") {
+                        let options: [Freq] = [.hourly, .daily, .weekly, .monthly] + (hadCustom ? [.custom] : [])
+                        Segmented(options: options.map { ($0.rawValue, $0.rawValue) },
+                                  selected: Binding(get: { freq.rawValue }, set: { freq = Freq(rawValue: $0)! })).fixedSize()
+                    }
+                    if freq == .weekly {
+                        field("On") {
+                            HStack(spacing: 6) {
+                                // Monday first, as a week is read.
+                                ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { i in
+                                    let on = days.contains(i)
+                                    Button { if on { if days.count > 1 { days.remove(i) } } else { days.insert(i) } } label: {
+                                        Text(Calendar.current.veryShortWeekdaySymbols[i]).font(.ui(size: TextSize.meta, weight: .medium))
+                                            .frame(width: 32, height: 32)
+                                            .background(on ? t.accent.opacity(t.isDark ? 0.22 : 0.1) : t.card, in: Circle())
+                                            .overlay(Circle().strokeBorder(on ? t.accent : t.line))
+                                            .foregroundStyle(on ? t.accent : t.ink)
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(.plain).pointerCursor()
+                                    .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
                         }
                     }
-                }
-                if freq == .monthly {
-                    HStack {
-                        Text("Day of the month").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                        NumberStepper(value: $dayOfMonth, range: 1...28)
+                    if freq == .monthly {
+                        field("Day of the month") { NumberStepper(value: $dayOfMonth, range: 1...28) }
                     }
-                }
-                if freq == .custom {
-                    FieldBox { TextField("", text: $custom, prompt: Text("minute hour day month weekday").foregroundStyle(t.muted)) }
-                    Text("A cron line, e.g. “0 9 * * 1” = Mondays at 9:00.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    if freq == .custom {
+                        field("Cron line") {
+                            TextField("", text: $custom, prompt: Text("minute hour day month weekday"))
+                                .textFieldStyle(.roundedBorder).font(.code(size: TextSize.label))
+                        }
+                    } else if freq == .hourly {
+                        field("Minutes past the hour") {
+                            NumberStepper(value: Binding(get: { Calendar.current.component(.minute, from: time) },
+                                                         set: { time = Calendar.current.date(bySetting: .minute, value: $0, of: time) ?? time }), range: 0...59)
+                        }
+                    } else {
+                        field("At") {
+                            DatePicker("", selection: $time, displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+                        }
+                    }
                 } else {
-                    HStack {
-                        Text("At").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                        DatePicker("", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
-                    }
+                    DatePicker("", selection: $once, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                        .datePickerStyle(.graphical).labelsHidden()
                 }
-            } else {
-                DatePicker("", selection: $once, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.graphical).labelsHidden()
+                Text(summary).font(.ui(size: TextSize.label)).lineSpacing(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
+                if let error { Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).textSelection(.enabled) }
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let error { Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).textSelection(.enabled) }
-
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Spacer()
-                Button("Cancel") { done(false) }.buttonStyle(SecondaryButton(height: 38)).keyboardShortcut(.cancelAction)
-                Button("Save") { Task { await save() } }.buttonStyle(PrimaryButton(height: 38)).keyboardShortcut(.defaultAction).disabled(saving)
+                Button("Cancel") { done(false) }.buttonStyle(SecondaryButton(height: 28)).keyboardShortcut(.cancelAction)
+                Button("Save") { Task { await save() } }.buttonStyle(PrimaryButton(height: 28)).keyboardShortcut(.defaultAction).disabled(saving)
             }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
         }
-        .padding(26)
-        .frame(width: 440)
-        .background(t.bg)
+        .frame(width: 420)
+        .background(t.card)
         .foregroundStyle(t.ink)
+    }
+
+    private func field<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.ui(size: TextSize.meta, weight: .medium))
+            content()
+        }
     }
 
     private func save() async {
