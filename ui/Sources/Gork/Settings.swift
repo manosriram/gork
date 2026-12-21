@@ -35,61 +35,172 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-struct SettingsPage: View {
+/// Settings is its own window, opened with ⌘, or the toolbar's gear, with icon tabs on top as Mac apps do it.
+/// It is for this Mac app; the AI model, accounts and connected services are in Integrations.
+struct SettingsWindow: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = Theme(dark: scheme == .dark)
+        TabView {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            ServerSettings().tabItem { Label("Server", systemImage: "server.rack") }
+            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "command") }
+        }
+        .frame(width: 620)
+        .foregroundStyle(t.ink)
+        .tint(t.accent)
+        .environment(\.theme, t)
+    }
+}
+
+private struct GeneralSettings: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
-    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
     @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Settings").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.6)
-                    Text("This Mac app. The AI model, accounts and connected services are in Integrations.")
-                        .font(.ui(size: TextSize.lead)).foregroundStyle(t.muted)
+        SettingsForm {
+            SettingsGroup("Appearance") {
+                SettingsRow("Theme") {
+                    Segmented(options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], selected: $appearance)
                 }
-                .textSelection(.enabled)
-                look
-                server
-            }
-            .padding(.horizontal, 44).padding(.top, 24).padding(.bottom, 36)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading) // left, like the other pages, not centred
-        }
-    }
-
-    private var server: some View {
-        SettingsSection("Gork server", "Where gorkd runs. Use its Tailscale name to reach another machine.") {
-            FieldBox { TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777").foregroundStyle(t.muted)) }
-            RemoteStatus()
-        }
-    }
-
-    private var look: some View {
-        SettingsSection("Appearance", nil) {
-            HStack {
-                Text("Theme").font(.ui(size: TextSize.body)).foregroundStyle(t.muted)
-                Spacer()
-                HStack(spacing: 0) {
-                    ForEach([("light", "Light"), ("dark", "Dark"), ("system", "System")], id: \.0) { id, label in
-                        let on = appearance == id
-                        Button { appearance = id } label: {
-                            Text(label)
-                                .font(.ui(size: TextSize.label, weight: on ? .semibold : .medium))
-                                .padding(.horizontal, 14).frame(height: 30)
-                                .background(on ? t.card : .clear, in: RoundedRectangle(cornerRadius: Radius.sm))
-                                .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
-                                .contentShape(Rectangle())
+                if let gork = root.master {
+                    SettingsRow("Gork") {
+                        HStack(spacing: 10) {
+                            AvatarView(bot: gork, size: 28, idle: false)
+                            Button("Change Gork's look") {
+                                root.editor = .init(bot: gork)
+                                NSApp.keyWindow?.close() // the editor opens in the main window
+                            }
+                            .buttonStyle(SecondaryButton(height: 28))
                         }
-                        .buttonStyle(.plain).pointerCursor()
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-                .padding(3)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
         }
+    }
+}
+
+private struct ServerSettings: View {
+    @Environment(\.theme) private var t
+    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
+
+    var body: some View {
+        SettingsForm {
+            SettingsGroup("Gork server") {
+                SettingsRow("Address") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777"))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.code(size: 13))
+                            .frame(width: 280)
+                        Text("Where gorkd runs. Use its Tailscale name to reach another machine.")
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    }
+                }
+                RemoteStatus()
+            }
+        }
+    }
+}
+
+private struct ShortcutSettings: View {
+    @Environment(\.theme) private var t
+
+    var body: some View {
+        SettingsForm {
+            SettingsGroup("Shortcuts") {
+                shortcut("Quick bar", "⌥ Space", "Opens the quick bar from any app")
+                shortcut("Find", "⌘ K", "Opens the quick bar from inside Gork")
+                shortcut("New chat", "⌘ N", "Starts a new chat with the open bot")
+                shortcut("Incognito chat", "⇧ ⌘ N", "A chat that isn't saved")
+                shortcut("Theme", "⇧ ⌘ L", "Switches between light and dark")
+                shortcut("Settings", "⌘ ,", "Opens this window")
+            }
+        }
+    }
+
+    private func shortcut(_ name: String, _ keys: String, _ what: String) -> some View {
+        SettingsRow(name) {
+            HStack(spacing: 8) {
+                Text(keys).font(.code(size: 12, weight: .medium))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(t.line))
+                Text(what).font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+            }
+        }
+    }
+}
+
+/// The settings page body: groups down the page, 20 by 24 from the window's edges.
+private struct SettingsForm<C: View>: View {
+    @Environment(\.theme) private var t
+    @ViewBuilder let content: C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) { content }
+            .padding(.horizontal, 24).padding(.vertical, 20)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(t.card)
+    }
+}
+
+/// A heading in small muted type, then its rows.
+private struct SettingsGroup<C: View>: View {
+    @Environment(\.theme) private var t
+    let title: String
+    let content: C
+    init(_ title: String, @ViewBuilder content: () -> C) { self.title = title; self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).padding(.bottom, 2)
+            content
+        }
+    }
+}
+
+/// A label in a 120pt column, its control beside it, and a hairline under the row.
+struct SettingsRow<C: View>: View {
+    @Environment(\.theme) private var t
+    let label: String
+    let content: C
+    init(_ label: String, @ViewBuilder content: () -> C) { self.label = label; self.content = content() }
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Text(label).font(.ui(size: TextSize.label, weight: .medium)).frame(width: 120, alignment: .leading)
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
+    }
+}
+
+/// The Mac's small segmented control, as the toolbar's page switcher draws it: a white pill on grey.
+struct Segmented: View {
+    @Environment(\.theme) private var t
+    let options: [(String, String)]
+    @Binding var selected: String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { id, label in
+                let on = selected == id
+                Button { selected = id } label: {
+                    Text(label)
+                        .font(.ui(size: TextSize.meta, weight: .medium))
+                        .foregroundStyle(on ? t.ink : t.muted)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background {
+                            if on { RoundedRectangle(cornerRadius: 5).fill(t.isDark ? t.soft : .white).shadow(color: .black.opacity(0.08), radius: 1, y: 1) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).pointerCursor()
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(t.selected, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
@@ -197,19 +308,27 @@ private struct RemoteStatus: View {
 
     var body: some View {
         Group {
-            if let info, info.enabled, let url = info.url {
-                HStack(spacing: 8) {
-                    Circle().fill(Color(hex: "#2B8A3E")).frame(width: 8, height: 8)
-                    Text("Your other devices can reach it at ").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                        + Text(url).font(.code(size: 13)).foregroundStyle(t.ink)
+            SettingsRow("Status") {
+                HStack(spacing: 6) {
+                    Circle().fill(health == nil ? Theme.danger : Theme.ok).frame(width: 7, height: 7)
+                    Text(health == nil ? "Can't reach gorkd" : "Connected").font(.ui(size: TextSize.meta))
+                }
+            }
+            SettingsRow("Remote access") {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let info, info.enabled, let url = info.url {
+                        Text("Reachable over your tailnet at ").font(.ui(size: TextSize.label)) + Text(url).font(.code(size: 12))
+                        Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    } else {
+                        Text(info == nil ? "Unknown" : "Only this computer can reach it. Start Tailscale and restart gorkd to use it from your phone.")
+                            .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+                    }
                 }
                 .textSelection(.enabled)
-                Text("Only devices signed in to Tailscale as \(info.owner ?? "you") get in.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-            } else if info != nil {
-                Text("Only this computer can reach it. Start Tailscale and restart gorkd to use it from your phone.")
-                    .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
             }
-            Text(versions).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
+            SettingsRow("Version") {
+                Text(versions).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
+            }
         }
         .task { info = try? await API.get("api/remote"); health = try? await API.get("api/health") }
     }

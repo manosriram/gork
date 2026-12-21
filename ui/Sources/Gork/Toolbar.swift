@@ -33,8 +33,10 @@ struct Toolbar: View {
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .help(dark ? "Switch to light (⇧⌘L)" : "Switch to dark (⇧⌘L)")
                 .accessibilityLabel(dark ? "Switch to light" : "Switch to dark")
-            Button { root.route = .settings } label: { Image(systemName: "gearshape") }
+            SettingsLink { Image(systemName: "gearshape") }
                 .buttonStyle(IconButton(size: 28)).help("Settings (⌘,)").accessibilityLabel("Settings")
+            // ⌘K: the quick bar from anywhere in the window. It finds bots, tasks and settings, so there's no search button.
+            Button("", action: QuickBar.shared.toggle).keyboardShortcut("k").opacity(0).frame(width: 0).accessibilityHidden(true)
         }
         .padding(.leading, 84) // the window's traffic lights
         .padding(.trailing, 12)
