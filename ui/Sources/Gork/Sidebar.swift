@@ -6,6 +6,10 @@ struct Sidebar: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var recents: [Conversation] = []
+    /// How many chats to ask for: grows by a page each time the list is scrolled to its end.
+    // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to gorkd's 1000; page by cursor past that.
+    @State private var limit = 30
+    @AppStorage("recentsCollapsed") private var collapsed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -22,20 +26,37 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 10).padding(.top, 18)
 
-            Text("Recent chats").font(.ui(size: TextSize.label, weight: .semibold)).foregroundStyle(t.muted)
-                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
-                .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(recents) { c in if let bot = root.bot(c.bot_id) { recent(c, bot) } }
-                    if recents.isEmpty {
-                        Text("No chats yet").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 38)
-                    }
+            Button { collapsed.toggle() } label: {
+                HStack {
+                    Text("Recent chats").font(.ui(size: TextSize.label, weight: .semibold))
+                    Spacer()
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 11, weight: .semibold))
                 }
-                .padding(.horizontal, 10)
+                .foregroundStyle(t.muted)
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
+                .contentShape(Rectangle())
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .buttonStyle(.plain).pointerCursor()
+            .help(collapsed ? "Show recent chats" : "Hide recent chats")
+            .accessibilityLabel("Recent chats").accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+            .accessibilityAddTraits(.isHeader)
+            if collapsed {
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(recents) { c in if let bot = root.bot(c.bot_id) { recent(c, bot) } }
+                        // A full page means there may be more. Gone while the next one loads, so it fires once per page.
+                        if recents.count >= limit { Color.clear.frame(height: 1).onAppear { limit += 30 } }
+                        if recents.isEmpty {
+                            Text("No chats yet").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 38)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
 
             status
         }
@@ -43,8 +64,8 @@ struct Sidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(t.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
-        .task(id: "\(root.chatsTick) \(root.taskTick) \(root.bots.count)") {
-            if let list: [Conversation] = try? await API.get("api/conversations?limit=30") { recents = list }
+        .task(id: "\(root.chatsTick) \(root.taskTick) \(root.bots.count) \(limit)") {
+            if let list: [Conversation] = try? await API.get("api/conversations?limit=\(limit)") { recents = list }
         }
     }
 
