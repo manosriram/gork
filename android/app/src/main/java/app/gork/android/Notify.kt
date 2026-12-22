@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import android.content.pm.ServiceInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -73,15 +75,16 @@ class EventService : Service() {
             "approval" -> {
                 if (MainActivity.visible) return // the card is already on screen
                 val a = Approval.of(e.getJSONObject("approval"))
+                val chat = "gork://chat/${e.getJSONObject("approval").optString("bot_id")}" // tapping it shows the ask, whatever page Gork was left on
                 if (a.kind == "question") {
                     // The choices become notification actions (Android shows up to three); more, or own words, open the app.
-                    val n = build(CH_ALERTS, "${a.botName} asks", a.command)
+                    val n = build(CH_ALERTS, "${a.botName} asks", a.command, chat)
                     if (a.options.size <= 3) a.options.forEachIndexed { i, o ->
                         val pi = PendingIntent.getBroadcast(this, (a.id + i).hashCode(), Intent(this, AnswerReceiver::class.java).putExtra("id", a.id).putExtra("answer", o), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                         n.addAction(Notification.Action.Builder(null, o, pi).build())
                     }
                     nm.notify(a.id.hashCode(), n.build())
-                } else nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }).build())
+                } else nm.notify(a.id.hashCode(), build(CH_ALERTS, "${a.botName} needs your OK", a.reason.ifBlank { a.command }, chat).build())
             }
             "approval_done" -> nm.cancel(e.optString("id").hashCode())
             // A Swiggy order paid by UPI: tapping opens the UPI app (GPay, PhonePe…) on the payment. While Gork is open, it opens straight away.
@@ -109,8 +112,8 @@ class EventService : Service() {
         }
     }
 
-    private fun build(channel: String, title: String, text: String): Notification.Builder {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+    private fun build(channel: String, title: String, text: String, link: String? = null): Notification.Builder {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).setData(link?.let(Uri::parse)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
     }
@@ -136,8 +139,10 @@ class AnswerReceiver : BroadcastReceiver() {
         Api.base = EventService.server(c) ?: return
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { Api.obj("api/approvals/$id", "POST", JSONObject().put("answer", answer)) }
-            c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+            // Keep the question up if the answer didn't get through. An ApiError means gorkd replied: it was already answered.
+            val failed = runCatching { Api.obj("api/approvals/$id", "POST", JSONObject().put("answer", answer)) }.exceptionOrNull()
+            if (failed == null || failed is ApiError) c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+            else withContext(Dispatchers.Main) { Toast.makeText(c, "Couldn't send your answer. Try again.", Toast.LENGTH_LONG).show() }
             done.finish()
         }
     }
