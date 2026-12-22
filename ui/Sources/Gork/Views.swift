@@ -1113,6 +1113,7 @@ private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 /// Yes / no for a pending command or email action. Used in chat and in the asks banner.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
     let id: String
     var kind: String?
     var options: [String]? = nil // a question: one button per choice
@@ -1121,6 +1122,7 @@ struct ApprovalButtons: View {
     /// The banner's one-line form: the no first and the yes on the right, as Mac dialogs order them, with short labels.
     var short = false
     @State private var answered = false
+    @State private var failed: String?
     @State private var other = ""
 
     private var labels: (String, String) {
@@ -1134,42 +1136,59 @@ struct ApprovalButtons: View {
     }
 
     var body: some View {
-        if kind == "question" { question } else { yesNo }
+        if short {
+            HStack(spacing: 8) { if failed != nil { problem }; yesNo }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                if kind == "question" { question } else { yesNo }
+                if failed != nil { problem }
+            }
+        }
+    }
+
+    private var problem: some View {
+        Text(short ? "Not sent, try again" : "Couldn't send your answer: \(failed ?? "")")
+            .font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).help(failed ?? "")
+    }
+
+    /// Sends the answer; if it doesn't get through, the buttons come back so you can try again.
+    private func send(_ yes: Bool, _ choice: String? = nil) {
+        answered = true
+        failed = nil
+        Task {
+            failed = await root.answer(id, yes, answer: choice)
+            if failed != nil { answered = false }
+        }
     }
 
     /// ask_user: the bot waits for one of these, or the user's own words.
     private var question: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(options ?? [], id: \.self) { o in
-                Button(o) { reply(o) }.buttonStyle(SecondaryButton(height: 32))
+                Button(o) { send(true, o) }.buttonStyle(SecondaryButton(height: 32))
             }
             if allowOther {
                 HStack(spacing: 6) {
                     TextField("Something else…", text: $other).textFieldStyle(.roundedBorder)
-                        .onSubmit { if !other.trimmingCharacters(in: .whitespaces).isEmpty { reply(other) } }
-                    Button("Send") { reply(other) }
+                        .onSubmit { if !other.trimmingCharacters(in: .whitespaces).isEmpty { send(true, other) } }
+                    Button("Send") { send(true, other) }
                         .buttonStyle(PrimaryButton(height: 32)).disabled(other.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            Button("Skip") { answered = true; root.answer(id, false) }.buttonStyle(.plain).foregroundStyle(.secondary).pointerCursor()
+            Button("Skip") { send(false) }.buttonStyle(.plain).foregroundStyle(.secondary).pointerCursor()
         }
         .disabled(answered)
     }
 
-    private func reply(_ text: String) {
-        answered = true
-        root.answer(id, true, answer: text)
-    }
-
     private var yesNo: some View {
         let yes = Button(labels.0) {
+            guard kind == "payment" else { return send(true) }
             answered = true
-            guard kind == "payment" else { return root.answer(id, true) }
             Task { // money: Touch ID first
-                if await confirmWithTouchID("approve this payment") { root.answer(id, true) } else { answered = false }
+                if await confirmWithTouchID("approve this payment") { send(true) } else { answered = false }
             }
         }.buttonStyle(PrimaryButton(height: height))
-        let no = Button(labels.1) { answered = true; root.answer(id, false) }.buttonStyle(SecondaryButton(height: height))
+        let no = Button(labels.1) { send(false) }.buttonStyle(SecondaryButton(height: height))
         return HStack(spacing: 8) {
             if short { no; yes } else { yes; no }
         }
