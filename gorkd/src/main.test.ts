@@ -155,6 +155,14 @@ test("recent chats list every bot's chats, the one talked in last first, without
   expect(list.map((c: { id: number }) => c.id)).toEqual([older.id, newer.id]);
 });
 
+test("recent chats go past 100, for scrolling back, and carry only what a list shows", async () => {
+  const made = Array.from({ length: 120 }, (_, i) => db.createConversation("mail", `Chat ${i}`).id);
+  const list = await (await call("/conversations?limit=1000")).json();
+  for (const id of made) db.raw.run("DELETE FROM conversations WHERE id = ?", [id]);
+  expect(list.filter((c: { id: number }) => made.includes(c.id)).length).toBe(120);
+  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "id", "title"]);
+});
+
 test("a fresh message starts the model's context at it; the chat keeps the earlier ones", async () => {
   const convo = await (await call("/bots/mail/conversations", "POST", { title: "Quick chat" })).json();
   await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "first ask" })).text();

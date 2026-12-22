@@ -284,8 +284,8 @@ export function openDb(path: string, { starters = false } = {}) {
     /** Every bot's chats, the ones with the latest message first: the Mac app's "Recent chats". */
     recentConversations: (limit: number) =>
       db.query(
-        "SELECT c.* FROM conversations c WHERE c.incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
-      ).all(limit) as Conversation[],
+        "SELECT c.id, c.bot_id, c.title, c.created_at FROM conversations c WHERE c.incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
+      ).all(limit) as Pick<Conversation, "id" | "bot_id" | "title" | "created_at">[],
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>
       db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,
