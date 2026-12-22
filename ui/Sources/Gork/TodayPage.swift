@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Home. Opening Gork usually means "ask something" or "what happened?", so the ask box comes first and largest,
 /// then the board in order of urgency: Needs you (blocks work), Running (may need stopping), then Coming up and
-/// Done today side by side, since they're glanced at, not acted on. One 680pt column, read top to bottom.
+/// Done today side by side, since they're glanced at, not acted on. One 760pt column, read top to bottom.
 struct TodayPage: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -15,7 +15,7 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.greeting).font(.ui(size: TextSize.title, weight: .semibold))
+                    Text(Self.greeting).font(.display(size: 24))
                     AskBox()
                 }
                 if !asks.isEmpty {
@@ -26,7 +26,7 @@ struct TodayPage: View {
                         ForEach(running, id: \.key) { c, h in RunningRow(conversation: c, live: h) }
                     }
                 }
-                HStack(alignment: .top, spacing: 24) {
+                HStack(alignment: .top, spacing: 32) {
                     section("Coming up", gap: 2) {
                         ForEach(today?.upcoming ?? []) { task in
                             if let bot = root.bot(task.bot_id) {
@@ -50,7 +50,7 @@ struct TodayPage: View {
                 }
             }
             .padding(.horizontal, 32).padding(.top, 48).padding(.bottom, 32)
-            .frame(maxWidth: 680 + 64)
+            .frame(maxWidth: 760 + 64)
             .frame(maxWidth: .infinity)
         }
         .thinScrollbar()
@@ -69,28 +69,28 @@ struct TodayPage: View {
 
     private func section<C: View>(_ title: String, gap: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: gap) {
-            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).accessibilityAddTraits(.isHeader)
+            Text(title).font(.ui(size: 14, weight: .semibold)).foregroundStyle(t.muted).accessibilityAddTraits(.isHeader)
             content()
         }
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).frame(height: 28)
+        Text(text).font(.ui(size: 15)).foregroundStyle(t.muted).frame(height: 38)
     }
 
-    /// One 28pt line of Coming up or Done today: face, title, how it went (Done only), when.
+    /// One 38pt line of Coming up or Done today: face, title, how it went (Done only), when.
     private func line(_ bot: Bot, _ title: String, ok: Bool? = nil, when: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
-            HStack(spacing: 8) {
-                Face(bot: bot, height: 18, dot: false)
+            HStack(spacing: 11) {
+                Face(bot: bot, size: 44, height: 24, dot: false)
                 Text(title).foregroundStyle(t.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if let ok {
-                    Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 7, height: 7).accessibilityLabel(ok ? "Done" : "Failed")
+                    Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 9, height: 9).accessibilityLabel(ok ? "Done" : "Failed")
                 }
                 Text(when).foregroundStyle(t.muted).monospacedDigit()
             }
-            .font(.ui(size: TextSize.meta))
-            .frame(height: 28)
+            .font(.ui(size: 15))
+            .frame(height: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pointerCursor()
@@ -130,9 +130,9 @@ private struct AskBox: View {
         let empty = target.rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if let to { Face(bot: to, height: 24, dot: false) }
+                if let to { Face(bot: to, size: 44, height: 28, dot: false) }
                 TextField("", text: $text, prompt: Text("Ask Gork, or @ a bot…").foregroundStyle(t.muted))
-                    .textFieldStyle(.plain).font(.ui(size: TextSize.body))
+                    .textFieldStyle(.plain).font(.ui(size: 16))
                     .focused($focused)
                     .onSubmit { if let b = suggestions.first { pick(b) } else { send() } }
                     .onKeyPress(.tab) { guard let b = suggestions.first else { return .ignored }; pick(b); return .handled }
@@ -147,13 +147,17 @@ private struct AskBox: View {
                 .disabled(empty).opacity(empty ? 0.5 : 1)
                 .help("Ask (↩)").accessibilityLabel("Send")
             }
-            .padding(.leading, 12).padding(.trailing, 8)
-            .frame(height: 48)
+            .padding(.leading, 14).padding(.trailing, 10)
+            .frame(height: 54)
             .background(t.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? t.accent.opacity(0.6) : t.line))
-            .shadow(color: .black.opacity(t.isDark ? 0 : 0.05), radius: 1.5, y: 1)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? t.accent : t.line))
+            // The focus ring: you can type the moment Today opens, and this shows it.
+            .background(RoundedRectangle(cornerRadius: 12).stroke(t.accent.opacity(focused ? 0.22 : 0), lineWidth: 6))
+            .shadow(color: .black.opacity(t.isDark || focused ? 0 : 0.05), radius: 1.5, y: 1)
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
+            .defaultFocus($focused, true)
+            .onAppear { focused = true }
             if !suggestions.isEmpty {
                 VStack(spacing: 1) {
                     ForEach(suggestions.prefix(6)) { b in
@@ -212,24 +216,24 @@ private struct NeedsYou: View {
         let first = ask.command.split(separator: "\n").first.map(String.init) ?? ask.command
         let title = ask.kind == nil ? "Run \(first)" : ask.reason.isEmpty ? first : ask.reason
         let detail = ask.kind == nil && !ask.reason.isEmpty ? "\(ask.bot_name) · \(ask.reason)" : ask.bot_name
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if let b = root.bot(ask.bot_id) { Face(bot: b, height: 20, dot: false) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 11) {
+                if let b = root.bot(ask.bot_id) { Face(bot: b, size: 44, height: 28, dot: false) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).lineLimit(2)
-                    Text(detail).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                    Text(title).font(.ui(size: 15, weight: .semibold)).lineLimit(2)
+                    Text(detail).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if ask.kind == "question" {
-                    Button("Answer") { open() }.buttonStyle(PrimaryButton(height: 24))
+                    Button("Answer") { open() }.buttonStyle(PrimaryButton(height: 30))
                 } else {
-                    ApprovalButtons(id: ask.id, kind: ask.kind, height: 24, short: true).id(ask.id)
+                    ApprovalButtons(id: ask.id, kind: ask.kind, height: 30, short: true).id(ask.id)
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1.5))
@@ -255,18 +259,18 @@ private struct RunningRow: View {
         let bot = live.bot.flatMap(root.bot)
         let step = live.steps.last { $0.status == "running" }?.label ?? (live.text.isEmpty ? "Thinking…" : "Writing…")
         HStack(spacing: 10) {
-            if let bot { Face(bot: bot, height: 24) }
+            if let bot { Face(bot: bot, size: 44, height: 28) }
             VStack(alignment: .leading, spacing: 1) {
-                Text(live.task).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
-                Text("\(bot?.name ?? "") · \(step)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                Text(live.task).font(.ui(size: 15, weight: .semibold)).lineLimit(1)
+                Text("\(bot?.name ?? "") · \(step)").font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
             if root.liveRuns.contains(where: { $0.id == conversation }) {
                 Button("Stop") { Task { let _: [String: Bool]? = try? await API.send("POST", "api/conversations/\(conversation)/stop") } }
-                    .buttonStyle(SecondaryButton(height: 24))
+                    .buttonStyle(SecondaryButton(height: 30))
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .background(t.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
         .contentShape(Rectangle())
