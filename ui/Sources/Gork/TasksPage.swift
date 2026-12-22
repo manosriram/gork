@@ -31,46 +31,17 @@ private func statusColor(_ status: String) -> Color {
 
 @MainActor
 final class TasksModel: ObservableObject {
-    enum Tab: String, CaseIterable { case all = "All", recurring = "Recurring", once = "One-time", done = "Done" }
-
     @Published var tasks: [GorkTask] = []
-    @Published var tab: Tab = .all
     @Published var selected: Int?
     @Published var runs: [TaskRun] = []
     @Published var error: String?
     @Published var loaded = false
+    /// Finished one-time tasks fold to a count under the list: they rarely need a look.
+    @Published var showDone = false
 
-    /// Hides paused and finished tasks. On until you turn it off; remembered on this Mac.
-    @AppStorage("tasksActiveOnly") var activeOnly = true
-    @Published var page = 0
-    static let pageSize = 15
-
-    /// The open tab's tasks. Done has no active ones, so the filter leaves it alone.
-    var items: [GorkTask] {
-        let list = items(tab)
-        return activeOnly && tab != .done ? list.filter { $0.isOn && !$0.finished || $0.running } : list
-    }
-    var pages: Int { max(1, (items.count + Self.pageSize - 1) / Self.pageSize) }
-    /// The page on show: the last one there is, if tasks went away.
-    var shownPage: Int { min(page, pages - 1) }
-    var pageItems: [GorkTask] { Array(items.dropFirst(shownPage * Self.pageSize).prefix(Self.pageSize)) }
-
-    func turn(to p: Int) { page = p; selected = pageItems.first?.id }
-
-    /// After the tab or the filter changes: the page with the chosen task, or the first one.
-    func relist() {
-        if let i = items.firstIndex(where: { $0.id == selected }) { page = i / Self.pageSize } else { turn(to: 0) }
-    }
-
-    private func items(_ tab: Tab) -> [GorkTask] {
-        switch tab {
-        case .all: tasks
-        case .recurring: tasks.filter(\.repeats)
-        case .once: tasks.filter { !$0.repeats && !$0.finished }
-        case .done: tasks.filter(\.finished)
-        }
-    }
-
+    var recurring: [GorkTask] { tasks.filter(\.repeats) }
+    var once: [GorkTask] { tasks.filter { !$0.repeats && !$0.finished } }
+    var done: [GorkTask] { tasks.filter(\.finished) }
     var current: GorkTask? { tasks.first { $0.id == selected } }
 
     func load() async {
@@ -80,20 +51,18 @@ final class TasksModel: ObservableObject {
             tasks = list
             error = nil
             loaded = true
-            if !items.contains(where: { $0.id == selected }) { selected = pageItems.first?.id }
+            if current == nil { selected = (recurring + once).first?.id ?? tasks.first?.id }
             await loadRuns()
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription } // a newer load replaced this one
         }
     }
 
-    /// Selects a task and turns to its page, showing all tasks when the open list leaves it out.
+    /// Selects a task, unfolding Done if it's there.
     func focus(_ id: Int) {
         guard tasks.contains(where: { $0.id == id }) else { return }
-        if !items.contains(where: { $0.id == id }) { tab = .all }
-        if !items.contains(where: { $0.id == id }) { activeOnly = false }
+        if done.contains(where: { $0.id == id }) { showDone = true }
         selected = id
-        relist()
     }
 
     func loadRuns() async {
@@ -138,49 +107,52 @@ final class TasksModel: ObservableObject {
 
 // MARK: - Page
 
-/// Tasks as a table, since they share the same fields and columns compare fastest, with the chosen task's
-/// detail in a card beside it so the list stays in view.
+/// Recurring and One-time as sections of one list, so everything scheduled is seen at once, with the chosen task's
+/// detail card beside it. The list scrolls on its own, so the selected task stays in view. Centred at 880 like every page.
 struct TasksPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @StateObject private var m = TasksModel()
     @State private var editing: GorkTask?
     @State private var confirmDelete: GorkTask?
-    @State private var width: CGFloat = 1100
 
     var body: some View {
-        let wide = width >= 900 // the 340pt detail card fits beside the table
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                header
-                if let error = m.error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
-                }
-                if !m.loaded && m.error == nil {
-                    Spinner(size: 22).frame(maxWidth: .infinity).padding(.top, 70)
-                } else if m.loaded && m.items.isEmpty {
-                    empty
-                } else {
-                    let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                    layout {
-                        VStack(spacing: 8) {
-                            table(compact: width - (wide ? 420 : 64) < 660) // what the padding and the detail card leave it: the title needs room
-                            if m.pages > 1 { pager }
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if let error = m.error {
+                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
+            }
+            if !m.loaded && m.error == nil {
+                Spinner(size: 22).frame(maxWidth: .infinity).padding(.top, 70)
+                Spacer()
+            } else if m.loaded && m.tasks.isEmpty {
+                noTasks
+                Spacer()
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            section("Recurring", m.recurring)
+                            section("One-time", m.once)
+                            if !m.done.isEmpty { done }
                         }
-                        if let task = m.current { detail(task).frame(width: wide ? 340 : nil).frame(maxWidth: wide ? 340 : .infinity) }
+                        .padding(.bottom, 32)
+                    }
+                    .thinScrollbar()
+                    if let task = m.current {
+                        ScrollView { detail(task).padding(.bottom, 32) }
+                            .thinScrollbar()
+                            .frame(width: 340)
                     }
                 }
             }
-            .padding(.horizontal, 32).padding(.bottom, 32)
-            .frame(maxWidth: 1100)
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         }
+        .padding(.horizontal, 32).padding(.top, 40)
+        .frame(maxWidth: 880 + 64, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity)
         .task(id: root.taskTick) { await m.load(); focusPending() }
         .onChange(of: root.pendingTask) { focusPending() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
-        .onChange(of: m.tab) { m.relist() }
-        .onChange(of: m.activeOnly) { m.relist() }
         .sheet(item: $editing) { task in
             ScheduleEditor(task: task) { changed in
                 editing = nil
@@ -197,20 +169,11 @@ struct TasksPage: View {
         HStack(spacing: 12) {
             Text("Tasks").font(.ui(size: TextSize.title, weight: .semibold))
             Spacer()
-            HStack(spacing: 6) {
-                Text("Active only").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).fixedSize().accessibilityHidden(true)
-                Toggle("", isOn: $m.activeOnly).toggleStyle(SwitchStyle()).accessibilityLabel("Active only")
-            }
-            .disabled(m.tab == .done) // finished tasks are never active
-            .help("Hide paused and finished tasks")
-            Segmented(options: TasksModel.Tab.allCases.map { ($0.rawValue, $0.rawValue) },
-                      selected: Binding(get: { m.tab.rawValue }, set: { m.tab = TasksModel.Tab(rawValue: $0) ?? .all }))
             Button { newTask() } label: { Label("New task", systemImage: "plus") }
                 .buttonStyle(SecondaryButton(height: 28))
                 .help("Tasks are made by asking: this opens Gork's chat to describe one")
         }
-        .frame(height: 28) // the same header row on every page, so titles don't shift between tabs
-        .padding(.top, 20)
+        .frame(height: 28) // the same header row on every page, so titles don't shift between pages
     }
 
     /// Tasks come from asking in chat ("every Monday…"), so New task opens Gork's chat with the start of one.
@@ -218,46 +181,15 @@ struct TasksPage: View {
         guard let gork = root.master else { return }
         let chat = root.chat(for: gork)
         if chat.input.isEmpty { chat.input = "Every " }
-        root.route = .home
-    }
-
-    /// Under the table when it has more than one page: which rows these are, and the way to the others.
-    private var pager: some View {
-        let first = m.shownPage * TasksModel.pageSize
-        return HStack(spacing: 4) {
-            Text("\(first + 1)–\(first + m.pageItems.count) of \(m.items.count)").monospacedDigit()
-                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-            Spacer()
-            Button { m.turn(to: m.shownPage - 1) } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(IconButton(size: 26)).disabled(m.shownPage == 0).help("Previous page").accessibilityLabel("Previous page")
-            Button { m.turn(to: m.shownPage + 1) } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(IconButton(size: 26)).disabled(m.shownPage == m.pages - 1).help("Next page").accessibilityLabel("Next page")
-        }
-        .padding(.horizontal, 12)
-    }
-
-    @ViewBuilder private var empty: some View {
-        if m.activeOnly && m.tab != .done && !m.tasks.isEmpty {
-            VStack(spacing: 8) {
-                Text("No active tasks here").font(.ui(size: TextSize.subhead, weight: .semibold))
-                Text("Paused and finished tasks are hidden.").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
-                Button("Show all") { m.activeOnly = false }.buttonStyle(SecondaryButton(height: 28)).padding(.top, 4)
-            }
-            .frame(maxWidth: .infinity).padding(.top, 70)
-        } else {
-            noTasks
-        }
+        root.route(to: gork)
     }
 
     private var noTasks: some View {
         VStack(spacing: 8) {
-            Text(m.tab == .done ? "Nothing finished yet" : "No tasks yet").font(.ui(size: TextSize.subhead, weight: .semibold))
-            Text(m.tab == .done ? "One-time tasks show up here once they've run."
-                 : "Ask Gork something like “every morning at 8, sum up my inbox” or “remind me to call Mom at 6”.")
+            Text("No tasks yet").font(.ui(size: TextSize.subhead, weight: .semibold))
+            Text("Ask Gork something like “every morning at 8, sum up my inbox” or “remind me to call Mom at 6”.")
                 .font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center)
-            if m.tab != .done {
-                Button("New task") { newTask() }.buttonStyle(SecondaryButton(height: 28)).padding(.top, 4)
-            }
+            Button("New task") { newTask() }.buttonStyle(SecondaryButton(height: 28)).padding(.top, 4)
         }
         .frame(maxWidth: .infinity).padding(.top, 70)
     }
@@ -268,100 +200,89 @@ struct TasksPage: View {
         m.focus(id)
     }
 
-    // MARK: Table
+    // MARK: List
 
-    /// Column widths. The task's title takes what's left. Compact drops Schedule and Next, for narrow windows.
-    private enum Col { static let bot: CGFloat = 124, schedule: CGFloat = 150, next: CGFloat = 124, last: CGFloat = 84, on: CGFloat = 54 }
-
-    private func table(compact: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                cell("Task", nil); cell("Bot", Col.bot)
-                if !compact { cell("Schedule", Col.schedule); cell("Next", Col.next) }
-                cell("Last run", Col.last); cell("On", Col.on)
+    @ViewBuilder private func section(_ title: String, _ tasks: [GorkTask]) -> some View {
+        if !tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).accessibilityAddTraits(.isHeader)
+                ForEach(tasks) { row($0) }
             }
-            .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
-            .frame(height: 32)
-            .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
-            ForEach(m.pageItems) { task in row(task, compact: compact) }
         }
-        .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
     }
 
-    private func cell(_ text: String, _ w: CGFloat?) -> some View {
-        Text(text).lineLimit(1).padding(.horizontal, 12)
-            .frame(width: w, alignment: .leading).frame(maxWidth: w == nil ? .infinity : nil, alignment: .leading)
+    /// Finished one-time tasks, folded to a count.
+    private var done: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { withAnimation(Motion.hover) { m.showDone.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Text("Done · \(m.done.count)")
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(m.showDone ? 90 : 0))
+                }
+                .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .accessibilityValue(m.showDone ? "Expanded" : "Collapsed")
+            if m.showDone { ForEach(m.done) { row($0) } }
+        }
     }
 
-    private func row(_ task: GorkTask, compact: Bool) -> some View {
+    /// Two lines (the name, and when), how the last run went as a dot, when it runs next, and its switch,
+    /// so pausing never needs opening it. A paused task is dimmed.
+    private func row(_ task: GorkTask) -> some View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
-        return HStack(spacing: 0) {
-            // The title is the row's button, for the keyboard and VoiceOver; a click anywhere on the row does the same.
-            Text(task.title).lineLimit(1).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                .tappable { m.selected = task.id }.help(task.title).accessibilityAddTraits(on ? .isSelected : [])
-            HStack(spacing: 6) {
-                if let bot { AvatarView(bot: bot, size: 22, working: task.running, idle: false) }
-                Text(bot?.name ?? task.bot_id).lineLimit(1)
+        return HStack(spacing: 10) {
+            if let bot { Face(bot: bot, height: 24, ground: on ? t.selected : t.bg) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(task.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
+                Text(task.when).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
             }
-            .padding(.horizontal, 12).frame(width: Col.bot, alignment: .leading)
-            if !compact {
-                Text(task.when).foregroundStyle(t.muted).lineLimit(1).padding(.horizontal, 12).frame(width: Col.schedule, alignment: .leading)
-                    .help(task.when)
-                Text(next(task)).lineLimit(1).padding(.horizontal, 12).frame(width: Col.next, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let last = task.last, last.status != "running" {
+                Circle().fill(last.status == "ok" ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
+                    .help(last.status == "ok" ? "Last run went fine" : "Last run failed")
+                    .accessibilityLabel(last.status == "ok" ? "Last run OK" : "Last run failed")
             }
-            lastRun(task).padding(.horizontal, 12).frame(width: Col.last, alignment: .leading)
-            ZStack(alignment: .leading) { // keeps the column when a finished task has no switch
-                Color.clear
-                if !task.finished {
-                    Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
-                        .toggleStyle(SwitchStyle())
-                        .help(task.isOn ? "Pause" : "Resume").accessibilityLabel("\(task.title) on")
-                }
+            Text(next(task)).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize()
+            if !task.finished {
+                Toggle("", isOn: Binding(get: { task.isOn }, set: { on in Task { await m.setEnabled(task, on) } }))
+                    .toggleStyle(SwitchStyle())
+                    .help(task.isOn ? "Pause" : "Resume").accessibilityLabel("\(task.title) on")
             }
-            .padding(.horizontal, 12).frame(width: Col.on)
         }
-        .font(.ui(size: TextSize.label))
-        .frame(height: 44)
-        .background(on ? t.selected : .clear)
-        .overlay(alignment: .bottom) { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
+        .padding(.horizontal, 12)
+        .frame(height: 52)
+        .background(on ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .opacity(task.isOn || task.finished ? 1 : 0.6)
         .contentShape(Rectangle())
-        .pointerCursor()
         .onTapGesture { m.selected = task.id }
+        .pointerCursor()
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { m.selected = task.id }
     }
 
-    /// When it runs next: "Tomorrow 8:00 AM", "Running", "Paused", or nothing for a finished one.
+    /// When it runs next: "Tomorrow 8:00 AM" within the week, "Jan 1" past it, or "Running" / "Paused"; for a finished one, when it ran.
     private func next(_ task: GorkTask) -> String {
         if task.running { return "Running" }
+        if task.finished { return task.last.map { friendlyTime(date($0.started_at)) } ?? "" }
         if !task.isOn { return "Paused" }
-        return task.next_run_at.map { friendlyTime(date($0)) } ?? "—"
-    }
-
-    /// The last run in words and colour, so a failure reads without a legend.
-    @ViewBuilder private func lastRun(_ task: GorkTask) -> some View {
-        if let last = task.last, last.status != "running" {
-            let ok = last.status == "ok"
-            HStack(spacing: 6) {
-                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
-                Text(ok ? "OK" : "Failed").foregroundStyle(ok ? t.okText : t.dangerText)
-            }
-        } else {
-            Text("Not yet").foregroundStyle(t.muted)
-        }
+        guard let at = task.next_run_at.map(date) else { return "" }
+        return at.timeIntervalSinceNow < 6 * 86_400 ? friendlyTime(at) : at.formatted(.dateTime.month(.abbreviated).day())
     }
 
     // MARK: Detail
 
+    /// Reads top to bottom: what and whose, when (a sentence, checked faster than a form), what it does, run it, what happened.
     private func detail(_ task: GorkTask) -> some View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                if let bot { AvatarView(bot: bot, size: 32, working: task.running, idle: false) }
+                if let bot { Face(bot: bot, size: 32, dot: false) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(task.title).font(.ui(size: TextSize.subhead, weight: .semibold)).lineLimit(2).textSelection(.enabled)
+                    Text(task.title).font(.display(size: TextSize.subhead)).lineLimit(2).textSelection(.enabled)
                     Text(bot?.name ?? task.bot_id).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 0)
@@ -369,13 +290,20 @@ struct TasksPage: View {
                     .buttonStyle(IconButton(size: 28)).help("Delete task").accessibilityLabel("Delete task")
             }
             HStack(spacing: 8) {
-                Text(task.when).font(.ui(size: TextSize.label)).lineLimit(1)
-                Spacer(minLength: 0)
+                Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(t.muted)
+                Text(task.when).font(.ui(size: TextSize.label)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if !task.finished {
-                    Button("Edit") { editing = task }.buttonStyle(.plain).pointerCursor()
-                        .font(.ui(size: TextSize.label, weight: .medium))
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .accessibilityLabel("Edit schedule")
+                    Button { editing = task } label: {
+                        Hovering { hover in
+                            Label("Edit", systemImage: "pencil")
+                                .font(.ui(size: TextSize.label, weight: .medium))
+                                .padding(.horizontal, 10).frame(height: 24)
+                                .background(hover ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.plain).pointerCursor()
+                    .accessibilityLabel("Edit schedule")
                 }
             }
             .padding(.leading, 10).padding(.trailing, 4).frame(height: 32)
@@ -387,7 +315,7 @@ struct TasksPage: View {
                         // A run opens its chat, where the bot is shown at work; a reminder just goes out.
                         if let run = await m.runNow(task), task.action == "run", let c = run.conversation_id { root.open(bot: task.bot_id, conversation: c, message: run.message_id) }
                     }
-                } label: { Text(task.action == "remind" ? "Send now" : "Run now") }
+                } label: { Label(task.action == "remind" ? "Send now" : "Run now", systemImage: "play.fill") }
                     .buttonStyle(PrimaryButton(height: 28))
                     .disabled(task.running)
                 // A run in progress stops like a chat reply: by its chat.
@@ -610,19 +538,19 @@ struct ScheduleEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Schedule for \(task.title)").font(.ui(size: TextSize.subhead, weight: .semibold)).lineLimit(1)
+            Text("Schedule for \(task.title)").font(.display(size: TextSize.subhead)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.vertical, 14)
                 .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
 
             VStack(alignment: .leading, spacing: 14) {
                 Segmented(options: [("repeats", "Repeats"), ("once", "Once")],
-                          selected: Binding(get: { repeats ? "repeats" : "once" }, set: { repeats = $0 == "repeats" })).fixedSize()
+                          selected: Binding(get: { repeats ? "repeats" : "once" }, set: { repeats = $0 == "repeats" }), fill: true)
                 if repeats {
                     field("How often") {
                         let options: [Freq] = [.hourly, .daily, .weekly, .monthly] + (hadCustom ? [.custom] : [])
                         Segmented(options: options.map { ($0.rawValue, $0.rawValue) },
-                                  selected: Binding(get: { freq.rawValue }, set: { freq = Freq(rawValue: $0)! })).fixedSize()
+                                  selected: Binding(get: { freq.rawValue }, set: { freq = Freq(rawValue: $0)! }), fill: true)
                     }
                     if freq == .weekly {
                         field("On") {
@@ -667,7 +595,8 @@ struct ScheduleEditor: View {
                     DatePicker("", selection: $once, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                         .datePickerStyle(.graphical).labelsHidden()
                 }
-                Text(summary).font(.ui(size: TextSize.label)).lineSpacing(2)
+                Label { Text(summary).lineSpacing(2) } icon: { Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(t.muted) }
+                    .font(.ui(size: TextSize.label))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
