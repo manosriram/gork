@@ -411,9 +411,9 @@ struct ChatView: View {
         // Tell the app which approvals this chat already shows (its own, streaming or not, and its hand-offs'),
         // so the banner doesn't ask twice.
         .onChange(of: Set(root.approvals.filter { a in a.conversation_id == model.current || model.live.contains { $0.conversation_id == a.conversation_id } }.map(\.id)), initial: true) { _, ids in
-            root.approvalsOnScreen = ids
+            root.approvalsShown[bot.id] = ids
         }
-        .onDisappear { root.approvalsOnScreen = [] }
+        .onDisappear { root.approvalsShown[bot.id] = nil }
         .task {
             model.root = root
             // Coming back to a chat mid-reply keeps it as it is; otherwise load the latest.

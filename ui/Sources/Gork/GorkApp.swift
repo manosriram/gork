@@ -76,7 +76,9 @@ final class RootModel: ObservableObject {
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
     /// Approvals already on screen in the open chat: the asks banner skips those.
-    @Published var approvalsOnScreen: Set<String> = []
+    var approvalsOnScreen: Set<String> { approvalsShown.values.reduce(into: []) { $0.formUnion($1) } }
+    /// Kept per bot: pages cross-fade, so the chat you left goes away after the next one has come up.
+    @Published var approvalsShown: [String: Set<String>] = [:]
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
     /// so the sidebar and other pages (which observe this model) don't redraw per word.
