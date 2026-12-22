@@ -190,10 +190,12 @@ export const PHONE_TOOL_NAMES = new Set(["phone_messages", "phone_notifications"
 
 // ---- Spending, from bank / card / UPI texts ----
 
-export type Txn = { amount: number; kind: "debit" | "credit"; payee: string };
+export type Txn = { amount: number; kind: "debit" | "credit"; payee: string; reference?: string };
 const NOT_A_PAYMENT = /\b(otp|one[- ]time|will be (debited|charged)|is due|due (on|by|date)|requested|request(ed)? money|collect request|mandate|pre-?approved|offer|reward points|minimum amount|bill generated|statement)\b/i;
 const DEBIT = /\b(debited|spent|paid|sent|withdrawn|purchase|charged|txn of|transaction of|payment of)\b/i;
 const CREDIT = /\b(credited|received|refund(ed)?|deposited|reversed)\b/i;
+// "UPI Ref 1234", "Ref No. 1234", "transaction ID: 1234", "UTR 1234", "UPI/P2M/1234/": always has a digit, so "Refund" and "Ref your card" don't count.
+const REFERENCE = /\b(?:(?:ref(?:erence)?|(?:txn|transaction)\s+(?:id|ref)|utr|rrn)\b\.?(?:\s*(?:id|no|number)\b\.?)?\s*(?:is\s+)?[:#=-]?\s*|upi\/(?:p2[am]|dr|cr)\/)(?=[a-z]*\d)([a-z0-9]+)/i;
 
 /** One bank text read as a payment, or null. Heuristic: the first amount, and debit or credit by whichever word comes first. */
 export function parseTxn(body: string): Txn | null {
@@ -214,15 +216,21 @@ export function parseTxn(body: string): Txn | null {
       break;
     }
   }
-  return { amount, kind, payee: payee || "(unknown)" };
+  const reference = REFERENCE.exec(body)?.[1].toUpperCase();
+  return { amount, kind, payee: payee || "(unknown)", ...(reference ? { reference } : {}) };
 }
 
 export function spendingReport(msgs: { from: string; body: string; at: number; sent: boolean }[], days: number): string {
-  // The bank and the UPI app often both text about one payment: same amount and kind within 3 minutes counts once.
+  // The bank and the UPI app often both text about one payment: the same amount within 3 minutes counts once,
+  // unless both texts carry a reference and the references differ.
   const txns: (Txn & { at: number })[] = [];
   for (const m of msgs.filter((x) => !x.sent).sort((a, b) => a.at - b.at)) {
     const t = parseTxn(m.body);
-    if (t && !txns.some((x) => x.kind === t.kind && x.amount === t.amount && Math.abs(x.at - m.at) < 3 * 60_000)) txns.push({ ...t, at: m.at });
+    if (!t) continue;
+    const near = txns.filter((x) => x.kind === t.kind && x.amount === t.amount && Math.abs(x.at - m.at) < 3 * 60_000);
+    const same = near.find((x) => t.reference && x.reference === t.reference) ?? near.find((x) => !x.reference || !t.reference);
+    if (!same) txns.push({ ...t, at: m.at });
+    else same.reference ??= t.reference;
   }
   if (!txns.length) return `No bank, card or UPI payments found in texts from the last ${days} days.`;
   const r2 = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
