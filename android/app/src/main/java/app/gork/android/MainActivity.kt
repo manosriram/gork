@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -31,7 +32,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -66,6 +69,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -76,6 +82,7 @@ import kotlin.coroutines.suspendCoroutine
 class MainActivity : FragmentActivity() {
     /** A gork:// link from a widget or a reply: gork://chat/<bot>?text=…|conversation=<id>, gork://tasks, gork://approve/<id>. */
     private val link = mutableStateOf<Uri?>(null)
+    private val chats by viewModels<Chats>()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -114,7 +121,8 @@ class MainActivity : FragmentActivity() {
                             } }
                             if (locked.value) LockScreen { if (confirm("Unlock Gork")) locked.value = false }
                             else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
-                                App(onDisconnect = {
+                                App(chats, onDisconnect = {
+                                    Incognito.eraseAll(); chats.states.clear() // they belong to the server you just left
                                     prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
                                 }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
                             }
@@ -189,14 +197,21 @@ object Incognito {
     fun eraseAll() = open.toList().forEach(::erase)
 }
 
+/** The chats, and the replies being received into them. Outlives the screen, so opening Tasks, locking or a theme change
+ *  doesn't cut off a reply or lose what you've typed. */
+class Chats : androidx.lifecycle.ViewModel() {
+    val states = mutableStateMapOf<String, ChatState>()
+    val scope get() = viewModelScope
+}
+
 class ChatState {
     var conversation by mutableStateOf<Int?>(null)
     var incognito by mutableStateOf(false) // this chat is erased when you leave it
-    /** Shows chat [id] (null: a new one), erasing the incognito chat it replaces. */
+    /** Shows chat [id] (null: a new one), erasing the incognito chat it replaces. The chat screen loads its messages. */
     fun show(id: Int?, title: String = "New chat", incognito: Boolean = false) {
         if (this.incognito) conversation?.let(Incognito::erase)
         conversation = id; this.title = title; this.incognito = incognito
-        messages.clear(); error = null; loaded = true; hasOlder = false
+        messages.clear(); error = null; loaded = id == null; hasOlder = false
     }
     val handoffs = mutableStateListOf<LiveHandoff>()
     var title by mutableStateOf("New chat")
@@ -226,7 +241,7 @@ class LiveRun(val botId: String, val title: String, val startedAt: Long = System
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
+private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
     var sel by rememberSaveable { mutableStateOf<String?>(null) }
     var page by rememberSaveable { mutableStateOf(Page.Chat) } // survives the restart a theme change causes
@@ -234,7 +249,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
     var history by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
     val approvals = remember { mutableStateListOf<Approval>() }
-    val chats = remember { mutableStateMapOf<String, ChatState>() }
+    val chats = model.states
     val liveRuns = remember { mutableStateMapOf<Int, LiveRun>() }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -267,7 +282,7 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             liveRuns.remove(c)
                             // Done: show the saved reply if its chat is open.
                             chats[t.getString("bot_id")]?.takeIf { it.conversation == c && !it.busy }?.let { s ->
-                                runCatching { messagePage(c) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE }
+                                runCatching { messagePage(c) }.onSuccess { if (s.conversation != c || s.busy) return@onSuccess; s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE }
                             }
                         }
                     }
@@ -303,14 +318,13 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                 sel = id
                 chats.getOrPut(id) { ChatState() }.apply {
                     if (l.getQueryParameter("new") != null && !busy) show(null)
-                    l.getQueryParameter("text")?.let { input = it }
+                    l.getQueryParameter("text")?.let { if (input.isBlank()) input = it } // keep a draft you've started
                     focus = l.getQueryParameter("new") != null // Ask, not a tap on a bot
                     // gork://chat/<bot>?conversation=<id>: one past chat (search_chats links to them).
                     l.getQueryParameter("conversation")?.toIntOrNull()?.let { c ->
                         if (!busy) {
                             show(c, "Chat")
-                            runCatching { messagePage(c) }.onSuccess { if (conversation == c) { messages.clear(); messages.addAll(it); hasOlder = it.size == PAGE } }
-                        }
+                        } else if (conversation != c) scope.launch { snack.showSnackbar("This bot is still replying. Open that chat when it's done.") }
                     }
                 }
             }
@@ -332,13 +346,8 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
         page = Page.Chat
         sel = botId
         val s = chats.getOrPut(botId) { ChatState() }
-        if (s.busy) return
-        s.show(id, title) // set now, so the chat doesn't load its latest one meanwhile
-        scope.launch {
-            runCatching { messagePage(id) }
-                .onSuccess { if (s.conversation == id) { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE; s.error = null } }
-                .onFailure { snack.showSnackbar("Couldn't open that chat: ${it.message}") }
-        }
+        if (!s.busy) s.show(id, title)
+        else if (s.conversation != id) scope.launch { snack.showSnackbar("This bot is still replying. Open that chat when it's done.") }
     }
 
     BackHandler(page != Page.Chat) { page = Page.Chat }
@@ -381,10 +390,17 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                             }
                         } else {
                             s!!
-                            for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
-                            if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
-                            val run = s.conversation?.let { liveRuns[it] }
-                            Chat(bot, s, run, status, Modifier.weight(1f), bots, ::openChat)
+                            BoxWithConstraints(Modifier.weight(1f)) {
+                                Column {
+                                    // Asks scroll within half the space, so they never push the message box off the screen.
+                                    Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight / 2).verticalScroll(rememberScrollState())) {
+                                        for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
+                                        if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
+                                    }
+                                    val run = s.conversation?.let { liveRuns[it] }
+                                    Chat(bot, s, model.scope, run, status, Modifier.weight(1f), bots, ::openChat)
+                                }
+                            }
                         }
                     }
                 }
@@ -606,8 +622,7 @@ fun ErrorCard(text: String, retry: (() -> Unit)? = null) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier: Modifier, bots: List<Bot>, open: (String, Int, String) -> Unit) {
-    val scope = rememberCoroutineScope()
+private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, status: Status, modifier: Modifier, bots: List<Bot>, open: (String, Int, String) -> Unit) {
     val list = rememberLazyListState()
     var input by s::input
     // The composer's own value, so a prefilled text (from a widget) puts the cursor at its end.
@@ -616,24 +631,29 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
     val field = remember { FocusRequester() }
     LaunchedEffect(s.focus) { if (s.focus) { s.focus = false; runCatching { field.requestFocus() } } }
 
-    LaunchedEffect(bot.id) {
-        if (s.loaded || s.busy) return@LaunchedEffect
-        runCatching {
-            Api.arr("api/bots/${bot.id}/conversations").optJSONObject(0)?.let(Conversation::of)?.let { c ->
-                s.conversation = c.id; s.title = c.title
-                val page = messagePage(c.id)
-                s.messages.clear(); s.messages.addAll(page); s.hasOlder = page.size == PAGE
-            }
+    // Loads the chat asked for, or the bot's latest one. Clearing the error (Retry) runs it again.
+    LaunchedEffect(bot.id, s.conversation, s.loaded, s.error == null) {
+        if (s.loaded || s.busy || s.error != null) return@LaunchedEffect
+        try {
+            val asked = s.conversation
+            val latest = if (asked == null) Api.arr("api/bots/${bot.id}/conversations").optJSONObject(0)?.let(Conversation::of) else null
+            val page = (asked ?: latest?.id)?.let { messagePage(it) }.orEmpty()
+            if (s.loaded || s.conversation != asked) return@LaunchedEffect // another chat was opened meanwhile
+            s.messages.clear(); s.messages.addAll(page); s.hasOlder = page.size == PAGE
             s.loaded = true
-        }.onFailure { s.error = it.message }
+            if (latest != null) { s.conversation = latest.id; s.title = latest.title }
+        } catch (e: CancellationException) {
+            throw e // switched to another bot: not an error
+        } catch (e: Exception) { s.error = e.message ?: "Couldn't load this chat" }
     }
     // Follow new messages and the live reply to the bottom; an older page going in above doesn't move you.
     // Opening a chat jumps straight to the end; only what arrives after that scrolls into view.
     val last = s.messages.lastOrNull()?.let { it.id.takeIf { id -> id > 0 } ?: s.messages.size } ?: 0
     var opened by remember(bot.id, s.conversation) { mutableStateOf(false) }
-    LaunchedEffect(last, s.steps.size, s.plan, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80)) {
+    LaunchedEffect(last, s.steps.size, s.plan, s.streaming.isEmpty(), s.streaming.length / 80, run?.steps?.size, run?.text?.length?.div(80), s.error) {
         if (last == 0 && !s.busy && run == null) return@LaunchedEffect
         if (!opened) snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 } // the first messages may not be laid out yet
+        withFrameNanos {} // let a new last item be laid out before scrolling to it
         val end = maxOf(0, list.layoutInfo.totalItemsCount - 1)
         if (opened) list.animateScrollToItem(end) else { list.scrollToItem(end); opened = true }
     }
@@ -658,16 +678,18 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
     }
 
     fun send(text: String = input.trim()) {
-        if ((text.isEmpty() && s.attachments.isEmpty()) || s.uploading > 0 || s.busy) return
+        if ((text.isEmpty() && s.attachments.isEmpty()) || s.uploading > 0 || s.busy || !s.loaded) return
         val files = s.attachments.toList()
         s.attachments.clear()
         input = ""
         s.busy = true; s.error = null; s.startedAt = System.currentTimeMillis()
+        val before = s.messages.lastOrNull()?.id ?: 0
+        var delivered = false
         scope.launch {
             try {
                 val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST", JSONObject().put("incognito", s.incognito)).getInt("id").also { if (s.incognito) Incognito.opened(it); s.conversation = it; s.title = text.ifEmpty { files.joinToString { f -> f.name } }.take(40) }
                 Api.stream("api/conversations/$id/messages", JSONObject().put("content", text).put("attachments", org.json.JSONArray(files.map { it.json() }))).collect { e ->
-                    e.optJSONObject("user")?.let { s.messages.add(Msg.of(it)) }
+                    e.optJSONObject("user")?.let { delivered = true; s.messages.add(Msg.of(it)) }
                     if (e.has("delta")) s.streaming += e.getString("delta")
                     if (e.has("rewind")) s.streaming = e.getString("rewind")
                     e.optJSONObject("delegate")?.let { j ->
@@ -688,10 +710,17 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
                     e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear() }
                     if (e.has("error")) s.error = e.getString("error")
                 }
+            } catch (e: CancellationException) {
+                throw e // the app was closed
             } catch (e: Exception) {
                 // gorkd keeps working if the phone drops off; show what it saved.
                 s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
-                if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
+                if (!delivered && s.messages.none { it.role == "user" && it.id > before }) {
+                    // It never reached gorkd: give it back, ahead of anything typed since.
+                    input = if (input.isBlank()) text else "$text\n$input"
+                    s.attachments.addAll(0, files)
+                    s.error = "Couldn't send: ${e.message}"
+                } else if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
                 s.busy = false; s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear()
             }
@@ -724,7 +753,7 @@ private fun Chat(bot: Bot, s: ChatState, run: LiveRun?, status: Status, modifier
             }
             if (s.busy) item { Live(bot, s.steps, s.streaming, s.startedAt, s.plan) }
             else if (run != null) item { Live(bot, run.steps, run.text, run.startedAt) } // a scheduled run in this chat
-            s.error?.let { item { ErrorCard(it) } }
+            s.error?.let { item { ErrorCard(it, retry = if (s.loaded) null else ({ s.error = null })) } }
         }
       }
         Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
@@ -905,7 +934,7 @@ private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) 
             }
             TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = field.weight(1f), maxLines = 6,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-            val canSend = busy || ((input.text.isNotBlank() || s.attachments.isNotEmpty()) && s.uploading == 0)
+            val canSend = busy || ((input.text.isNotBlank() || s.attachments.isNotEmpty()) && s.uploading == 0 && s.loaded)
             Box(Modifier.padding(bottom = 4.dp)) {
                 ClayIconButton(if (busy) Icons.Rounded.Stop else Icons.Outlined.ArrowUpward, if (busy) "Stop" else "Send", { if (busy) stop() else send() }, size = 44.dp, filled = true, enabled = canSend)
             }

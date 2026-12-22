@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -140,7 +141,8 @@ fun ClaySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val x by animateDpAsState(if (checked) 21.dp else 3.dp, label = "knob")
     val track by animateColorAsState(if (checked) cs.primary else cs.outline, label = "track")
-    Box(Modifier.size(48.dp, 30.dp).clip(CircleShape).background(track).clickable(role = Role.Switch, onClick = tick { onChange(!checked) })) {
+    val flip = tick { onChange(!checked) }
+    Box(Modifier.size(48.dp, 30.dp).clip(CircleShape).background(track).toggleable(checked, role = Role.Switch, onValueChange = { flip() })) {
         Box(Modifier.offset(x = x, y = 3.dp).size(24.dp).background(cs.surface, CircleShape))
     }
 }
