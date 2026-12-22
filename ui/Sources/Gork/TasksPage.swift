@@ -280,9 +280,9 @@ struct TasksPage: View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                if let bot { Face(bot: bot, size: 32, dot: false) }
+                if let bot { Face(bot: bot, height: 32, dot: false) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(task.title).font(.display(size: TextSize.subhead)).lineLimit(2).textSelection(.enabled)
+                    Text(task.title).font(.display(size: TextSize.heading)).lineLimit(2).textSelection(.enabled)
                     Text(bot?.name ?? task.bot_id).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 0)
@@ -538,7 +538,7 @@ struct ScheduleEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Schedule for \(task.title)").font(.display(size: TextSize.subhead)).lineLimit(1)
+            Text("Schedule for \(task.title)").font(.display(size: TextSize.heading)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.vertical, 14)
                 .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }

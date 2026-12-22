@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
 /// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 26pt face and its 10pt gap.
 /// Commands and their output fill the rest of the chat column; the small cards (a task, a hand-off, an ask) stay compact.
 enum Reply {
-    static let indent: CGFloat = 26 + 10
-    static let column: CGFloat = 680 // about 75 characters a line at 13pt
+    static let indent: CGFloat = 44 + 10
+    static let column: CGFloat = 760 // about 80 characters a line at 15pt
     static let cardWidth: CGFloat = column - indent
-    static let compact: CGFloat = 440
+    static let compact: CGFloat = 500
     static let icon: CGFloat = 36
     static let gap: CGFloat = 10
     static let padH: CGFloat = 14
@@ -472,15 +472,15 @@ struct ChatView: View {
             .buttonStyle(.plain).pointerCursor()
             .help("Back to Today")
             Rectangle().fill(t.line).frame(width: 1, height: 18)
-            Face(bot: bot, height: 22, dot: false)
+            Face(bot: bot, dot: false)
             Text(model.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1).help(model.title)
             Text("with \(bot.name)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize()
             if root.bot(bot.id)?.auto_mode == true {
                 HStack(spacing: 3) {
                     Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
-                    Text("Auto").font(.ui(size: TextSize.micro, weight: .semibold))
+                    Text("Auto").font(.ui(size: TextSize.meta, weight: .semibold))
                 }
-                .frame(height: 18)
+                .frame(height: 22)
                 .padding(.horizontal, 7)
                 .background(Theme.attention.opacity(0.12), in: Capsule())
                 .foregroundStyle(t.attentionText)
@@ -534,7 +534,7 @@ struct ChatView: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 44)
+        .frame(height: 52)
         .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
     }
 }
@@ -623,7 +623,7 @@ private struct MessageRow: View {
                                 .font(.ui(size: TextSize.label))
                                 .lineSpacing(3)
                                 .textSelection(.enabled)
-                            Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().opacity(0.72)
+                            Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().opacity(0.72)
                         }
                         .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, time == nil ? 7 : 5)
                             // Grey, not the accent: blue is kept for the things you click.
@@ -635,7 +635,7 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, waiting: waiting, idle: false)
+                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, waiting: waiting, idle: false).frame(height: 24)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !plan.isEmpty { PlanView(plan: plan) }
@@ -665,7 +665,7 @@ private struct MessageRow: View {
                             Label("Stopped", systemImage: "stop.circle").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
                         }
                     }
-                    Text(time ?? "").font(.ui(size: TextSize.micro, weight: .medium)).monospacedDigit().foregroundStyle(t.muted)
+                    Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -713,7 +713,7 @@ private struct HandoffCard: View {
         let bot = root.bot(botId), name = bot?.name ?? botId, working = status == "working"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                if let bot { Face(bot: bot, height: 20) }
+                if let bot { Face(bot: bot) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(heading ?? "Handed to \(name)").font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
                     Text(task).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
@@ -733,7 +733,7 @@ private struct HandoffCard: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: Reply.compact, alignment: .leading)
         .background(t.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
         .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -957,7 +957,7 @@ private struct TaskChip: View {
                 }
                 .font(.ui(size: TextSize.meta))
                 .padding(.horizontal, 10).frame(height: 32)
-                .frame(maxWidth: 420, alignment: .leading)
+                .frame(maxWidth: Reply.compact, alignment: .leading)
                 .background(hover ? t.soft : t.card, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -978,7 +978,7 @@ private struct AskCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if let b = root.bot(ask.bot_id) { Face(bot: b, height: 20, dot: false) }
+                if let b = root.bot(ask.bot_id) { Face(bot: b, dot: false) }
                 Text(ask.kind == nil ? "\(ask.bot_name) wants to run a command" : ask.kind == "question" ? "\(ask.bot_name) asks" : "\(ask.bot_name) wants your OK")
                     .font(.ui(size: TextSize.label, weight: .semibold))
             }
@@ -1054,7 +1054,7 @@ struct ShellCardView: View {
             if showOutput, let out = card.output {
                 ScrollView {
                     Text(out)
-                        .font(.code(size: 11.5))
+                        .font(.code(size: TextSize.meta))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
@@ -1108,7 +1108,7 @@ struct CommandList: View {
                 Circle().fill(ok ? Theme.ok : c.status == "done" ? Theme.attention : t.muted).frame(width: 6, height: 6)
                     .help(ok ? "Done" : c.status == "denied" ? "Not run: you said no" : c.status == "stopped" ? "Stopped" : c.exit_code.map { "Exit code \($0)" } ?? "Took too long")
                 Text(line)
-                    .font(email ? .ui(size: TextSize.label) : .code(size: 12))
+                    .font(email ? .ui(size: TextSize.label) : .code(size: TextSize.meta))
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(c.status == "denied" || c.status == "stopped" ? t.muted : t.ink)
                 Spacer(minLength: 8)
@@ -1126,7 +1126,7 @@ struct CommandList: View {
                 CommandText(command: c.command, email: email)
                 if let out = c.output, !out.isEmpty, !email {
                     ScrollView {
-                        Text(out).font(.code(size: 11.5)).textSelection(.enabled)
+                        Text(out).font(.code(size: TextSize.meta)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                     }
                     .frame(maxHeight: 200)
@@ -1143,7 +1143,7 @@ struct CommandText: View {
     var email = false
     var body: some View {
         Text(command)
-            .font(email ? .ui(size: TextSize.label) : .code(size: 12))
+            .font(email ? .ui(size: TextSize.label) : .code(size: TextSize.meta))
             .textSelection(.enabled)
             .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)

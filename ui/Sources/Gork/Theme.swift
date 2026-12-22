@@ -39,10 +39,11 @@ enum Radius {
     static let sm: CGFloat = 8, md: CGFloat = 10, lg: CGFloat = 12, xl: CGFloat = 14, card: CGFloat = 16, sheet: CGFloat = 18
 }
 
-/// Type scale (points). Sizes from `title` up draw in Bricolage Grotesque, the rest in DM Sans (see Font.ui).
+/// Type scale (points), one family (DM Sans) for everything: 24 page titles, 18 dialog and panel titles, 16 the boxes
+/// you type to Gork in, 15 names and main text, 14 details, labels and headings. Nothing you read is smaller than 14.
 enum TextSize {
-    static let glyph: CGFloat = 9, micro: CGFloat = 10.5, caption: CGFloat = 11, meta: CGFloat = 12, label: CGFloat = 13,
-               body: CGFloat = 14, lead: CGFloat = 15, subhead: CGFloat = 16, heading: CGFloat = 18, title: CGFloat = 20,
+    static let glyph: CGFloat = 9, micro: CGFloat = 10.5, caption: CGFloat = 14, meta: CGFloat = 14, label: CGFloat = 15,
+               body: CGFloat = 15, lead: CGFloat = 15, subhead: CGFloat = 16, heading: CGFloat = 18, title: CGFloat = 24,
                display: CGFloat = 28, hero: CGFloat = 36
 }
 
@@ -99,6 +100,7 @@ struct PrimaryButton: PrimitiveButtonStyle {
             else { Button(configuration).buttonStyle(.bordered) }
         }
         .controlSize(controlSize(height))
+        .font(.ui(size: TextSize.meta, weight: .medium))
         .lineLimit(1)
         .pointerCursor()
     }
@@ -114,6 +116,7 @@ struct SecondaryButton: PrimitiveButtonStyle {
             .buttonStyle(.bordered)
             .controlSize(controlSize(height))
             .foregroundStyle(danger ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            .font(.ui(size: TextSize.meta, weight: .medium))
             .lineLimit(1)
             .pointerCursor()
     }
@@ -424,15 +427,15 @@ extension View {
     }
 }
 
-/// App type: Bricolage Grotesque for titles (18pt and up), DM Sans for everything else, IBM Plex Mono for code.
+/// App type: DM Sans for all text, IBM Plex Mono for code.
 /// The fonts ship in Gork.app/Contents/Resources/Fonts (ATSApplicationFontsPath); a bare `swift run` falls back to the system font.
 extension Font {
     static func ui(size: CGFloat, weight: Weight = .regular) -> Font {
-        .custom(size >= 18 ? "Bricolage Grotesque" : "DM Sans", fixedSize: size).weight(weight)
+        .custom("DM Sans", fixedSize: size).weight(weight)
     }
-    /// Bricolage Grotesque at any size, for titles the design sets below 18pt (sheet and card titles at 16).
+    /// A title: DM Sans semibold.
     static func display(size: CGFloat) -> Font {
-        .custom("Bricolage Grotesque", fixedSize: size).weight(.semibold)
+        .custom("DM Sans", fixedSize: size).weight(.semibold)
     }
     static func code(size: CGFloat, weight: Weight = .regular) -> Font {
         .custom("IBM Plex Mono", fixedSize: size).weight(weight)
@@ -539,7 +542,7 @@ struct InfoTip: View {
 extension NSFont {
     static func ui(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let d = NSFontDescriptor(fontAttributes: [
-            .family: size >= 18 ? "Bricolage Grotesque" : "DM Sans",
+            .family: "DM Sans",
             .traits: [NSFontDescriptor.TraitKey.weight: weight],
         ])
         return NSFont(descriptor: d, size: size) ?? .systemFont(ofSize: size, weight: weight)

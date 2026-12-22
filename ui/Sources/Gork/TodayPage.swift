@@ -15,7 +15,7 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.greeting).font(.display(size: 24))
+                    Text(Self.greeting).font(.display(size: TextSize.title))
                     AskBox()
                 }
                 if !asks.isEmpty {
@@ -164,7 +164,7 @@ private struct AskBox: View {
                         Button { pick(b) } label: {
                             Hovering { hover in
                                 HStack(spacing: 8) {
-                                    Face(bot: b, height: 20, dot: false)
+                                    Face(bot: b, dot: false)
                                     Text(b.name).font(.ui(size: TextSize.label, weight: .semibold))
                                     Text(b.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                                     Spacer(minLength: 0)

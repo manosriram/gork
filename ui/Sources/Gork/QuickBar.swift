@@ -309,7 +309,7 @@ struct QuickBarView: View {
             Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(t.muted).accessibilityHidden(true)
             if let b = model.tag ?? model.target.flatMap({ $0.isMaster ? nil : $0 }) {
                 HStack(spacing: 6) {
-                    AvatarView(bot: b, size: 26, working: model.sending, idle: false).frame(width: 26, height: 18)
+                    AvatarView(bot: b, size: 44, working: model.sending, idle: false).frame(width: 44, height: 24)
                     Text(b.name).font(.ui(size: TextSize.label, weight: .medium))
                 }
                 .padding(.leading, 4).padding(.trailing, 8).frame(height: 26)
@@ -317,7 +317,7 @@ struct QuickBarView: View {
             }
             TextField(model.asked == nil ? "Ask Gork, or @ a bot…" : "Ask a follow-up…", text: $model.input)
                 .textFieldStyle(.plain)
-                .font(.ui(size: TextSize.subhead)) // DM Sans: Bricolage draws "@" as a circled a
+                .font(.ui(size: TextSize.subhead))
                 .focused($focused)
             if model.sending { Spinner(size: 13) } else { Text("↩").font(.code(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted) }
         }
@@ -363,7 +363,7 @@ struct QuickBarView: View {
 
     private func botRow(_ b: Bot, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.pick(b) }) {
-            AvatarView(bot: b, size: 26, idle: false).frame(width: 26, height: 20)
+            AvatarView(bot: b, size: 44, idle: false).frame(width: 44, height: 24)
             Text(b.name).fontWeight(.semibold)
             Text(b.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
         }
@@ -379,7 +379,7 @@ struct QuickBarView: View {
 
     private func threadRow(_ c: Conversation, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.send(thread: c) }) {
-            if let b = root.bot(c.bot_id) { AvatarView(bot: b, size: 26, idle: false).frame(width: 26, height: 20) }
+            if let b = root.bot(c.bot_id) { AvatarView(bot: b, size: 44, idle: false).frame(width: 44, height: 24) }
             Text(c.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Text(c.day).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
@@ -416,7 +416,7 @@ struct QuickBarView: View {
 
     private func handoff(_ d: LiveDelegation, _ t: Theme) -> some View {
         HStack(spacing: 10) {
-            if let b = root.bot(d.bot) { AvatarView(bot: b, size: 22, working: d.status == "working", idle: false) }
+            if let b = root.bot(d.bot) { AvatarView(bot: b, size: 44, working: d.status == "working", idle: false).frame(width: 44, height: 24) }
             Text(root.bot(d.bot)?.name ?? d.bot).font(.ui(size: TextSize.label, weight: .semibold))
             Text(d.task).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Circle().fill(d.status == "done" ? Theme.ok : d.status == "error" ? Theme.danger : Theme.attention).frame(width: 7, height: 7)

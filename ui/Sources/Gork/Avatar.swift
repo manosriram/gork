@@ -39,8 +39,8 @@ struct Face: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     let bot: Bot
-    var size: CGFloat = 26
-    var height: CGFloat? = nil
+    var size: CGFloat = 44 // 13.5pt type: every face the same size
+    var height: CGFloat? = 24
     var dot = true
     var ground: Color? = nil
 

@@ -90,7 +90,7 @@ struct MarkdownText: View {
                 c.setWidth(1, type: .absoluteValueType, for: .border)
                 c.setWidth(12, type: .absoluteValueType, for: .padding)
                 let code = NSMutableAttributedString(string: s.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: [
-                    .font: NSFont.code(size: 12.5), .foregroundColor: ink,
+                    .font: NSFont.code(size: TextSize.meta), .foregroundColor: ink,
                 ])
                 add(code) { $0.lineSpacing = 3; $0.textBlocks = [c] }
             case .rule:

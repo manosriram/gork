@@ -53,7 +53,7 @@ struct SettingsWindow: View {
                 if let gork = root.master {
                     LabeledContent("Gork") {
                         HStack(spacing: 10) {
-                            AvatarView(bot: gork, size: 44, idle: false).frame(width: 52, height: 28)
+                            AvatarView(bot: gork, size: 44, idle: false).frame(width: 44, height: 28)
                             Button("Change Gork's look") { root.editor = .init(bot: gork) }
                         }
                     }
@@ -63,7 +63,7 @@ struct SettingsWindow: View {
             Form {
                 LabeledContent("Address") {
                     TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777"))
-                        .labelsHidden().font(.system(size: 13, design: .monospaced)).frame(width: 240)
+                        .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 240)
                 }
                 LabeledContent("Status") { ServerStatus(url: serverURL) }
                 RemoteAccess()
@@ -71,7 +71,7 @@ struct SettingsWindow: View {
             .tabItem { Label("Server", systemImage: "server.rack") }
             Form {
                 LabeledContent {
-                    Text("⌥ Space").font(.system(size: 12, weight: .medium))
+                    Text("⌥ Space").font(.ui(size: TextSize.meta, weight: .medium))
                         .padding(.horizontal, 8).padding(.vertical, 5)
                         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
                 } label: {
@@ -82,6 +82,7 @@ struct SettingsWindow: View {
             .tabItem { Label("Shortcuts", systemImage: "command") }
         }
         .formStyle(.grouped)
+        .font(.ui(size: TextSize.label)) // the app's font, like every other page
         .scrollDisabled(true)
         .frame(width: 540)
         .fixedSize(horizontal: false, vertical: true)
