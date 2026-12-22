@@ -40,7 +40,29 @@ final class TasksModel: ObservableObject {
     @Published var error: String?
     @Published var loaded = false
 
-    func items(_ tab: Tab) -> [GorkTask] {
+    /// Hides paused and finished tasks. Remembered on this Mac.
+    @AppStorage("tasksActiveOnly") var activeOnly = false
+    @Published var page = 0
+    static let pageSize = 15
+
+    /// The open tab's tasks. Done has no active ones, so the filter leaves it alone.
+    var items: [GorkTask] {
+        let list = items(tab)
+        return activeOnly && tab != .done ? list.filter { $0.isOn && !$0.finished || $0.running } : list
+    }
+    var pages: Int { max(1, (items.count + Self.pageSize - 1) / Self.pageSize) }
+    /// The page on show: the last one there is, if tasks went away.
+    var shownPage: Int { min(page, pages - 1) }
+    var pageItems: [GorkTask] { Array(items.dropFirst(shownPage * Self.pageSize).prefix(Self.pageSize)) }
+
+    func turn(to p: Int) { page = p; selected = pageItems.first?.id }
+
+    /// After the tab or the filter changes: the page with the chosen task, or the first one.
+    func relist() {
+        if let i = items.firstIndex(where: { $0.id == selected }) { page = i / Self.pageSize } else { turn(to: 0) }
+    }
+
+    private func items(_ tab: Tab) -> [GorkTask] {
         switch tab {
         case .all: tasks
         case .recurring: tasks.filter(\.repeats)
@@ -57,23 +79,21 @@ final class TasksModel: ObservableObject {
             guard !Task.isCancelled else { return }
             tasks = list
             error = nil
-            if !loaded {
-                loaded = true
-                // Open on the first tab that has something.
-                if items(tab).isEmpty, let t = Tab.allCases.first(where: { !items($0).isEmpty }) { tab = t }
-            }
-            if current == nil || !items(tab).contains(where: { $0.id == selected }) { selected = items(tab).first?.id }
+            loaded = true
+            if !items.contains(where: { $0.id == selected }) { selected = pageItems.first?.id }
             await loadRuns()
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription } // a newer load replaced this one
         }
     }
 
-    /// Selects a task, switching to All when the open tab does not list it.
+    /// Selects a task and turns to its page, showing all tasks when the open list leaves it out.
     func focus(_ id: Int) {
         guard tasks.contains(where: { $0.id == id }) else { return }
-        if !items(tab).contains(where: { $0.id == id }) { tab = .all }
+        if !items.contains(where: { $0.id == id }) { tab = .all }
+        if !items.contains(where: { $0.id == id }) { activeOnly = false }
         selected = id
+        relist()
     }
 
     func loadRuns() async {
@@ -138,12 +158,15 @@ struct TasksPage: View {
                 }
                 if !m.loaded && m.error == nil {
                     Spinner(size: 22).frame(maxWidth: .infinity).padding(.top, 70)
-                } else if m.loaded && m.items(m.tab).isEmpty {
+                } else if m.loaded && m.items.isEmpty {
                     empty
                 } else {
                     let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                     layout {
-                        table(compact: width - (wide ? 420 : 64) < 660) // what the padding and the detail card leave it: the title needs room
+                        VStack(spacing: 8) {
+                            table(compact: width - (wide ? 420 : 64) < 660) // what the padding and the detail card leave it: the title needs room
+                            if m.pages > 1 { pager }
+                        }
                         if let task = m.current { detail(task).frame(width: wide ? 340 : nil).frame(maxWidth: wide ? 340 : .infinity) }
                     }
                 }
@@ -156,9 +179,8 @@ struct TasksPage: View {
         .task(id: root.taskTick) { await m.load(); focusPending() }
         .onChange(of: root.pendingTask) { focusPending() }
         .onChange(of: m.selected) { Task { await m.loadRuns() } }
-        .onChange(of: m.tab) {
-            if !m.items(m.tab).contains(where: { $0.id == m.selected }) { m.selected = m.items(m.tab).first?.id }
-        }
+        .onChange(of: m.tab) { m.relist() }
+        .onChange(of: m.activeOnly) { m.relist() }
         .sheet(item: $editing) { task in
             ScheduleEditor(task: task) { changed in
                 editing = nil
@@ -175,6 +197,12 @@ struct TasksPage: View {
         HStack(spacing: 12) {
             Text("Tasks").font(.ui(size: TextSize.title, weight: .semibold))
             Spacer()
+            HStack(spacing: 6) {
+                Text("Active only").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).fixedSize().accessibilityHidden(true)
+                Toggle("", isOn: $m.activeOnly).toggleStyle(SwitchStyle()).accessibilityLabel("Active only")
+            }
+            .disabled(m.tab == .done) // finished tasks are never active
+            .help("Hide paused and finished tasks")
             Segmented(options: TasksModel.Tab.allCases.map { ($0.rawValue, $0.rawValue) },
                       selected: Binding(get: { m.tab.rawValue }, set: { m.tab = TasksModel.Tab(rawValue: $0) ?? .all }))
             Button { newTask() } label: { Label("New task", systemImage: "plus") }
@@ -193,7 +221,35 @@ struct TasksPage: View {
         root.route = .home
     }
 
-    private var empty: some View {
+    /// Under the table when it has more than one page: which rows these are, and the way to the others.
+    private var pager: some View {
+        let first = m.shownPage * TasksModel.pageSize
+        return HStack(spacing: 4) {
+            Text("\(first + 1)–\(first + m.pageItems.count) of \(m.items.count)").monospacedDigit()
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+            Spacer()
+            Button { m.turn(to: m.shownPage - 1) } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(IconButton(size: 26)).disabled(m.shownPage == 0).help("Previous page").accessibilityLabel("Previous page")
+            Button { m.turn(to: m.shownPage + 1) } label: { Image(systemName: "chevron.right") }
+                .buttonStyle(IconButton(size: 26)).disabled(m.shownPage == m.pages - 1).help("Next page").accessibilityLabel("Next page")
+        }
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder private var empty: some View {
+        if m.activeOnly && m.tab != .done && !m.tasks.isEmpty {
+            VStack(spacing: 8) {
+                Text("No active tasks here").font(.ui(size: TextSize.subhead, weight: .semibold))
+                Text("Paused and finished tasks are hidden.").font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
+                Button("Show all") { m.activeOnly = false }.buttonStyle(SecondaryButton(height: 28)).padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity).padding(.top, 70)
+        } else {
+            noTasks
+        }
+    }
+
+    private var noTasks: some View {
         VStack(spacing: 8) {
             Text(m.tab == .done ? "Nothing finished yet" : "No tasks yet").font(.ui(size: TextSize.subhead, weight: .semibold))
             Text(m.tab == .done ? "One-time tasks show up here once they've run."
@@ -227,7 +283,7 @@ struct TasksPage: View {
             .font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
             .frame(height: 32)
             .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
-            ForEach(m.items(m.tab)) { task in row(task, compact: compact) }
+            ForEach(m.pageItems) { task in row(task, compact: compact) }
         }
         .background(t.card, in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
