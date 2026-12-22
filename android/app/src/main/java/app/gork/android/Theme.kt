@@ -17,64 +17,58 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Graphite: near-black (or cool off-white) grounds, hairline outlines, monochrome actions.
-// Colour comes from the bots' block characters, not the chrome. primary is the action ink; primaryContainer the soft fill.
+// Graphite: near-black (or cool off-white) grounds, hairline outlines, and one blue accent for what you
+// tap (primary). Colour otherwise comes from the bots' faces. primaryContainer is the soft fill.
 private val Light = lightColorScheme(
-    primary = Color(0xFF141416), onPrimary = Color.White, secondary = Color(0xFF2A2A2F), onSecondary = Color.White,
+    primary = Color(0xFF0A6CDB), onPrimary = Color.White, secondary = Color(0xFF2A2A2F), onSecondary = Color.White,
     primaryContainer = Color(0xFFF0F0F2), onPrimaryContainer = Color(0xFF141416),
     background = Color(0xFFF7F7F8), onBackground = Color(0xFF141416),
-    surface = Color.White, onSurface = Color(0xFF141416), surfaceVariant = Color(0xFFF0F0F2), onSurfaceVariant = Color(0xFF6C6C74),
+    surface = Color.White, onSurface = Color(0xFF141416), surfaceVariant = Color(0xFFF0F0F2), onSurfaceVariant = Color(0xFF65656D),
     surfaceContainer = Color(0xFFF0F0F2), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFAFAFB),
-    outline = Color(0xFFD4D4DA), outlineVariant = Color(0xFFE6E6EA), inverseSurface = Color(0xFF141416), inverseOnSurface = Color.White,
+    outline = Color(0xFFD4D4DA), outlineVariant = Color(0xFFE1E1E5), inverseSurface = Color(0xFF141416), inverseOnSurface = Color.White,
     error = Color(0xFFC92A2A), errorContainer = Color(0xFFFDECEC), onErrorContainer = Color(0xFF7A1010),
     tertiary = Color(0xFF2F9E44), scrim = Color.Black,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFF4F4F5), onPrimary = Color(0xFF111113), secondary = Color(0xFFD4D4D8), onSecondary = Color(0xFF111113),
+    primary = Color(0xFF0A6CDB), onPrimary = Color.White, secondary = Color(0xFFD4D4D8), onSecondary = Color(0xFF111113),
     primaryContainer = Color(0xFF202024), onPrimaryContainer = Color(0xFFF4F4F5),
     background = Color(0xFF111113), onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF111113), onSurface = Color(0xFFF4F4F5), surfaceVariant = Color(0xFF202024), onSurfaceVariant = Color(0xFF9C9CA4),
+    surface = Color(0xFF18181B), onSurface = Color(0xFFF4F4F5), surfaceVariant = Color(0xFF202024), onSurfaceVariant = Color(0xFF9C9CA4),
     surfaceContainer = Color(0xFF1A1A1D), surfaceContainerHigh = Color(0xFF202024), surfaceContainerLow = Color(0xFF151517),
     outline = Color(0xFF3A3A40), outlineVariant = Color(0xFF26262B), inverseSurface = Color(0xFFF4F4F5), inverseOnSurface = Color(0xFF111113),
     error = Color(0xFFFF7A7E), errorContainer = Color(0xFF5C1717), onErrorContainer = Color(0xFFFFE3E3),
     tertiary = Color(0xFF5DD37E), scrim = Color.Black,
 )
 
-/** The page ground: a soft vertical fall-off rather than a flat fill. */
-@Composable
-fun backdrop(): androidx.compose.ui.graphics.Brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-    if (isSystemInDarkTheme()) listOf(Color(0xFF18181B), Color(0xFF0D0D0F)) else listOf(Color(0xFFFBFBFC), Color(0xFFF0F0F2)))
-
-// Bricolage Grotesque for titles, DM Sans for body and labels, IBM Plex Mono for code (SIL OFL, res/font; the first two are variable files).
+// DM Sans for everything, IBM Plex Mono for code (SIL OFL, res/font; DM Sans is a variable file, drawn at its 14pt optical size like the design).
 @OptIn(ExperimentalTextApi::class)
 private fun variable(res: Int, weights: List<Int>) = FontFamily(weights.map { w ->
-    Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.Setting("opsz", 14f)))
 })
-private val Display = variable(R.font.bricolage, listOf(400, 500, 600, 700, 800))
-private val Body = variable(R.font.dm_sans, listOf(400, 500, 600, 700, 800))
+val Body = variable(R.font.dm_sans, listOf(400, 500, 600, 700, 800))
 val Mono = FontFamily(Font(R.font.plex_mono, FontWeight.Normal), Font(R.font.plex_mono_medium, FontWeight.Medium))
 
 private val base = Typography()
-private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track: Double = 0.0, family: FontFamily = Body) = copy(
-    fontFamily = family, fontWeight = FontWeight(weight), letterSpacing = track.sp,
+private fun TextStyle.r(weight: Int, size: Int? = null, line: Int? = null, track: Double = 0.0) = copy(
+    fontFamily = Body, fontWeight = FontWeight(weight), letterSpacing = track.sp,
     fontSize = size?.sp ?: fontSize, lineHeight = line?.sp ?: lineHeight,
 )
 // Bold titles and labels over a plain body.
 private val Type = Typography(
-    displaySmall = base.displaySmall.r(800, track = -1.0, family = Display),
-    headlineLarge = base.headlineLarge.r(800, track = -0.8, family = Display),
-    headlineMedium = base.headlineMedium.r(800, 28, 34, -0.6, family = Display),
-    headlineSmall = base.headlineSmall.r(700, track = -0.4, family = Display),
-    titleLarge = base.titleLarge.r(800, 21, 27, -0.3, family = Display),
-    titleMedium = base.titleMedium.r(700, 16, 22),
-    titleSmall = base.titleSmall.r(700),
-    bodyLarge = base.bodyLarge.r(400, 16, 23),
+    displaySmall = base.displaySmall.r(600),
+    headlineLarge = base.headlineLarge.r(600),
+    headlineMedium = base.headlineMedium.r(600, 24, 30),
+    headlineSmall = base.headlineSmall.r(600),
+    titleLarge = base.titleLarge.r(600, 18, 24),
+    titleMedium = base.titleMedium.r(600, 15, 21),
+    titleSmall = base.titleSmall.r(600),
+    bodyLarge = base.bodyLarge.r(400, 16, 24),
     bodyMedium = base.bodyMedium.r(400, 14, 20),
     bodySmall = base.bodySmall.r(400, 12, 17),
-    labelLarge = base.labelLarge.r(700, 14, 20),
-    labelMedium = base.labelMedium.r(700, 12, 16),
-    labelSmall = base.labelSmall.r(700, 11, 16, 0.8),
+    labelLarge = base.labelLarge.r(600, 14, 20),
+    labelMedium = base.labelMedium.r(600, 12, 16),
+    labelSmall = base.labelSmall.r(600, 11, 16),
 )
 
 @Composable

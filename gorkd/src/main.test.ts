@@ -160,7 +160,18 @@ test("recent chats go past 100, for scrolling back, and carry only what a list s
   const list = await (await call("/conversations?limit=1000")).json();
   for (const id of made) db.raw.run("DELETE FROM conversations WHERE id = ?", [id]);
   expect(list.filter((c: { id: number }) => made.includes(c.id)).length).toBe(120);
-  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "id", "title"]);
+  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "id", "last_at", "title"]);
+});
+
+test("a recent chat is dated by its latest message, or by when it was made if it has none", async () => {
+  const a = db.createConversation("mail", "Old, used today"), b = db.createConversation("mail", "Empty");
+  db.raw.run("UPDATE conversations SET created_at = '2026-01-01 00:00:00' WHERE id IN (?, ?)", [a.id, b.id]);
+  const m = db.raw.query("INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, 'user', 'hi', '2026-02-02 00:00:00') RETURNING id").get(a.id) as { id: number };
+  const list = await (await call("/conversations?limit=1000")).json();
+  const at = (id: number) => list.find((c: { id: number }) => c.id === id).last_at;
+  db.raw.run("DELETE FROM messages WHERE id = ?", [m.id]);
+  db.raw.run("DELETE FROM conversations WHERE id IN (?, ?)", [a.id, b.id]);
+  expect([at(a.id), at(b.id)]).toEqual(["2026-02-02 00:00:00", "2026-01-01 00:00:00"]);
 });
 
 test("a fresh message starts the model's context at it; the chat keeps the earlier ones", async () => {

@@ -56,7 +56,7 @@ fun tick(f: () -> Unit): () -> Unit { val h = LocalHapticFeedback.current; retur
 
 enum class ClayKind { Primary, Secondary, Tint, Danger, Quiet }
 
-/** A flat pill button that squishes a little when pressed. */
+/** A flat button that squishes a little when pressed. */
 @Composable
 fun ClayButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: ClayKind = ClayKind.Primary,
@@ -66,7 +66,7 @@ fun ClayButton(
     val press = remember { MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (down) 0.94f else 1f, label = "press")
-    val shape = CircleShape
+    val shape = RoundedCornerShape(10.dp)
     val (bg, fg) = when (kind) {
         ClayKind.Primary -> cs.primary to cs.onPrimary
         ClayKind.Danger -> cs.error to Color.White
@@ -76,9 +76,9 @@ fun ClayButton(
     }
     Box(
         modifier.scale(scale).heightIn(min = height).clip(shape).background(bg)
-            .then(if (kind == ClayKind.Secondary) Modifier.border(1.dp, cs.outline, shape) else Modifier).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .then(if (kind == ClayKind.Secondary) Modifier.border(1.dp, cs.outlineVariant, shape) else Modifier).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .clickable(press, indication = null, enabled = enabled, role = Role.Button, onClick = tick(onClick))
-            .padding(horizontal = if (height < 40.dp) 14.dp else 22.dp),
+            .padding(horizontal = if (height < 40.dp) 14.dp else 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +88,7 @@ fun ClayButton(
     }
 }
 
-/** A round icon button: plain grey icon, or filled with the action ink. */
+/** A round icon button: plain grey icon, or filled with the accent. */
 @Composable
 fun ClayIconButton(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp, filled: Boolean = false, enabled: Boolean = true) {
     val cs = MaterialTheme.colorScheme
@@ -102,7 +102,7 @@ fun ClayIconButton(icon: ImageVector, label: String, onClick: () -> Unit, size: 
     ) { Icon(icon, label, Modifier.size(22.dp), tint = if (filled) cs.onPrimary else cs.onSurfaceVariant) }
 }
 
-/** A selectable pill: outlined when off, ink when on. */
+/** A selectable pill: outlined when off, blue when on. */
 @Composable
 fun ClayChip(text: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true) {
     val cs = MaterialTheme.colorScheme
@@ -135,15 +135,15 @@ fun ClaySegmented(options: List<Pair<String, String>>, selected: String, onSelec
     }
 }
 
-/** An ink switch with a white knob. */
+/** A blue switch with a white knob, 44 by 26 in a 48dp touch box. */
 @Composable
 fun ClaySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val x by animateDpAsState(if (checked) 21.dp else 3.dp, label = "knob")
-    val track by animateColorAsState(if (checked) cs.primary else cs.outline, label = "track")
+    val track by animateColorAsState(if (checked) cs.primary else Color(0xFF8A8A93), label = "track")
     val flip = tick { onChange(!checked) }
-    Box(Modifier.size(48.dp, 30.dp).clip(CircleShape).background(track).toggleable(checked, role = Role.Switch, onValueChange = { flip() })) {
-        Box(Modifier.offset(x = x, y = 3.dp).size(24.dp).background(cs.surface, CircleShape))
+    Box(Modifier.size(48.dp).toggleable(checked, interactionSource = null, indication = null, role = Role.Switch, onValueChange = { flip() }), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp, 26.dp).background(track, CircleShape)) { Box(Modifier.offset(x = x, y = 3.dp).size(20.dp).background(Color.White, CircleShape)) }
     }
 }
 

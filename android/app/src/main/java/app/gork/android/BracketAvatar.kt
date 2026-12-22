@@ -29,8 +29,13 @@ import kotlinx.coroutines.delay
 
 /** Bracket face avatars: a face typed on one line, two eyes and a mouth between a pair of brackets: [o_o] (^_^) {u_u} <-_->.
  *  The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
- *  Gork wears light blue and its own wide-eyed [O_O]. Same spec as the Mac's BracketAvatar.swift; keep the two in step. */
+ *  Gork wears light blue and its own wide-eyed [O_O]. Brackets, eyes and colours follow the Mac's
+ *  BracketAvatar.swift, except Gork's darker blue on light; keep the rest in step. */
 object BracketFace {
+    /** Roboto Mono Bold, only the characters a face uses: phones differ in their own monospace font. Loaded by [load]; the phone's until then. */
+    private var type: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    fun load(c: android.content.Context) { c.resources.getFont(R.font.roboto_mono_face).let { type = it } }
+
     /** The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape). */
     private val brackets = mapOf(
         "gork" to ('[' to ']'), "circle" to ('[' to ']'), "pebble" to ('(' to ')'), "squircle" to ('{' to '}'), "capsule" to ('<' to '>'),
@@ -57,9 +62,8 @@ object BracketFace {
     }
 
     /** The colour for a tone: on a light ground its rim, so pastels read and keep their hue; on a dark ground its own colour,
-     *  with the dark mattes lifted halfway to white. Gork always wears its own Sky, the logo's colour. */
+     *  with the dark mattes lifted halfway to white. Gork wears its own Sky the same way. */
     fun color(tone: Clay.Tone, dark: Boolean): Color = when {
-        tone.hex == Clay.gork.hex -> hex(tone.hex)
         !dark -> hex(tone.stops[3])
         Clay.mattes.any { it.hex == tone.hex } -> lerp(hex(tone.hex), Color.White, 0.5f)
         else -> hex(tone.hex)
@@ -72,7 +76,7 @@ object BracketFace {
         return "$bl$l${if (talking) '.' else '_'}$r$br" // a low dot for an open mouth: an o would sit level with the eyes
     }
 
-    /** Draws the face across the box, as wide as a clay body (200 of 224 units), centred. The eyes are a touch bigger.
+    /** Draws the face across the box, as wide as a clay body (200 of 224 units), centred.
      *  wave: while working, a step of 0 … 13: the mouth opens on some, then the eyes close for a slow thinking blink. shut: blinking. */
     fun DrawScope.drawFace(color: Color, shape: String, mood: String, wave: Int? = null, shut: Boolean = false) {
         val s = size.width
@@ -80,15 +84,12 @@ object BracketFace {
         val cw = s * 200 / 224 / chars.length
         val pt = cw / 0.6f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
+            typeface = type; textAlign = Paint.Align.CENTER; textSize = pt; this.color = color.toArgb()
         }
-        val eye = Paint(paint).apply { textSize = pt * 1.05f }
         drawIntoCanvas { canvas ->
             for ((c, ch) in chars.withIndex()) {
-                val isEye = c == 1 || c == 3
-                val p = if (isEye) eye else paint
                 val x = s / 2 + (c - (chars.length - 1) / 2f) * cw
-                canvas.nativeCanvas.drawText(ch.toString(), x, s / 2 - (p.ascent() + p.descent()) / 2, p)
+                canvas.nativeCanvas.drawText(ch.toString(), x, s / 2 - (paint.ascent() + paint.descent()) / 2, paint)
             }
         }
     }
