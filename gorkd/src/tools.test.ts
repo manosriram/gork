@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { calc, convert, everydayHttp, runEverydayTool, worldTime } from "./everyday";
 import { num, parseCsv, runFileTool, summarize } from "./filetools";
 import { fileAt, parseTxn, saveUpload, spendingReport } from "./phone";
+import { parseAt } from "./tasks";
 
 let dir = "", prev: string | undefined;
 beforeAll(() => ((prev = process.env.GORK_DATA), (process.env.GORK_DATA = dir = mkdtempSync(join(tmpdir(), "gork-tools-")))));
@@ -57,6 +58,13 @@ test("world_time converts a wall time between zones, across a date line", () => 
   expect(out).toContain("America/New_York: Mon 14 Dec at 22:30 (UTC-05:00)");
   expect(out).toContain("Asia/Tokyo: Tue 15 Dec at 12:30 (UTC+09:00)");
   expect(() => worldTime(["Mars/Base"], undefined, "Asia/Kolkata")).toThrow(/unknown zone/);
+});
+
+test("dates that don't exist are refused, not rolled into the next month", () => {
+  expect(() => worldTime(["UTC"], "2026-02-30 10:00")).toThrow(/isn't a time/);
+  expect(() => worldTime(["UTC"], "25:99")).toThrow(/isn't a time/);
+  expect(parseAt("2099-02-29T09:00")).toMatch(/isn't a valid time/);
+  expect(parseAt("2096-02-29T09:00")).toBeNumber();
 });
 
 test("spreadsheet: CSV quirks, amounts, and grouped totals", () => {
