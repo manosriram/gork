@@ -17,7 +17,7 @@ struct AsksBanner: View {
                 HStack(spacing: 10) {
                     AskLine(ask: asks[i])
                     Spacer(minLength: 8)
-                    AskButtons(ask: asks[i])
+                    AskButtons(ask: asks[i]).id(asks[i].id) // fresh buttons for each ask: answering one disables its own
                     if asks.count > 1 {
                         divider
                         HStack(spacing: 2) {
