@@ -12,8 +12,8 @@ final class BotEditorModel: ObservableObject {
     @Published var settings: ModelSettings?
     /// A new bot's shape, face and colour follow its name until the person picks one.
     @Published var autoLook: Bool
-    /// Where the editor is. A new bot starts by describing it; Gork drafts the rest and shows the look.
-    /// "Fill it in myself" and "Edit details" open the form. An existing bot opens on the form.
+    /// Where the editor is. A new bot starts by describing it; Gork drafts the form from that.
+    /// "Fill it in myself" skips to the form. An existing bot opens on the form; Change look is a side trip from it.
     enum Step { case describe, details, look }
     @Published var step: Step
     @Published var idea = ""
@@ -66,7 +66,7 @@ final class BotEditorModel: ObservableObject {
             let d: Draft = try await API.send("POST", "api/bots/draft", body: Ask(idea: idea))
             draft.name = d.name; draft.persona = d.persona; draft.skills = d.skills; draft.autonomy = d.autonomy
             nameChanged()
-            error = nil; drafted = true; step = .look
+            error = nil; drafted = true; step = .details
         } catch {
             self.error = error.localizedDescription
         }
@@ -164,8 +164,8 @@ struct Wand: View {
     }
 }
 
-/// New bot and Edit bot, as one sheet in steps. A new bot: describe it in a sentence, then Gork's draft beside the look dial.
-/// The form (Details) is a side trip from either; an existing bot goes Details, then Look, then Save.
+/// New bot and Edit bot, as one sheet. A new bot starts with a sentence describing it, which Gork turns into the form.
+/// The form has the bot's preview beside it, so a change is seen at once; Change look opens the dials.
 struct BotEditor: View {
     @StateObject private var m: BotEditorModel
     @EnvironmentObject private var root: RootModel
@@ -209,7 +209,7 @@ struct BotEditor: View {
             }
             footer
         }
-        .frame(width: m.step == .describe ? 640 : m.step == .look ? 840 : 520)
+        .frame(width: m.step == .look ? 840 : 720)
         .background(t.card)
         .foregroundStyle(t.ink)
         .task { await m.loadModels() }
@@ -217,33 +217,11 @@ struct BotEditor: View {
 
     // MARK: Header and footer
 
-    /// The title, then the steps: they say how much is left, so nobody wonders if Create is near.
     private var header: some View {
-        HStack(spacing: 16) {
-            Text(title).font(.ui(size: TextSize.subhead, weight: .semibold))
-            Spacer()
-            if !master {
-                let steps: [(Int, String, BotEditorModel.Step)] = m.isNew && m.step != .details
-                    ? [(1, "Describe", .describe), (2, "Look", .look)]
-                    : [(1, "Details", .details), (2, "Look", .look)]
-                ForEach(steps, id: \.0) { n, name, step in
-                    let current = m.step == step
-                    let reached = current || steps.firstIndex { $0.2 == m.step }.map { n - 1 < $0 } == true
-                    HStack(spacing: 6) {
-                        Text("\(n)").font(.ui(size: TextSize.caption, weight: .semibold))
-                            .frame(width: 18, height: 18)
-                            .background(reached ? t.accent : t.selected, in: Circle())
-                            .foregroundStyle(reached ? .white : t.muted)
-                        Text(name).font(.ui(size: TextSize.meta, weight: current ? .semibold : .regular))
-                            .foregroundStyle(reached ? t.ink : t.muted)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(current ? .isSelected : [])
-                }
-            }
-        }
-        .padding(.horizontal, 20).padding(.vertical, 14)
-        .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
+        Text(m.step == .look ? "\(title): look" : title).font(.display(size: TextSize.subhead))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
     }
 
     private var footer: some View {
@@ -254,15 +232,16 @@ struct BotEditor: View {
                     .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
             case .details:
                 if m.isNew {
-                    Button { m.step = m.drafted ? .look : .describe } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless).pointerCursor()
+                    Button { m.step = .describe } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless).pointerCursor()
                 } else if let original = m.original, !original.isMaster {
-                    Button("Delete…") { m.confirmDelete = true }.buttonStyle(SecondaryButton(height: 28, danger: true))
+                    // Bottom left, apart from Save: the destructive action is never next to the default one.
+                    Button("Delete bot") { m.confirmDelete = true }.buttonStyle(SecondaryButton(height: 28, danger: true))
                         .confirm($m.confirmDelete, title: "Delete \(original.name)?", message: "Its chats are deleted too. This can't be undone.", action: "Delete") {
                             Task { if await m.delete() { done(nil) } }
                         }
                 }
             case .look:
-                Button { m.step = m.drafted ? .describe : .details } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless).pointerCursor()
+                EmptyView()
             }
             Spacer()
             Button("Cancel") { done(nil) }.buttonStyle(SecondaryButton(height: 28)).keyboardShortcut(.cancelAction)
@@ -286,9 +265,8 @@ struct BotEditor: View {
             .buttonStyle(PrimaryButton(height: 28))
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(empty || m.drafting)
-        case .details where !master:
-            Button("Next: look") { m.step = .look }.buttonStyle(PrimaryButton(height: 28)).keyboardShortcut(.defaultAction)
-                .disabled(m.draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
+        case .look:
+            Button("Done") { m.step = .details }.buttonStyle(PrimaryButton(height: 28)).keyboardShortcut(.defaultAction)
         default:
             let name = m.draft.name.trimmingCharacters(in: .whitespaces)
             Button(m.isNew ? (name.isEmpty ? "Create bot" : "Create \(name)") : "Save") {
@@ -382,8 +360,6 @@ struct BotEditor: View {
                 field("Before acting") {
                     Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "").font(.ui(size: TextSize.label))
                 }
-                Button("Edit details") { m.step = .details }
-                    .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
             }
             .padding(.vertical, 24).padding(.trailing, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -392,77 +368,94 @@ struct BotEditor: View {
 
     // MARK: Details
 
-    /// The form: fields in decision order, name to how careful, then brain and auto mode, which most never change.
+    /// The form on the left, in decision order: name, what it does, skills, how careful, then brain and auto mode,
+    /// which most never change. The preview on the right shows a change at once.
     private var details: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if master {
-                HStack(spacing: 10) {
-                    AvatarView(tone: "", shape: "circle", mood: "attentive", master: true, size: 32)
-                    Text("Gork keeps its own look.").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                field("Name") {
+                    TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy").foregroundStyle(t.muted))
+                        .font(.ui(size: TextSize.label)).boxed()
+                        .onChange(of: m.draft.name) { m.nameChanged() }
                 }
-            }
-            field("Name") {
-                TextField("", text: $m.draft.name, prompt: Text("e.g. Trip Buddy"))
-                    .textFieldStyle(.roundedBorder).font(.ui(size: TextSize.label))
-                    .onChange(of: m.draft.name) { m.nameChanged() }
-            }
-            field("What it does") {
-                TextEditor(text: $m.draft.persona)
-                    .font(.ui(size: TextSize.label)).lineSpacing(3)
-                    .scrollContentBackground(.hidden).scrollIndicators(.never)
-                    .contentMargins(.trailing, 36, for: .scrollContent) // clear of the wand
-                    .padding(.horizontal, 5).padding(.vertical, 6)
-                    .frame(height: 84)
-                    .background(t.card, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
-                    .overlay(alignment: .bottomTrailing) { wand }
-            }
-            if !master {
-                field("Skills") {
-                    FlowRow(spacing: 6) {
-                        ForEach(Self.skills, id: \.id) { s in
-                            let on = m.draft.skills.contains(s.id), locked = s.id == "payments" && !m.draft.skills.contains("browser")
-                            Button(s.label) { m.toggle(s.id) }
-                                .buttonStyle(ChipButton(on: on, height: 26))
-                                .disabled(locked).opacity(locked ? 0.45 : 1)
-                                .help(locked ? "Turn on Browser first: payments happen in the browser." : "")
-                                .accessibilityAddTraits(on ? .isSelected : [])
+                field("What it does") {
+                    TextEditor(text: $m.draft.persona)
+                        .font(.ui(size: TextSize.label)).lineSpacing(3)
+                        .scrollContentBackground(.hidden).scrollIndicators(.never)
+                        .contentMargins(.trailing, 36, for: .scrollContent) // clear of the wand
+                        .padding(.horizontal, 5).padding(.vertical, 6)
+                        .frame(height: 76)
+                        .background(t.card, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
+                        .overlay(alignment: .bottomTrailing) { wand }
+                }
+                if !master {
+                    field("Skills") {
+                        FlowRow(spacing: 6) {
+                            ForEach(Self.skills, id: \.id) { s in
+                                let on = m.draft.skills.contains(s.id), locked = s.id == "payments" && !m.draft.skills.contains("browser")
+                                Button(s.label) { m.toggle(s.id) }
+                                    .buttonStyle(ChipButton(on: on, height: 26))
+                                    .disabled(locked).opacity(locked ? 0.45 : 1)
+                                    .help(locked ? "Turn on Browser first: payments happen in the browser." : "")
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                            }
                         }
                     }
                 }
-            }
-            field("Before acting") {
-                Segmented(options: Self.autonomy.map { ($0.id, $0.label) }, selected: $m.draft.autonomy).fixedSize()
-                Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.hint ?? "").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-            }
-            HStack(alignment: .top, spacing: 12) {
-                field("Brain") {
-                    if let st = m.settings {
-                        let defaultName = st.models.first { $0.id == st.model }?.name ?? st.model
-                        Dropdown(options: [("", "Same as Gork (\(defaultName))")] + st.models.map { ($0.id, $0.name) }, selected: m.modelOverride) { m.modelOverride = $0 }
-                    } else {
-                        Spinner(size: 12).frame(height: 30)
-                    }
+                field("Before acting") {
+                    Segmented(options: Self.autonomy.map { ($0.id, $0.label) }, selected: $m.draft.autonomy, fill: true)
+                        .help(Self.autonomy.map { "\($0.label): \($0.hint)" }.joined(separator: "\n"))
                 }
-                .frame(maxWidth: .infinity)
-                field("Auto mode") {
-                    HStack(spacing: 8) {
-                        Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).accessibilityLabel("Auto mode")
-                        Text(m.draft.autoMode ? "On" : "Off").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                        InfoTip("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                HStack(alignment: .top, spacing: 12) {
+                    field("Brain") {
+                        if let st = m.settings {
+                            let defaultName = st.models.first { $0.id == st.model }?.name ?? st.model
+                            Dropdown(options: [("", "Same as Gork (\(defaultName))")] + st.models.map { ($0.id, $0.name) }, selected: m.modelOverride) { m.modelOverride = $0 }
+                        } else {
+                            Spinner(size: 12).frame(height: 30)
+                        }
                     }
-                    .frame(height: 30)
+                    .frame(maxWidth: .infinity)
+                    field("Auto mode") {
+                        HStack(spacing: 8) {
+                            Toggle("Auto mode", isOn: $m.draft.autoMode).toggleStyle(SwitchStyle()).accessibilityLabel("Auto mode")
+                            Text("Run commands without asking").font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(1)
+                        }
+                        .frame(height: 30)
+                        .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                .zIndex(1) // the ⓘ note draws over what's below
+                if let warning = m.switchWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.ui(size: TextSize.meta)).foregroundStyle(t.attentionText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let warning = m.switchWarning {
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.attentionText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .frame(maxWidth: .infinity)
+            preview
         }
         .padding(20)
+    }
+
+    /// The bot as it will look, with its name and what it does. Gork keeps its own look, so it has no Change look.
+    private var preview: some View {
+        let name = m.draft.name.trimmingCharacters(in: .whitespaces)
+        let role = m.draft.persona.split(separator: ".").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && !$0.lowercased().hasPrefix("you are") } ?? ""
+        return VStack(spacing: 10) {
+            AvatarView(tone: m.draft.tone, shape: m.draft.shape, mood: m.draft.mood, master: master, size: 72)
+            Text(name.isEmpty ? "New bot" : name).font(.ui(size: TextSize.body, weight: .semibold)).lineLimit(1)
+            Text(master ? "Gork keeps its own look." : role.isEmpty ? "Says what it does here" : role)
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).multilineTextAlignment(.center).lineLimit(3)
+            if !master {
+                Button("Change look") { m.step = .look }.buttonStyle(SecondaryButton(height: 26))
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 20)
+        .frame(width: 200)
+        .background(t.soft, in: RoundedRectangle(cornerRadius: 10))
     }
 
     /// Writes the description from the name. Needs a name; spins while the model writes.
