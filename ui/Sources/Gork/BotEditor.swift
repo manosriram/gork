@@ -204,7 +204,7 @@ struct BotEditor: View {
                 }
             }
             if let error = m.error {
-                Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).textSelection(.enabled)
+                Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
             }
             footer
@@ -458,7 +458,7 @@ struct BotEditor: View {
             }
             if let warning = m.switchWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.ui(size: TextSize.meta)).foregroundStyle(Color(hex: "#B8761F"))
+                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.attentionText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
