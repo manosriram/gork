@@ -4,10 +4,11 @@ import UniformTypeIdentifiers
 // MARK: - Chat
 
 /// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 32pt face and its 10pt gap,
-/// and every card (commands, hand-offs, tasks, approvals) fills the rest of the 720 column, with the same padding and 36pt icon slot.
+/// and every card (commands, hand-offs, tasks, approvals) fills the rest of the chat column, with the same padding and 36pt icon slot.
 enum Reply {
     static let indent: CGFloat = 32 + 10
-    static let cardWidth: CGFloat = 720 - indent
+    static let column: CGFloat = 880 // about 90 characters a line at 13pt
+    static let cardWidth: CGFloat = column - indent
     static let icon: CGFloat = 36
     static let gap: CGFloat = 10
     static let padH: CGFloat = 14
@@ -363,7 +364,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 28)
-                    .frame(maxWidth: 768) // a 720 column: about 75 characters a line at 13pt
+                    .frame(maxWidth: Reply.column + 48) // the column and its side padding
                     .frame(maxWidth: .infinity)
                 }
                 .thinScrollbar() // drawn over the edge: a scroller gutter would shift messages off the composer's edges
@@ -402,7 +403,7 @@ struct ChatView: View {
                 Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
-            .frame(maxWidth: 768)
+            .frame(maxWidth: Reply.column + 48)
             .frame(maxWidth: .infinity)
         }
         }
