@@ -292,7 +292,7 @@ struct TasksPage: View {
     }
     /// Status colours dark enough to read as text on white; the bright ones on dark.
     static func okText(_ t: Theme) -> Color { t.isDark ? Theme.ok : Color(hex: "#237032") }
-    static func failText(_ t: Theme) -> Color { t.isDark ? Theme.danger : Color(hex: "#C92A2A") }
+    static func failText(_ t: Theme) -> Color { Color(hex: t.isDark ? "#FF6B6B" : "#C92A2A") }
 
     // MARK: Detail
 
@@ -576,7 +576,7 @@ struct ScheduleEditor: View {
                                             .frame(width: 32, height: 32)
                                             .background(on ? t.accent.opacity(t.isDark ? 0.22 : 0.1) : t.card, in: Circle())
                                             .overlay(Circle().strokeBorder(on ? t.accent : t.line))
-                                            .foregroundStyle(on ? t.accent : t.ink)
+                                            .foregroundStyle(on ? t.link : t.ink)
                                             .contentShape(Circle())
                                     }
                                     .buttonStyle(.plain).pointerCursor()

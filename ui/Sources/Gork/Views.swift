@@ -886,7 +886,7 @@ private struct FileChip: View {
                 .font(.ui(size: TextSize.label, weight: .semibold))
                 .frame(width: 28, height: 28)
                 .background(t.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.sm))
-                .foregroundStyle(t.accent)
+                .foregroundStyle(t.link)
             VStack(alignment: .leading, spacing: 1) {
                 Text(file.name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.ink).lineLimit(1).truncationMode(.middle)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)).font(.ui(size: TextSize.caption)).foregroundStyle(t.muted)
@@ -939,13 +939,13 @@ private struct TaskChip: View {
                     .font(.ui(size: TextSize.body, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                    .foregroundStyle(t.accent)
+                    .foregroundStyle(t.link)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title).font(.ui(size: TextSize.label, weight: .semibold))
                     Text(card.when).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 Spacer(minLength: 12)
-                Text("View").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
+                Text("View").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
             }
             .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
             .frame(maxWidth: Reply.cardWidth, alignment: .leading)
@@ -984,7 +984,7 @@ struct ShellCardView: View {
                     .font(.ui(size: TextSize.label, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                    .foregroundStyle(t.accent)
+                    .foregroundStyle(t.link)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.reason.isEmpty ? "Run a command" : card.reason).font(.ui(size: TextSize.label, weight: .semibold))
                     Text(status.0).font(.ui(size: TextSize.meta)).foregroundStyle(status.1)
@@ -995,7 +995,7 @@ struct ShellCardView: View {
                     Button(showOutput ? "Hide output" : "Output") { showOutput.toggle() }
                         .buttonStyle(.plain).pointerCursor()
                         .font(.ui(size: TextSize.meta, weight: .medium))
-                        .foregroundStyle(t.accent)
+                        .foregroundStyle(t.link)
                 }
             }
             CommandText(command: card.command, email: email)
@@ -1042,7 +1042,7 @@ struct CommandList: View {
             if !all && cards.count > Self.shown {
                 Button("Show \(cards.count - Self.shown) more") { all = true }
                     .buttonStyle(.plain).pointerCursor()
-                    .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
+                    .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
                     .padding(.top, 4)
             }
         }
@@ -1508,7 +1508,7 @@ private struct DropFiles: ViewModifier {
                     RoundedRectangle(cornerRadius: Radius.card)
                         .strokeBorder(t.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                         .background(t.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.card))
-                        .overlay(Text("Drop to attach").font(.headline).foregroundStyle(t.accent))
+                        .overlay(Text("Drop to attach").font(.headline).foregroundStyle(t.link))
                         .padding(8)
                         .allowsHitTesting(false)
                 }

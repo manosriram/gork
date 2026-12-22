@@ -80,7 +80,7 @@ struct GoogleSettings: View {
                         .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
                         .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                        .foregroundStyle(t.accent)
+                        .foregroundStyle(t.link)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(a.email).font(.ui(size: TextSize.body, weight: .semibold))
                         Text(a.needs_reconnect == true ? "Signed out by Google — connect again" : "Google Calendar")
@@ -102,7 +102,7 @@ struct GoogleSettings: View {
             } else if let id = m.state?.client_id {
                 HStack(spacing: 6) {
                     Text("OAuth client: \(id.prefix(18))…").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent).pointerCursor()
+                    Button("Change") { m.editingClient = true }.buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link).pointerCursor()
                 }
             }
             if let e = m.error {

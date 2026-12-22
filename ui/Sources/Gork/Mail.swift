@@ -93,7 +93,7 @@ struct EmailSettings: View {
                         .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
                         .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                        .foregroundStyle(t.accent)
+                        .foregroundStyle(t.link)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(a.email).font(.ui(size: TextSize.body, weight: .semibold))
                         Text("\(a.label) · \(a.imap.host)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
