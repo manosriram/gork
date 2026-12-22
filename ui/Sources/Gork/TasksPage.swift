@@ -40,8 +40,8 @@ final class TasksModel: ObservableObject {
     @Published var error: String?
     @Published var loaded = false
 
-    /// Hides paused and finished tasks. Remembered on this Mac.
-    @AppStorage("tasksActiveOnly") var activeOnly = false
+    /// Hides paused and finished tasks. On until you turn it off; remembered on this Mac.
+    @AppStorage("tasksActiveOnly") var activeOnly = true
     @Published var page = 0
     static let pageSize = 15
 
