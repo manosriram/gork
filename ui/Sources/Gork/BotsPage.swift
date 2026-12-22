@@ -48,7 +48,7 @@ private struct BotCard: View {
             Hovering { hover in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
-                        Disc(bot: bot, size: 32, disc: false)
+                        Face(bot: bot, size: 32)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(bot.name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
                             Text(root.waiting(bot.id) ? "Needs your OK" : bot.role)

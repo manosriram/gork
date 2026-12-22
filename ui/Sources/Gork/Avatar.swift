@@ -33,6 +33,33 @@ struct AvatarView: View {
     }
 }
 
+/// A bot's face as the lists draw it: in a box `height` tall (the face is a line of text, so it needs less than its width),
+/// with a dot at its corner while it works (green) or waits on you (amber). `ground` is what it sits on, for the dot's ring.
+struct Face: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let bot: Bot
+    var size: CGFloat = 26
+    var height: CGFloat? = nil
+    var dot = true
+    var ground: Color? = nil
+
+    var body: some View {
+        let waiting = root.waiting(bot.id), working = root.working.contains(bot.id)
+        AvatarView(bot: bot, size: size, working: working, waiting: waiting, idle: false, blinkOnly: true)
+            .frame(width: size, height: height ?? size)
+            .overlay(alignment: .bottomTrailing) {
+                if dot && (waiting || working) {
+                    let d: CGFloat = size >= 30 ? 9 : 7
+                    Circle().fill(waiting ? Theme.attention : Theme.ok).frame(width: d, height: d)
+                        .overlay(Circle().strokeBorder(ground ?? t.card, lineWidth: 2).padding(-2))
+                        .offset(x: 1, y: 1)
+                        .accessibilityLabel(waiting ? "Needs you" : "Working")
+                }
+            }
+    }
+}
+
 extension Color {
     init(hex: String) {
         let v = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x888888
