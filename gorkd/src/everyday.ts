@@ -207,6 +207,12 @@ export async function convert(value: number, from: string, to: string): Promise<
 
 // ---- Time zones ----
 
+/** True when "YYYY-MM-DD…" names a day that exists. Date itself turns 30 February into 2 March. */
+export const realDay = (s: string) => {
+  const d = new Date(`${s.slice(0, 10)}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s.slice(0, 10);
+};
+
 const zoneOk = (z: string) => {
   try {
     new Intl.DateTimeFormat("en-GB", { timeZone: z });
@@ -227,7 +233,7 @@ export function worldTime(zones: string[], time?: string, from?: string, now = D
   let at = now;
   if (time) {
     const m = /^(?:(\d{4})-(\d{2})-(\d{2})[ T])?(\d{1,2}):(\d{2})$/.exec(time.trim());
-    if (!m) throw new Error(`"${time}" isn't a time: use HH:MM or YYYY-MM-DD HH:MM`);
+    if (!m || +m[4] > 23 || +m[5] > 59 || (m[1] && !realDay(time.trim()))) throw new Error(`"${time}" isn't a time: use HH:MM or YYYY-MM-DD HH:MM`);
     // Today's date in the source zone, unless one was given.
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: src }).format(now).split("-").map(Number);
     const [y, mo, d] = m[1] ? [+m[1], +m[2], +m[3]] : today;

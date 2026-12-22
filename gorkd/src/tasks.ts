@@ -1,5 +1,6 @@
 import type { Bot, Db, TaskCard } from "./db";
 import type { Tool, ToolCall } from "./llm";
+import { realDay } from "./everyday";
 import { running as replies, type Approval } from "./shell";
 
 export type Task = {
@@ -91,7 +92,7 @@ export const nextCron = (cron: string, from = new Date()) => (Bun.cron.parse(cro
 export function parseAt(at: string): number | string {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)) return `"${at}" isn't a time like 2026-12-19T09:00`;
   const t = new Date(at).getTime();
-  if (Number.isNaN(t)) return `"${at}" isn't a valid time`;
+  if (Number.isNaN(t) || !realDay(at)) return `"${at}" isn't a valid time`;
   if (t < Date.now() - 60_000) return `${fmtTime(t)} has already passed`;
   return t;
 }
