@@ -131,9 +131,11 @@ private struct AskBox: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if let to { Face(bot: to, size: 44, height: 28, dot: false) }
-                TextField("", text: $text, prompt: Text("Ask Gork, or @ a bot…").foregroundStyle(t.muted))
-                    .textFieldStyle(.plain).font(.ui(size: 16))
+                // Wraps: a one-line field clips the cursor at its right edge once the text is longer than the box.
+                TextField("", text: $text, prompt: Text("Ask Gork, or @ a bot…").foregroundStyle(t.muted), axis: .vertical)
+                    .textFieldStyle(.plain).font(.ui(size: 16)).lineLimit(1...8)
                     .focused($focused)
+                    .fieldScrollbar(focused).padding(.vertical, 10)
                     .onSubmit { if let b = suggestions.first { pick(b) } else { send() } }
                     .onKeyPress(.tab) { guard let b = suggestions.first else { return .ignored }; pick(b); return .handled }
                     .accessibilityLabel(to.map { "Ask \($0.name)" } ?? "Ask Gork")
@@ -148,7 +150,7 @@ private struct AskBox: View {
                 .help("Ask (↩)").accessibilityLabel("Send")
             }
             .padding(.leading, 14).padding(.trailing, 10)
-            .frame(height: 54)
+            .frame(minHeight: 54)
             .background(t.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? t.accent : t.line))
             // The focus ring: you can type the moment Today opens, and this shows it.

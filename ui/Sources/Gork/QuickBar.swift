@@ -315,14 +315,16 @@ struct QuickBarView: View {
                 .padding(.leading, 4).padding(.trailing, 8).frame(height: 26)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
             }
-            TextField(model.asked == nil ? "Ask Gork, or @ a bot…" : "Ask a follow-up…", text: $model.input)
-                .textFieldStyle(.plain)
+            // Wraps: a one-line field clips the cursor at its right edge once the text is longer than the box.
+            TextField(model.asked == nil ? "Ask Gork, or @ a bot…" : "Ask a follow-up…", text: $model.input, axis: .vertical)
+                .textFieldStyle(.plain).lineLimit(1...8)
                 .font(.ui(size: TextSize.subhead))
                 .focused($focused)
+                .fieldScrollbar(focused).padding(.vertical, 10)
             if model.sending { Spinner(size: 13) } else { Text("↩").font(.code(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted) }
         }
         .padding(.horizontal, 14)
-        .frame(height: 52)
+        .frame(minHeight: 52)
     }
 
     private func list<C: View>(_ t: Theme, _ title: String, @ViewBuilder _ rows: () -> C) -> some View {
