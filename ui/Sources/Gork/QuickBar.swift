@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class QuickBar: NSObject, NSWindowDelegate {
     static let shared = QuickBar()
-    static let width: CGFloat = 680
+    static let width: CGFloat = 640
 
     private var panel: NSPanel?
     private var model: QuickModel?
@@ -22,7 +22,7 @@ final class QuickBar: NSObject, NSWindowDelegate {
     func start(_ root: RootModel) {
         guard panel == nil else { return } // the main window's content appears again after it's reopened
         let m = QuickModel(root: root)
-        let p = Panel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 64), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let p = Panel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 52), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.isFloatingPanel = true
         p.level = .floating
         p.hidesOnDeactivate = false
@@ -281,19 +281,19 @@ struct QuickBarView: View {
         VStack(spacing: 0) {
             field(t)
             if !model.suggestions.isEmpty {
-                list(t) { ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { i, b in botRow(b, i, t) } }
+                list(t, "Bots") { ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { i, b in botRow(b, i, t) } }
             } else if !model.matches.isEmpty {
-                list(t) {
+                list(t, "Matching chats") {
                     quickRow(t)
                     ForEach(Array(model.matches.enumerated()), id: \.element.id) { i, c in threadRow(c, i + 1, t) }
                 }
             }
-            if model.asked != nil { exchange(t) }
+            if model.asked != nil { exchange(t) } else { keys(t) }
         }
         .frame(width: QuickBar.width)
-        .background(t.card)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.sheet))
-        .overlay(RoundedRectangle(cornerRadius: Radius.sheet).strokeBorder(t.line))
+        .background(t.card.opacity(0.97))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(t.line))
         .foregroundStyle(t.ink)
         .environment(\.theme, t)
         .fixedSize(horizontal: false, vertical: true)
@@ -303,40 +303,58 @@ struct QuickBarView: View {
         .onChange(of: model.opens) { focused = true }
     }
 
+    /// The bot you're asking sits as a chip in the field, so who and what read as one line.
     private func field(_ t: Theme) -> some View {
-        HStack(spacing: Space.md) {
-            if let b = model.tag {
-                AvatarView(bot: b, size: 30, idle: false)
-                Text("@\(b.name)").font(.ui(size: TextSize.lead, weight: .semibold))
-                    .padding(.horizontal, 10).frame(height: 30).background(t.soft, in: Capsule())
-            } else if let b = model.target, !b.isMaster {
-                AvatarView(bot: b, size: 30, working: model.sending, idle: false)
-            } else {
-                GorkLogo(size: 30)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(t.muted).accessibilityHidden(true)
+            if let b = model.tag ?? model.target.flatMap({ $0.isMaster ? nil : $0 }) {
+                HStack(spacing: 6) {
+                    AvatarView(bot: b, size: 26, working: model.sending, idle: false).frame(width: 26, height: 18)
+                    Text(b.name).font(.ui(size: TextSize.label, weight: .medium))
+                }
+                .padding(.leading, 4).padding(.trailing, 8).frame(height: 26)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
             }
             TextField(model.asked == nil ? "Ask Gork, or @ a bot…" : "Ask a follow-up…", text: $model.input)
                 .textFieldStyle(.plain)
-                .font(.ui(size: 17)) // under 18pt: DM Sans. Bricolage, the title font, draws "@" as a circled a
+                .font(.ui(size: TextSize.subhead)) // DM Sans: Bricolage draws "@" as a circled a
                 .focused($focused)
-            if model.sending { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+            if model.sending { Spinner(size: 13) } else { Text("↩").font(.code(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted) }
         }
-        .padding(.horizontal, 18)
-        .frame(height: 64)
+        .padding(.horizontal, 14)
+        .frame(height: 52)
     }
 
-    private func list<C: View>(_ t: Theme, @ViewBuilder _ rows: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 2) { rows() }
-            .padding(Space.sm)
-            .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
+    private func list<C: View>(_ t: Theme, _ title: String, @ViewBuilder _ rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).padding(.horizontal, 10).padding(.vertical, 4)
+            rows()
+        }
+        .padding(Space.sm)
+        .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
+    }
+
+    /// The four keys, taught where they're used.
+    private func keys(_ t: Theme) -> some View {
+        HStack(spacing: 16) {
+            ForEach([("@", "pick a bot"), ("↩", "ask"), ("⌘O", "open in Gork"), ("esc", "close")], id: \.0) { k, what in
+                Text("\(Text(k).fontWeight(.semibold).foregroundStyle(t.ink)) \(what)")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
     }
 
     private func row<C: View>(_ index: Int, _ t: Theme, action: @escaping () -> Void, @ViewBuilder _ content: () -> C) -> some View {
         Button(action: action) {
-            HStack(spacing: Space.md) { content() }
-                .padding(.horizontal, Space.md)
-                .frame(height: 44)
+            HStack(spacing: 10) { content() }
+                .font(.ui(size: TextSize.label))
+                .padding(.horizontal, 10)
+                .frame(height: 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(model.selected == index ? t.selected : .clear, in: RoundedRectangle(cornerRadius: Radius.md))
+                .background(model.selected == index ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pointerCursor()
@@ -345,25 +363,27 @@ struct QuickBarView: View {
 
     private func botRow(_ b: Bot, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.pick(b) }) {
-            AvatarView(bot: b, size: 26, idle: false)
-            Text(b.name).font(.ui(size: TextSize.lead, weight: .semibold))
-            Text(b.persona).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(1)
+            AvatarView(bot: b, size: 26, idle: false).frame(width: 26, height: 20)
+            Text(b.name).fontWeight(.semibold)
+            Text(b.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
         }
     }
 
     private func quickRow(_ t: Theme) -> some View {
         row(0, t, action: { model.send() }) {
-            Image(systemName: "bolt.fill").font(.system(size: 13)).foregroundStyle(t.muted).frame(width: 24)
-            Text("Ask \(model.destination?.name ?? "Gork") in Quick chat").font(.ui(size: TextSize.body, weight: .semibold))
+            Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundStyle(t.muted).frame(width: 26)
+            Text("Ask \(model.destination?.name ?? "Gork") in Quick chat").frame(maxWidth: .infinity, alignment: .leading)
+            Text("New").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
     }
 
     private func threadRow(_ c: Conversation, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.send(thread: c) }) {
-            if let b = root.bot(c.bot_id) { AvatarView(bot: b, size: 24, idle: false) }
-            Text(c.title).font(.ui(size: TextSize.body)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Text(root.bot(c.bot_id)?.name ?? "").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+            if let b = root.bot(c.bot_id) { AvatarView(bot: b, size: 26, idle: false).frame(width: 26, height: 20) }
+            Text(c.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(c.day).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
+        .help(root.bot(c.bot_id).map { "With \($0.name)" } ?? "")
     }
 
     private func exchange(_ t: Theme) -> some View {
@@ -388,7 +408,7 @@ struct QuickBarView: View {
                 Spacer()
                 Button("Open in Gork  ⌘O", action: model.openInGork).buttonStyle(.plain).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
-            .padding(.horizontal, 18).frame(height: 40)
+            .padding(.horizontal, 14).frame(height: 32)
             .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
         }
         .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
