@@ -66,7 +66,7 @@ test("spreadsheet: CSV quirks, amounts, and grouped totals", () => {
 });
 
 test("phone_spending reads bank and UPI texts, skips OTPs and reminders, and counts a payment texted twice once", () => {
-  expect(parseTxn("Rs.450.00 debited from A/c XX1234 on 14-12-26 to VPA swiggy@axis UPI Ref 1234")).toEqual({ amount: 450, kind: "debit", payee: "swiggy@axis" });
+  expect(parseTxn("Rs.450.00 debited from A/c XX1234 on 14-12-26 to VPA swiggy@axis UPI Ref 1234")).toEqual({ amount: 450, kind: "debit", payee: "swiggy@axis", reference: "1234" });
   expect(parseTxn("INR 2,000.00 spent on HDFC Bank Card XX99 at AMAZON PAY on 2026-12-13. Avl Lmt INR 50,000")).toEqual({ amount: 2000, kind: "debit", payee: "AMAZON PAY" });
   expect(parseTxn("Your a/c XX12 is credited with Rs 15,000.00 by NEFT from ACME CORP on 01-12")).toMatchObject({ amount: 15000, kind: "credit", payee: "ACME CORP" });
   expect(parseTxn("123456 is your OTP for a txn of Rs 999 at FLIPKART")).toBeNull();
@@ -74,12 +74,24 @@ test("phone_spending reads bank and UPI texts, skips OTPs and reminders, and cou
   const t = Date.UTC(2026, 11, 14, 10);
   const report = spendingReport([
     { from: "AX-HDFCBK", body: "Rs.450.00 debited from A/c XX1234 to VPA swiggy@axis UPI Ref 1", at: t, sent: false },
-    { from: "GPAY", body: "You paid Rs 450 to swiggy@axis", at: t + 60_000, sent: false },
+    { from: "GPAY", body: "You paid Rs 450 to swiggy@axis UPI transaction ID: 1", at: t + 60_000, sent: false },
+    { from: "AX-HDFCBK", body: "Rs.450.00 debited from A/c XX1234 to VPA swiggy@axis UPI Ref 2", at: t + 90_000, sent: false },
+    { from: "AX-HDFCBK", body: "Rs.450.00 debited from A/c XX1234 to VPA swiggy@axis UPI Ref 3", at: t + 120_000, sent: false },
     { from: "AX-HDFCBK", body: "INR 2,000.00 spent on Card XX99 at AMAZON PAY on 2026-12-13", at: t - 86_400_000, sent: false },
+    { from: "AX-HDFCBK", body: "INR 2,000.00 spent on Card XX99 at AMAZON PAY on 2026-12-13", at: t - 86_400_000 + 30_000, sent: false },
     { from: "AX-HDFCBK", body: "Rs 15,000 credited to a/c XX12 by NEFT from ACME CORP", at: t, sent: false },
   ], 30);
-  expect(report).toContain("Spent: ₹2,450 in 2 payments. Received: ₹15,000 in 1.");
+  expect(report).toContain("Spent: ₹3,350 in 4 payments. Received: ₹15,000 in 1.");
   expect(report).toContain("- AMAZON PAY: ₹2,000 (1)");
+
+  const spent = (...bodies: string[]) => spendingReport(bodies.map((body, i) => ({ from: `S${i}`, body, at: t + i * 30_000, sent: false })), 30).split("\n")[1];
+  // One payment, two senders, no shared reference: once. Then a second payment of the same amount with its own reference.
+  expect(spent("You paid Rs 500 to Uber", "Rs 500 debited to VPA uber@axis UPI Ref 11")).toContain("₹500 in 1 ");
+  expect(spent("You paid Rs 500 to Uber", "Rs 500 debited to VPA uber@axis UPI Ref 11", "Rs 500 debited to VPA uber@axis UPI Ref 12")).toContain("₹1,000 in 2 ");
+  // "Refund" isn't a reference, and a transfer between your own accounts is both spent and received.
+  expect(parseTxn("Refund of Rs 200 credited to a/c XX12")).not.toHaveProperty("reference");
+  expect(spent("Refund of Rs 200 credited to a/c XX12", "Refund of Rs 350 credited to a/c XX12")).toContain("Received: ₹550 in 2.");
+  expect(spent("Rs 900 debited from a/c XX1 IMPS Ref No. 77", "Rs 900 credited to a/c XX2 IMPS Ref No. 77")).toContain("₹900 in 1 payments. Received: ₹900 in 1.");
 });
 
 test("file tools refuse links that aren't chat files and formats they can't make", async () => {
