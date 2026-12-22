@@ -260,7 +260,7 @@ struct Shell: View {
     var body: some View {
         let t = Theme(dark: scheme == .dark)
         VStack(spacing: 0) {
-            Toolbar().background(TallTitleBar())
+            Toolbar()
             // A bot waiting on your OK asks wherever you are, not only inside its chat.
             AsksBanner()
             // Pages cross-fade; they don't slide, so the window stays calm.
@@ -285,7 +285,7 @@ struct Shell: View {
         .tint(t.accent)
         .environment(\.theme, t)
         .scrollIndicators(.never) // .hidden still shows macOS's always-on bars with a mouse attached; pages scroll fine without them
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: [.horizontal, .bottom]) // the top keeps the title bar's row for the traffic lights; full screen has none
         .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
             Task { await root.delete(bot) }
         }
