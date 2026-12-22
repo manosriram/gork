@@ -551,3 +551,44 @@ extension NSFont {
         NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: "IBM Plex Mono"]), size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 }
+
+extension View {
+    /// A scrollbar beside a text field that has grown to its line limit, shown while it's typed in and there's more text than fits.
+    func fieldScrollbar(_ focused: Bool) -> some View { modifier(FieldScrollbar(focused: focused)) }
+}
+
+/// SwiftUI's TextField scrolls past its line limit but shows no bar, and in a ScrollView the cursor isn't followed.
+/// So this reads the scroll position from the AppKit editor behind the focused field.
+// shortcut: shows the position only, it can't be dragged; wrap an NSTextView in an NSScrollView if that's wanted.
+private struct FieldScrollbar: ViewModifier {
+    @Environment(\.theme) private var t
+    let focused: Bool
+    @State private var bar: Bar? // nil: everything fits
+    private struct Bar: Equatable { var top: CGFloat, size: CGFloat } // fractions of the text's height
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .trailing) {
+                if focused, let bar {
+                    GeometryReader { g in
+                        Capsule().fill(t.muted.opacity(0.6))
+                            .frame(width: 4, height: g.size.height * bar.size)
+                            .offset(y: g.size.height * bar.top)
+                    }
+                    .frame(width: 4).offset(x: 5) // in the gap before the button
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification)) { update($0) }
+            .onReceive(NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification)) { update($0) }
+    }
+
+    private func update(_ n: Notification) {
+        guard focused, let v = n.object as? NSView, let clip = v as? NSClipView ?? v.superview as? NSClipView,
+              let editor = clip.documentView as? NSTextView, editor.isFieldEditor, editor.window?.firstResponder === editor else { return }
+        let all = editor.frame.height, seen = clip.documentVisibleRect.intersection(editor.frame)
+        let new = all > seen.height + 1 ? Bar(top: (seen.minY - editor.frame.minY) / all, size: seen.height / all) : nil
+        // Later: this arrives during layout, when state can't change.
+        if new != bar { DispatchQueue.main.async { bar = new } }
+    }
+}

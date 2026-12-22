@@ -845,8 +845,9 @@ private struct Composer: View {
                 .font(.ui(size: TextSize.label))
                 .foregroundStyle(t.ink)
                 .lineLimit(1...8)
-                .padding(.vertical, 6)
                 .focused($focused)
+                .fieldScrollbar(focused)
+                .padding(.vertical, 6)
                 .onSubmit { recalled = nil; send() }
                 .onKeyPress(.upArrow) { recall(-1) }
                 .onKeyPress(.downArrow) { recall(1) }
