@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Gork</h1>
 <p align="center">A personal assistant with a team of bots. Runs on your own machines, over your tailnet.</p>
-<p align="center"><img src="assets/demo.gif" width="720" alt="From Today, Gork sets a reminder and works out 18% of 340, then the sidebar opens a recent chat, Today, Tasks, Bots and Integrations"></p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="One ask to Gork: Trip Buddy plans three days in Tokyo around the live forecast while Penny splits the budget in yen, and a reminder is set. A second ask makes a bot called Scout and a daily weather check, which runs and says what to pack"></p>
 
 ---
 
