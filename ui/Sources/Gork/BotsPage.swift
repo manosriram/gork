@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// Every bot as a card in a four column grid: with the full window width, eight fit above the fold.
+/// Every bot as a card, three to a row in the 880pt page column. You set bots up rarely, so they get a page
+/// of their own rather than the sidebar. Cards, since bots are told apart by face and colour.
 struct BotsPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
-    @State private var width: CGFloat = 1000
+    @State private var width: CGFloat = 880
 
     var body: some View {
-        // Four columns down to ~760pt, where a card would squeeze its tags; then three, then two.
-        let cols = width >= 900 ? 4 : width >= 640 ? 3 : 2
+        // Three columns; two where a card would squeeze its tags.
+        let cols = width >= 600 ? 3 : 2
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
                     Text("Bots").font(.ui(size: TextSize.title, weight: .semibold))
                     Spacer()
@@ -18,7 +19,6 @@ struct BotsPage: View {
                         .buttonStyle(PrimaryButton(height: 28))
                 }
                 .frame(height: 28)
-                .padding(.top, 20)
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                     ForEach(Array(stride(from: 0, to: root.bots.count, by: cols)), id: \.self) { start in
@@ -31,10 +31,11 @@ struct BotsPage: View {
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 32).padding(.bottom, 32)
-            .frame(maxWidth: 1100)
+            .padding(.horizontal, 32).padding(.vertical, 40)
+            .frame(maxWidth: 880 + 64)
             .frame(maxWidth: .infinity)
         }
+        .thinScrollbar()
     }
 }
 
@@ -61,7 +62,7 @@ private struct BotCard: View {
                         } else if bot.skills.isEmpty {
                             Tag(text: "Chat")
                         } else {
-                            // Two fit a four column card; the rest show as a count.
+                            // Two fit a card; the rest show as a count.
                             ForEach(bot.skills.prefix(2), id: \.self) { Tag(text: skillName($0)) }
                             if bot.skills.count > 2 { Tag(text: "+\(bot.skills.count - 2)").help(bot.skills.dropFirst(2).map(skillName).joined(separator: ", ")) }
                         }
