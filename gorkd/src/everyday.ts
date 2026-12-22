@@ -47,7 +47,10 @@ export async function runEverydayTool(call: ToolCall): Promise<string> {
   }
   try {
     switch (call.name) {
-      case "calculate": return `${a.expression} = ${fmt(calc(String(a.expression ?? "")))}`;
+      case "calculate": {
+        const v = calc(String(a.expression ?? ""));
+        return `${a.expression} ${Math.abs(v) > Number.MAX_SAFE_INTEGER ? "≈" : "="} ${fmt(v)}`; // past 2^53 only about 15 digits are right
+      }
       case "convert_units": return await convert(Number(a.value), String(a.from ?? ""), String(a.to ?? ""));
       case "world_time": return worldTime(Array.isArray(a.zones) ? a.zones.map(String) : [String(a.zones ?? "")], a.time ? String(a.time) : undefined, a.from ? String(a.from) : undefined);
       case "weather": return await weather(String(a.place ?? ""), Math.min(7, Math.max(1, Math.round(Number(a.days) || 3))));
@@ -58,7 +61,7 @@ export async function runEverydayTool(call: ToolCall): Promise<string> {
   }
 }
 
-const fmt = (n: number) => (Number.isInteger(n) && Math.abs(n) < 1e15 ? String(n) : String(Number(n.toPrecision(12))));
+const fmt = (n: number) => String(Number.isSafeInteger(n) ? n : Number(n.toPrecision(15)));
 
 // ---- Calculator: a small recursive-descent parser, no eval ----
 

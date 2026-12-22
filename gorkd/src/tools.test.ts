@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { calc, convert, everydayHttp, worldTime } from "./everyday";
+import { calc, convert, everydayHttp, runEverydayTool, worldTime } from "./everyday";
 import { num, parseCsv, runFileTool, summarize } from "./filetools";
 import { fileAt, parseTxn, saveUpload, spendingReport } from "./phone";
 
@@ -27,6 +27,14 @@ test("calculate: precedence, powers, functions, group separators, and no eval", 
   expect(() => calc("1/0")).toThrow(/finite/);
   expect(() => calc("process.exit()")).toThrow(/unknown/);
   expect(() => calc("2 +")).toThrow(/ends too soon/);
+});
+
+test("calculate: keeps paise in big amounts, and marks results past 2^53 as approximate", async () => {
+  const call = (expression: string) => runEverydayTool({ id: "c", name: "calculate", arguments: JSON.stringify({ expression }) });
+  expect(await call("12345678901.13 + 0.10")).toBe("12345678901.13 + 0.10 = 12345678901.23");
+  expect(await call("0.1 + 0.2")).toBe("0.1 + 0.2 = 0.3");
+  expect(await call("9007199254740990 + 1")).toBe("9007199254740990 + 1 = 9007199254740991");
+  expect(await call("2^64")).toBe("2^64 ≈ 18446744073709600000");
 });
 
 test("convert_units: units, temperature, mismatches, and currency through the rates service", async () => {
@@ -63,6 +71,22 @@ test("spreadsheet: CSV quirks, amounts, and grouped totals", () => {
   expect(s).toContain("Amount: total 1000");
   expect(s).toContain("- Swiggy, Inc: 1300 (2 rows)");
   expect(() => summarize(ok, "shop", "amount")).toThrow(/no column "shop"/);
+});
+
+test("spreadsheet: grouped sums retain small decimals and report invalid or non-finite cells", () => {
+  const precise = summarize([["Group", "Amount"], ["a", "0.001"], ["a", "0.002"], ["b", "0.1"], ["b", "0.2"]], "group", "amount");
+  expect(precise).toContain("- a: 0.003 (2 rows)");
+  expect(precise).toContain("- b: 0.3 (2 rows)");
+  expect(num("Infinity")).toBeNaN();
+  expect(num("1,24,500.50")).toBe(124500.5);
+  expect(num("Rs. 1,250")).toBe(1250);
+  for (const decimalComma of ["12,50", "1.234,50"]) expect(num(decimalComma)).toBeNaN();
+  expect(summarize([["Amount"], ...Array.from({ length: 200_000 }, () => ["0.1"])])).toContain("total 20000, 200000 values, min 0.1, max 0.1");
+  expect(summarize([["Group", "Amount"], ["a", "1"], ["a", ""]], "group", "amount")).toContain("- a: 1 (2 rows)");
+  expect(num("9".repeat(400))).toBeNaN();
+  const invalid = summarize([["Group", "Amount"], ["a", "1"], ["a", "Infinity"], ["a", "2"], ["b", "9".repeat(400)]], "group", "amount");
+  expect(invalid).toContain("- a: 3 (3 rows, 1 not a number)");
+  expect(invalid).toContain("- b: 0 (1 rows, 1 not a number)");
 });
 
 test("phone_spending reads bank and UPI texts, skips OTPs and reminders, and counts a payment texted twice once", () => {
