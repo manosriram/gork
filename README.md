@@ -21,7 +21,7 @@ What bots can do:
 - **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
-- **See pictures** you attach, when the model supports images (Settings → Pictures).
+- **See pictures** you attach, when the model supports images (Integrations → AI model → Pictures).
 
 ## Parts
 
@@ -42,4 +42,4 @@ make test       # gorkd tests
 make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in gorkd/bench/results/
 ```
 
-Add a model API key (OpenCode Go) in Settings on first launch.
+Add a model API key (OpenCode Go) in Integrations → AI model on first launch.
