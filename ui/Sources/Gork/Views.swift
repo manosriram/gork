@@ -202,7 +202,7 @@ final class ChatModel: ObservableObject {
                 liveSteps = []
                 livePlan = []
                 streaming = ""
-                for d in live { root?.setWorking(d.bot, "handoff:\(d.id)", false); root?.helperLive[d.conversation_id] = nil }
+                root?.unfollow(live)
                 live = []
                 liveTasks = []
                 liveShell = []
@@ -226,29 +226,12 @@ final class ChatModel: ObservableObject {
                     if let d = event.delegate {
                         live.removeAll { $0.id == d.id }
                         live.append(d)
-                        if d.status == "working" {
-                            root?.setWorking(d.bot, "handoff:\(d.id)", true)
-                            if root?.helperLive[d.conversation_id] == nil { root?.helperLive[d.conversation_id] = .init(task: d.task) }
-                        } else {
-                            root?.setWorking(d.bot, "handoff:\(d.id)", false)
-                            root?.helperLive[d.conversation_id] = nil
-                        }
                     }
-                    if let d = event.delegateDelta {
-                        if let c = live.first(where: { $0.id == d.id })?.conversation_id { root?.helperLive[c]?.text += d.delta }
-                    }
+                    let helpers = root?.follow(event, live) ?? false
                     if let r = event.rewind { pendingText = ""; streaming = r }
                     if let card = event.task { liveTasks.append(card) }
-                    if let st = event.step {
-                        // A helper's step ("<handoff id>/<step id>") shows only in the helper's own chat, without its name prefix; here it's just the handoff card.
-                        let helper = live.first(where: { st.id.hasPrefix($0.id + "/") })
-                        if helper == nil { if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) } }
-                        if let d = helper, var h = root?.helperLive[d.conversation_id] {
-                            let name = root?.bot(d.bot)?.name ?? d.bot
-                            let own = Step(id: st.id, label: st.label.hasPrefix(name + ": ") ? String(st.label.dropFirst(name.count + 2)) : st.label, status: st.status, detail: st.detail)
-                            if let i = h.steps.firstIndex(where: { $0.id == own.id }) { h.steps[i] = own } else { h.steps.append(own) }
-                            root?.helperLive[d.conversation_id] = h
-                        }
+                    if let st = event.step, !helpers {
+                        if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) }
                     }
                     if let b = event.browser { showPage(b, chat) }
                     if let p = event.plan { livePlan = p }
@@ -295,8 +278,9 @@ final class ChatModel: ObservableObject {
     }
 
     /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
-    func stop() {
-        guard sending, let id = sendingChat else { return }
+    /// `quick`: the open chat's reply is the Quick Bar's, so it's that chat to stop.
+    func stop(quick: Bool = false) {
+        guard let id = quick ? current : sendingChat else { return }
         Task {
             do {
                 let _: [String: Bool] = try await API.send("POST", "api/conversations/\(id)/stop")
@@ -316,10 +300,13 @@ struct ChatView: View {
     @Environment(\.openWindow) private var openWindow
     private static var sentArg = false
 
+    /// The Quick Bar is getting a reply in this chat: Stop stops that one.
+    private var quickReply: Bool { !model.replying && model.current.flatMap { helpers.live[$0] }?.quick == true }
+
     /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
     private var approvalsHere: [Approval] {
         guard let cur = model.current else { return [] }
-        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }
+        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || (model.live + (helpers.live[cur]?.handoffs ?? [])).contains { $0.conversation_id == a.conversation_id } }
     }
 
     var body: some View {
@@ -361,6 +348,10 @@ struct ChatView: View {
                         // Another bot handed this chat a task: show it working here too.
                         if !model.replying, let cur = model.current, let h = helpers.live[cur] {
                             MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
+                            ForEach(h.handoffs) { d in
+                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop(quick: true) })
+                                    .padding(.leading, Reply.indent)
+                            }
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here too.
                         if model.current != nil {
@@ -404,15 +395,16 @@ struct ChatView: View {
                 }
             }
             }
+            let quick = quickReply
             VStack(alignment: .leading, spacing: 10) {
-                if bot.isMaster && model.messages.isEmpty && !model.sending {
+                if bot.isMaster && model.messages.isEmpty && !model.sending && !quick {
                     HStack(spacing: 8) {
                         ForEach(["Summarize my inbox", "Plan my week", "Book a table for Friday"], id: \.self) { s in
                             Button(s) { model.input = s; model.send() }.buttonStyle(ChipButton())
                         }
                     }
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
+                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: { if !quick { model.send() } }, stop: { model.stop(quick: quick) })
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 4)
             .frame(maxWidth: Reply.column + 48)
@@ -513,7 +505,7 @@ struct ChatView: View {
                     Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
                     openWindow(id: "browser")
                 }
-                Button("Edit \(bot.name)…") { root.editor = .init(bot: bot) }
+                Button("Edit \(bot.name)") { root.editor = .init(bot: bot) }
             } label: {
                 Image(systemName: "ellipsis").font(.ui(size: TextSize.body, weight: .semibold))
                     .overlay(alignment: .topTrailing) {

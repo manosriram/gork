@@ -87,8 +87,36 @@ final class RootModel: ObservableObject {
         get { helpers.live }
         set { helpers.live = newValue }
     }
-    /// bot: who is doing it, for Today's Running list.
-    struct HelperLive: Equatable { var task: String; var bot: String? = nil; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil }
+    /// bot: who is doing it, for Today's Running list. quick: a Quick Bar ask, which its chat can stop; handoffs: what it handed on.
+    struct HelperLive: Equatable {
+        var task: String; var bot: String? = nil; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil
+        var quick = false; var handoffs: [LiveDelegation] = []
+
+        mutating func add(_ st: Step) {
+            if let i = steps.firstIndex(where: { $0.id == st.id }) { steps[i] = st } else { steps.append(st) }
+        }
+    }
+
+    /// Follows the handoffs in a reply's stream, for the helpers' own chats and the handoff cards. `live`: that reply's handoffs so far.
+    /// True when the event is a helper's step ("<handoff id>/<step id>"), which shows with the helper and not in the reply's own steps.
+    func follow(_ e: StreamEvent, _ live: [LiveDelegation]) -> Bool {
+        if let d = e.delegate {
+            let working = d.status == "working"
+            setWorking(d.bot, "handoff:\(d.id)", working)
+            if !working { helperLive[d.conversation_id] = nil }
+            else if helperLive[d.conversation_id] == nil { helperLive[d.conversation_id] = .init(task: d.task) }
+        }
+        if let d = e.delegateDelta, let c = live.first(where: { $0.id == d.id })?.conversation_id { helperLive[c]?.text += d.delta }
+        guard let st = e.step, let d = live.first(where: { st.id.hasPrefix($0.id + "/") }) else { return false }
+        let prefix = (bot(d.bot)?.name ?? d.bot) + ": " // the helper's own chat needs no name
+        helperLive[d.conversation_id]?.add(Step(id: st.id, label: st.label.hasPrefix(prefix) ? String(st.label.dropFirst(prefix.count)) : st.label, status: st.status, detail: st.detail))
+        return true
+    }
+
+    /// The reply is over: so are its handoffs.
+    func unfollow(_ live: [LiveDelegation]) {
+        for d in live { setWorking(d.bot, "handoff:\(d.id)", false); helperLive[d.conversation_id] = nil }
+    }
     /// Task runs in progress, shown in Gork's chat as handoff cards with a Watch link.
     @Published var liveRuns: [LiveRun] = []
     struct LiveRun: Identifiable, Equatable { let id: Int; let bot: String; let title: String } // id: the run's chat
@@ -207,7 +235,7 @@ final class RootModel: ObservableObject {
             var h = helperLive[c] ?? .init(task: r?.title ?? "", bot: r?.bot)
             if let d = e.delta { h.text += d }
             if let r = e.rewind { h.text = r }
-            if let st = e.step { if let i = h.steps.firstIndex(where: { $0.id == st.id }) { h.steps[i] = st } else { h.steps.append(st) } }
+            if let st = e.step { h.add(st) }
             helperLive[c] = h
             return
         }

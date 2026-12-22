@@ -104,6 +104,7 @@ final class QuickModel: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var target: Bot?
     private(set) var conversation: Int?
+    private var openWhenReady = false // ⌘O came before the ask had a chat
 
     init(root: RootModel) { self.root = root }
 
@@ -214,7 +215,7 @@ final class QuickModel: ObservableObject {
         input = ""; tag = nil
         asked = text; reply = ""; live = []; error = nil; target = bot
         conversation = into // not the last ask's chat, which may be another bot's
-        sending = true
+        sending = true; openWhenReady = false
         root.setWorking(bot.id, "quick", true)
         Task {
             defer { sending = false; root.setWorking(bot.id, "quick", false) }
@@ -223,11 +224,17 @@ final class QuickModel: ObservableObject {
                 // A new ask goes to the Quick chat with a fresh context; a follow-up or a picked chat keeps its own.
                 if let into { id = into } else { id = try await quickChat(for: bot) }
                 conversation = id
+                // Without a bot: Today's Running list is for handoffs and task runs, not quick asks.
+                root.helperLive[id] = .init(task: text, startedAt: Date(), quick: true)
+                defer { root.unfollow(live); root.helperLive[id] = nil } // before the saved reply loads, so it never shows twice
+                if openWhenReady { openInGork() }
                 for try await e in API.chat(conversation: id, content: text, fresh: into == nil) {
                     if e.user != nil { delivered = true; await refreshApp(bot, id) } // the question shows in the app right away
                     if let d = e.delta { reply += d }
                     if let r = e.rewind { reply = r }
-                    if let d = e.delegate { live.removeAll { $0.id == d.id }; live.append(d) }
+                    if e.delta != nil || e.rewind != nil { root.helperLive[id]?.text = reply }
+                    if let d = e.delegate { live.removeAll { $0.id == d.id }; live.append(d); root.helperLive[id]?.handoffs = live }
+                    if !root.follow(e, live), let st = e.step { root.helperLive[id]?.add(st) }
                     if let m = e.done { reply = m.content }
                     if let err = e.error { error = err }
                 }
@@ -260,7 +267,7 @@ final class QuickModel: ObservableObject {
     }
 
     func openInGork() {
-        guard let target, let conversation else { return }
+        guard let target, let conversation else { openWhenReady = sending; return }
         root.open(bot: target.id, conversation: conversation)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
