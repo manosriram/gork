@@ -53,7 +53,9 @@ final class TasksModel: ObservableObject {
 
     func load() async {
         do {
-            tasks = try await API.get("api/tasks")
+            let list: [GorkTask] = try await API.get("api/tasks")
+            guard !Task.isCancelled else { return }
+            tasks = list
             error = nil
             if !loaded {
                 loaded = true
@@ -63,7 +65,7 @@ final class TasksModel: ObservableObject {
             if current == nil || !items(tab).contains(where: { $0.id == selected }) { selected = items(tab).first?.id }
             await loadRuns()
         } catch {
-            self.error = error.localizedDescription
+            if !Task.isCancelled { self.error = error.localizedDescription } // a newer load replaced this one
         }
     }
 
@@ -75,8 +77,9 @@ final class TasksModel: ObservableObject {
     }
 
     func loadRuns() async {
-        guard let id = selected else { runs = []; return }
-        runs = (try? await API.get("api/tasks/\(id)/runs")) ?? []
+        if runs.first?.task_id != selected { runs = [] } // don't show another task's runs while these load
+        guard let id = selected, let list: [TaskRun] = try? await API.get("api/tasks/\(id)/runs"), id == selected else { return }
+        runs = list
     }
 
     func setEnabled(_ task: GorkTask, _ on: Bool) async {
@@ -133,12 +136,14 @@ struct TasksPage: View {
                 if let error = m.error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
-                if m.loaded && m.items(m.tab).isEmpty {
+                if !m.loaded && m.error == nil {
+                    Spinner(size: 22).frame(maxWidth: .infinity).padding(.top, 70)
+                } else if m.loaded && m.items(m.tab).isEmpty {
                     empty
                 } else {
                     let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                     layout {
-                        table(compact: !wide && width < 640)
+                        table(compact: width - (wide ? 420 : 64) < 660) // what the padding and the detail card leave it: the title needs room
                         if let task = m.current { detail(task).frame(width: wide ? 340 : nil).frame(maxWidth: wide ? 340 : .infinity) }
                     }
                 }
