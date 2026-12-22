@@ -27,13 +27,13 @@ struct AsksBanner: View {
                             Button { index = (i + 1) % asks.count } label: { Image(systemName: "chevron.right") }
                                 .buttonStyle(IconButton(size: 22)).help("Next ask").accessibilityLabel("Next ask")
                         }
-                        .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(amberText)
+                        .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.attentionText)
                         Button { all.toggle() } label: {
                             HStack(spacing: 4) {
                                 Text("All \(asks.count)")
                                 Image(systemName: all ? "chevron.up" : "chevron.down").font(.ui(size: TextSize.glyph, weight: .bold))
                             }
-                            .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(amberText)
+                            .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.attentionText)
                             .padding(.horizontal, 8).frame(height: 26)
                             .background(Theme.attention.opacity(all ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 6))
                             .contentShape(Rectangle())
@@ -44,7 +44,7 @@ struct AsksBanner: View {
                     divider
                     Button("Open chat") { root.open(bot: asks[i].bot_id, conversation: asks[i].conversation_id) }
                         .buttonStyle(.plain).pointerCursor()
-                        .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(amberText)
+                        .font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.attentionText)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 40)
@@ -77,8 +77,6 @@ struct AsksBanner: View {
 
     private static let ago: RelativeDateTimeFormatter = { let f = RelativeDateTimeFormatter(); f.unitsStyle = .short; return f }()
     private var edge: Color { Theme.attention.opacity(t.isDark ? 0.3 : 0.35) }
-    /// Amber dark enough to read as text on the pale banner.
-    private var amberText: Color { t.isDark ? Theme.attention : Color(hex: "#A15C00") }
     private var divider: some View { Rectangle().fill(edge).frame(width: 1, height: 20) }
 }
 

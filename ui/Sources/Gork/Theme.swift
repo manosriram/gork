@@ -22,6 +22,12 @@ struct Theme {
     /// Status colours, the same in both modes: running/connected, needs you (approvals, warnings), failed/destructive.
     static let ok = Color(hex: "#2F9E44"), attention = Color(hex: "#D08A2E"), danger = Color(hex: "#E03131")
 
+    /// The status colours as text. The fills above are too light to read on the light grounds (amber is 2.7:1)
+    /// and red is too dark on the dark ones, so each mode gets a shade that passes 4.5:1.
+    var okText: Color { isDark ? Theme.ok : Color(hex: "#237032") }
+    var attentionText: Color { isDark ? Theme.attention : Color(hex: "#A15C00") }
+    var dangerText: Color { Color(hex: isDark ? "#FF6B6B" : "#C92A2A") }
+
     /// Text on top of the accent colour. The blue is a touch darker than the Mac's own, so white on it passes 4.5:1.
     var onAccent: Color { .white }
     /// The accent as text. In dark mode it's a lighter blue: the button blue is only 3.5:1 on a dark card.
@@ -190,7 +196,7 @@ struct SwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         // Only the track: every switch sits next to its own text, and drawing the label too printed it twice.
         // Callers name it with accessibilityLabel.
-        HStack(spacing: Space.sm) {
+        Button { configuration.isOn.toggle() } label: {
             Capsule()
                 .fill(configuration.isOn ? t.accent : t.selected)
                 .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : t.line))
@@ -204,12 +210,10 @@ struct SwitchStyle: ToggleStyle {
                 .opacity(enabled ? 1 : 0.45)
                 .contentShape(Capsule())
                 .pointerCursor()
-                .onTapGesture { if enabled { configuration.isOn.toggle() } }
         }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
-        .accessibilityAction { configuration.isOn.toggle() }
     }
 }
 
@@ -416,6 +420,11 @@ struct Dropdown: View {
 }
 
 extension View {
+    /// Makes a view a real button, so the keyboard and VoiceOver reach it. Not for views with buttons of their own inside.
+    func tappable(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) { self }.buttonStyle(.plain)
+    }
+
     /// Pointing-hand cursor while hovering (tabs, table rows and other clickable things).
     func pointerCursor() -> some View {
         pointerStyle(.link)

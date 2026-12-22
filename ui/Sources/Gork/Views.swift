@@ -358,7 +358,7 @@ struct ChatView: View {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .font(.ui(size: TextSize.label))
                                 .textSelection(.enabled)
-                                .foregroundStyle(Theme.attention)
+                                .foregroundStyle(t.attentionText)
                                 .padding(.leading, Reply.indent)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -459,7 +459,7 @@ struct ChatView: View {
                 .frame(height: 18)
                 .padding(.horizontal, 7)
                 .background(Theme.attention.opacity(0.12), in: Capsule())
-                .foregroundStyle(Color(hex: "#B8761F"))
+                .foregroundStyle(t.attentionText)
                 .fixedSize()
                 .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
             }
@@ -587,7 +587,7 @@ private struct MessageRow: View {
         if role == "user" {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(files, id: \.url) { f in
-                    FileChip(file: f).onTapGesture { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+                    FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
                 }
                 if !text.isEmpty {
                     HStack {
@@ -626,7 +626,7 @@ private struct MessageRow: View {
                         if !photos.isEmpty { PhotoGrid(photos: photos) }
                         // Files a tool made (a converted picture, a PDF, a zip…): open like an attachment.
                         ForEach(files.filter { !$0.url.hasPrefix("/api/photos/") }, id: \.url) { f in
-                            FileChip(file: f).onTapGesture { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+                            FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
                         }
                         ForEach(delegations) { d in
                             HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
@@ -659,10 +659,10 @@ private struct PhotoGrid: View {
                     .overlay { AsyncImage(url: API.fileURL(p)) { $0.resizable().scaledToFill() } placeholder: { t.soft } }
                     .clipShape(RoundedRectangle(cornerRadius: Radius.md))
                     .contentShape(RoundedRectangle(cornerRadius: Radius.md))
-                    .onTapGesture { if let u = API.fileURL(FileRef(name: p.name, url: p.url + "?size=preview", size: p.size)) { NSWorkspace.shared.open(u) } }
+                    .tappable { if let u = API.fileURL(FileRef(name: p.name, url: p.url + "?size=preview", size: p.size)) { NSWorkspace.shared.open(u) } }
                     .pointerCursor()
                     .help(p.name)
-                    .accessibilityLabel(p.name).accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(p.name)
             }
         }
         .frame(maxWidth: Reply.cardWidth)
@@ -719,6 +719,8 @@ private struct HandoffCard: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
         .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         .onTapGesture { root.open(bot: botId, conversation: conversation) }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Open \(name)'s chat") { root.open(bot: botId, conversation: conversation) }
         .pointerCursor()
         .accessibilityAddTraits(.isButton)
         .help("Open \(name)'s side of this")
@@ -966,14 +968,14 @@ struct ShellCardView: View {
     private var email: Bool { card.kind != nil } // an email/calendar/browser action rather than a command
     private var status: (String, Color) {
         switch card.status {
-        case "pending": return ("Waiting for your OK", Theme.attention)
+        case "pending": return ("Waiting for your OK", t.attentionText)
         case "running": return (card.pay_url != nil ? "Waiting for your payment…" : email ? "Working…" : "Running…", t.muted)
         case "denied": return (email ? "Not done — you said no" : "Not run — you said no", t.muted)
         case "stopped": return ("Stopped by you", t.muted)
         default:
-            if email { return (card.output ?? "Done", Theme.ok) }
-            guard let code = card.exit_code else { return ("Stopped: took too long", Theme.attention) }
-            return code == 0 ? ("Done", Theme.ok) : ("Finished with exit code \(code)", Theme.attention)
+            if email { return (card.output ?? "Done", t.okText) }
+            guard let code = card.exit_code else { return ("Stopped: took too long", t.attentionText) }
+            return code == 0 ? ("Done", t.okText) : ("Finished with exit code \(code)", t.attentionText)
         }
     }
 
@@ -1070,11 +1072,10 @@ struct CommandList: View {
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
-            .onTapGesture { if isOpen { open.remove(c.id) } else { open.insert(c.id) } }
+            .tappable { if isOpen { open.remove(c.id) } else { open.insert(c.id) } }
             .pointerCursor()
-            .accessibilityAddTraits(.isButton)
             .help(c.reason.isEmpty ? c.command : c.reason)
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if isOpen {
                 if !c.reason.isEmpty { Text(c.reason).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted) }
                 CommandText(command: c.command, email: email)

@@ -30,7 +30,7 @@ struct IntegrationsPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).frame(height: 28).padding(.top, 20)
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
                 // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
                 Grid(horizontalSpacing: 12, verticalSpacing: 12) {
