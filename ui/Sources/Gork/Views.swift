@@ -66,6 +66,12 @@ final class ChatModel: ObservableObject {
     /// The chat the page showed up in: a helper's page has the helper's conversation id, but belongs here.
     var pageChat: Int?
     @Published var sending = false
+    /// The chat the reply in progress belongs to. You can open another one while it goes on.
+    @Published private var sendingChat: Int?
+    /// The reply in progress belongs to the chat on screen.
+    var replying: Bool { sending && sendingChat == current }
+    /// Goes up whenever another chat is asked for, so a slow answer for the one before it is dropped.
+    private var visit = 0
     @Published var input = ""
     @Published var error: String?
     /// Files waiting to go with the next message, and how many are still uploading.
@@ -94,11 +100,13 @@ final class ChatModel: ObservableObject {
 
     func load(prefer: Int? = nil) async {
         defer { loaded = true }
+        let mine = visit
         do {
             conversations = try await API.get("api/bots/\(bot.id)/conversations")
+            guard mine == visit else { return } // you opened or started another chat meanwhile
             if let id = prefer ?? (incognito ? nil : conversations.first?.id) { await open(id) }
         } catch {
-            self.error = error.localizedDescription
+            if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
@@ -109,14 +117,18 @@ final class ChatModel: ObservableObject {
 
     func open(_ id: Int) async {
         if id != current { leaveIncognito() }
+        visit += 1
+        let mine = visit
         do {
-            messages = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
+            let latest: [Message] = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
+            guard mine == visit else { return }
+            messages = latest
             hasOlder = messages.count == Self.pageSize
             if current != id { page = nil }
             current = id
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
@@ -146,6 +158,7 @@ final class ChatModel: ObservableObject {
     }
 
     func newChat() {
+        visit += 1
         leaveIncognito()
         current = nil
         hasOlder = false
@@ -173,13 +186,17 @@ final class ChatModel: ObservableObject {
         input = ""
         error = nil
         sending = true
+        sendingChat = current
         streaming = ""
         startedAt = Date()
+        let mine = visit, secret = incognito
+        var delivered = false
         root?.setWorking(bot.id, "chat", true)
         Task {
             defer {
                 pendingText = ""
                 sending = false
+                sendingChat = nil
                 startedAt = nil
                 liveSteps = []
                 livePlan = []
@@ -191,13 +208,18 @@ final class ChatModel: ObservableObject {
                 root?.setWorking(bot.id, "chat", false)
             }
             do {
-                if current == nil {
-                    let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations", body: ["incognito": incognito])
-                    if incognito { Incognito.shared.opened(c.id) }
-                    current = c.id
+                let chat: Int
+                if let current = sendingChat { chat = current } else {
+                    let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations", body: ["incognito": secret])
+                    chat = c.id
+                    if secret { Incognito.shared.opened(chat) }
+                    if mine == visit { current = chat } else if secret { return Incognito.shared.erase(chat) } // left before it began
+                    sendingChat = chat
                 }
-                for try await event in API.chat(conversation: current!, content: text, files: files) {
-                    if let m = event.user { messages.append(m) }
+                // Only the chat on screen takes the messages: another one may be open by now.
+                @MainActor func add(_ m: Message) { if current == chat, !messages.contains(where: { $0.id == m.id }) { messages.append(m) } }
+                for try await event in API.chat(conversation: chat, content: text, files: files) {
+                    if let m = event.user { delivered = true; add(m) }
                     if let d = event.delta { addStreamed(d) } else { flushStreamed() } // anything else shows the text before it first
                     if let d = event.delegate {
                         live.removeAll { $0.id == d.id }
@@ -226,13 +248,13 @@ final class ChatModel: ObservableObject {
                             root?.helperLive[d.conversation_id] = h
                         }
                     }
-                    if let b = event.browser { showPage(b) }
+                    if let b = event.browser { showPage(b, chat) }
                     if let p = event.plan { livePlan = p }
                     if let card = event.shell {
                         if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
                     }
                     if let m = event.done {
-                        messages.append(m)
+                        add(m)
                         live = []
                         liveTasks = []
                         liveShell = []
@@ -240,19 +262,22 @@ final class ChatModel: ObservableObject {
                         livePlan = []
                         streaming = ""
                     }
-                    if let e = event.error { error = e }
+                    if let e = event.error, current == chat { error = e }
                 }
                 conversations = try await API.get("api/bots/\(bot.id)/conversations")
             } catch {
-                if messages.contains(where: { $0.role == "user" && $0.content == text }), let id = current {
+                if delivered {
                     // The message reached gorkd, which keeps working without us. Show whatever it has saved.
+                    guard let id = sendingChat, id == current else { return }
                     await open(id)
                     if messages.last?.role != "assistant" {
                         self.error = "Lost the connection to gorkd. \(bot.name) keeps working; reopen this chat in a bit to see the reply."
                     }
                 } else {
                     self.error = error.localizedDescription
-                    input = text // give the text back: it never reached the server
+                    // Give it back, ahead of anything typed since: it never reached the server.
+                    input = input.isEmpty ? text : text + "\n" + input
+                    attachments = files + attachments
                 }
             }
         }
@@ -260,15 +285,15 @@ final class ChatModel: ObservableObject {
 
     /// A bot's tab moved. Only the browser window shows pictures, and it fetches its own while it's open:
     /// a chat keeps no screenshot (a 2x one decodes to ~17 MB).
-    private func showPage(_ b: BrowserLive) {
+    private func showPage(_ b: BrowserLive, _ chat: Int) {
         page = b
-        pageChat = current
+        pageChat = chat
         BrowserViewer.shared.show(b, nil)
     }
 
     /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
     func stop() {
-        guard sending, let id = current else { return }
+        guard sending, let id = sendingChat else { return }
         Task {
             do {
                 let _: [String: Bool] = try await API.send("POST", "api/conversations/\(id)/stop")
@@ -291,7 +316,7 @@ struct ChatView: View {
     /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
     private var approvalsHere: [Approval] {
         guard let cur = model.current else { return [] }
-        return root.approvals.filter { a in (!model.sending && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }
+        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }
     }
 
     private var subtitle: String {
@@ -309,9 +334,9 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
-            if !model.loaded && model.messages.isEmpty && !model.sending {
+            if !model.loaded && model.messages.isEmpty && !model.replying {
                 Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.messages.isEmpty && !model.sending && model.error == nil && model.current.flatMap({ helpers.live[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
+            } else if model.messages.isEmpty && !model.replying && model.error == nil && model.current.flatMap({ helpers.live[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
             } else {
             ScrollViewReader { proxy in
@@ -320,7 +345,7 @@ struct ChatView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if model.loadingOlder { Spinner().frame(maxWidth: .infinity) }
                         SavedMessages(bot: bot, messages: model.messages).equatable()
-                        if model.sending {
+                        if model.replying {
                             MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, plan: model.livePlan, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
@@ -336,7 +361,7 @@ struct ChatView: View {
                             }
                         }
                         // Another bot handed this chat a task: show it working here too.
-                        if !model.sending, let cur = model.current, let h = helpers.live[cur] {
+                        if !model.replying, let cur = model.current, let h = helpers.live[cur] {
                             MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here too.
