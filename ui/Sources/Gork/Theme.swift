@@ -339,18 +339,6 @@ private struct Confirm<T>: ViewModifier {
 
 // MARK: - Small pieces
 
-struct SectionLabel: View {
-    @Environment(\.theme) private var t
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text.uppercased())
-            .font(.ui(size: TextSize.caption, weight: .semibold))
-            .tracking(0.6)
-            .foregroundStyle(t.muted)
-    }
-}
-
 struct Tag: View {
     @Environment(\.theme) private var t
     let text: String
@@ -428,7 +416,7 @@ struct Dropdown: View {
 }
 
 extension View {
-    /// Pointing-hand cursor while hovering (sidebar rows and other clickable rows).
+    /// Pointing-hand cursor while hovering (tabs, table rows and other clickable things).
     func pointerCursor() -> some View {
         pointerStyle(.link)
     }
