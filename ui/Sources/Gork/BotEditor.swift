@@ -218,7 +218,7 @@ struct BotEditor: View {
     // MARK: Header and footer
 
     private var header: some View {
-        Text(m.step == .look ? "\(title): look" : title).font(.display(size: TextSize.subhead))
+        Text(m.step == .look ? "\(title): look" : title).font(.display(size: TextSize.heading))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.vertical, 14)
             .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }

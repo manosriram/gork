@@ -25,7 +25,7 @@ struct IntegrationsPage: View {
         let sorted = items.enumerated().sorted { (rank[$0.element.status] ?? 2, $0.offset) < (rank[$1.element.status] ?? 2, $1.offset) }.map(\.element)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Integrations").font(.display(size: 24)).frame(height: 28)
+                Text("Integrations").font(.display(size: TextSize.title)).frame(height: 28)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
