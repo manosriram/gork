@@ -209,8 +209,11 @@ final class QuickModel: ObservableObject {
         } else {
             bot = gork
         }
+        let tagged = tag
+        var delivered = false
         input = ""; tag = nil
         asked = text; reply = ""; live = []; error = nil; target = bot
+        conversation = into // not the last ask's chat, which may be another bot's
         sending = true
         root.setWorking(bot.id, "quick", true)
         Task {
@@ -221,7 +224,7 @@ final class QuickModel: ObservableObject {
                 if let into { id = into } else { id = try await quickChat(for: bot) }
                 conversation = id
                 for try await e in API.chat(conversation: id, content: text, fresh: into == nil) {
-                    if e.user != nil { await refreshApp(bot, id) } // the question shows in the app right away
+                    if e.user != nil { delivered = true; await refreshApp(bot, id) } // the question shows in the app right away
                     if let d = e.delta { reply += d }
                     if let r = e.rewind { reply = r }
                     if let d = e.delegate { live.removeAll { $0.id == d.id }; live.append(d) }
@@ -230,6 +233,10 @@ final class QuickModel: ObservableObject {
                 }
             } catch {
                 self.error = error.localizedDescription
+                if !delivered { // give the ask back, unless you've typed another
+                    if input.isEmpty { input = text; tag = tagged }
+                    if into == nil { conversation = nil; target = nil }
+                }
             }
             if let id = conversation { await refreshApp(bot, id) }
         }
