@@ -168,12 +168,13 @@ final class RootModel: ObservableObject {
             do {
                 taskTick += 1 // catch up on anything missed while disconnected
                 await load()
-                if let list: [Approval] = try? await API.get("api/approvals") { approvals = list }
+                let stream = API.events() // open before asking for the list, so an ask made in between isn't missed
+                await loadApprovals()
                 // gorkd replays the task runs still going (with their progress) on connect: drop ours, which may have finished meanwhile.
                 for r in liveRuns { helperLive[r.id] = nil }
                 liveRuns = []
                 busy = busy.compactMapValues { s in let k = s.filter { !$0.hasPrefix("run:") }; return k.isEmpty ? nil : k }
-                for try await e in API.events() {
+                for try await e in stream {
                     delay = 1
                     handle(e)
                 }
@@ -224,19 +225,25 @@ final class RootModel: ObservableObject {
         }
     }
 
-    func answer(_ approvalId: String, _ approve: Bool, answer: String? = nil) {
-        approvals.removeAll { $0.id == approvalId }
-        Task {
-            do {
-                // A question is answered with the choice; anything else is a yes or no.
-                if let answer {
-                    let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["answer": answer])
-                    return
-                }
+    private func loadApprovals() async {
+        if let list: [Approval] = try? await API.get("api/approvals") { approvals = list }
+    }
+
+    /// Sends an answer. The ask stays up until gorkd has it, so a dropped connection doesn't lose it.
+    /// Returns nil when it went through, or what went wrong.
+    func answer(_ approvalId: String, _ approve: Bool, answer: String? = nil) async -> String? {
+        do {
+            // A question is answered with the choice; anything else is a yes or no.
+            if let answer {
+                let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["answer": answer])
+            } else {
                 let _: [String: Bool] = try await API.send("POST", "api/approvals/\(approvalId)", body: ["approve": approve])
-            } catch {
-                self.error = error.localizedDescription // usually: it expired or was answered elsewhere
             }
+            approvals.removeAll { $0.id == approvalId }
+            return nil
+        } catch {
+            await loadApprovals() // gone from the list if it expired or was answered elsewhere
+            return error.localizedDescription
         }
     }
 
