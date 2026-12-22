@@ -58,6 +58,7 @@ private struct GeneralSettings: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @AppStorage("appearance") private var appearance = "system"
+    @State private var editing: Bot?
 
     var body: some View {
         SettingsForm {
@@ -69,16 +70,23 @@ private struct GeneralSettings: View {
                     SettingsRow("Gork") {
                         HStack(spacing: 10) {
                             AvatarView(bot: gork, size: 28, idle: false)
-                            Button("Change Gork's look") {
-                                root.editor = .init(bot: gork)
-                                NSApp.keyWindow?.close() // the editor opens in the main window
-                            }
-                            .buttonStyle(SecondaryButton(height: 28))
+                            Button("Edit") { editing = gork }
+                                .buttonStyle(SecondaryButton(height: 28))
+                                .accessibilityLabel("Edit Gork")
                         }
                     }
                 }
             }
             if !root.bots.isEmpty { ToolbarBotsPicker() }
+        }
+        // Over this window, not the main one (root.editor), so saving or cancelling comes back to Settings.
+        .sheet(item: $editing) { bot in
+            BotEditor(bot: bot) { saved in
+                editing = nil
+                if saved != nil { Task { await root.load() } }
+            }
+            .environment(\.theme, t)
+            .scrollIndicators(.never) // as in the main window
         }
     }
 }
