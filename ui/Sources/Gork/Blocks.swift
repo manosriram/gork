@@ -196,7 +196,7 @@ enum Blocks {
     }
     /// Idle: blink, look around, breathe, hop (or spin, every other loop). Working: spin up, split into three
     /// typing copies of the main part, merge back, land.
-    /// Idle is the rest pose with blinks. blinkOnly keeps that even while working (the sidebar).
+    /// Idle is the rest pose with blinks. blinkOnly keeps that even while working (the toolbar).
     static func pose(working: Bool, t: Double, seed: Int, blinkOnly: Bool = false) -> Pose {
         var p = Pose()
         let off = idleOffset(seed)

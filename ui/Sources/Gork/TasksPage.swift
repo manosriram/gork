@@ -67,9 +67,9 @@ final class TasksModel: ObservableObject {
         }
     }
 
-    /// Selects a task, switching to the tab it lives on.
+    /// Selects a task, switching to All when the open tab does not list it.
     func focus(_ id: Int) {
-        guard let task = tasks.first(where: { $0.id == id }) else { return }
+        guard tasks.contains(where: { $0.id == id }) else { return }
         if !items(tab).contains(where: { $0.id == id }) { tab = .all }
         selected = id
     }

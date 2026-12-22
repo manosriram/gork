@@ -81,7 +81,7 @@ final class RootModel: ObservableObject {
     @Published var approvalsShown: [String: Set<String>] = [:]
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
-    /// so the sidebar and other pages (which observe this model) don't redraw per word.
+    /// so the toolbar and other pages (which observe this model) don't redraw per word.
     let helpers = HelperStore()
     var helperLive: [Int: HelperLive] {
         get { helpers.live }
@@ -240,7 +240,7 @@ final class RootModel: ObservableObject {
         }
     }
 
-    /// Set to ask "Delete X?" (one alert for the sidebar and the Bots page).
+    /// Set to ask "Delete X?" (one alert for the toolbar and the Bots page).
     @Published var confirmDelete: Bot?
     @Published var googleTick = 0 // bumped when a Google account connects or needs reconnecting
 
@@ -390,16 +390,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { sender.windows.first?.makeKeyAndOrderFront(nil) }
         return true
-    }
-}
-
-/// Green dot that pulses while a bot is working.
-struct BlinkDot: View {
-    @State private var dim = false
-    var body: some View {
-        Circle().fill(Theme.ok).frame(width: 7, height: 7)
-            .opacity(dim ? 0.25 : 1)
-            .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: dim)
-            .onAppear { dim = true }
     }
 }

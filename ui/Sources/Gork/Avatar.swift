@@ -11,14 +11,14 @@ struct AvatarView: View {
     var working = false
     /// Idle blinking. Off for avatars repeated down a list, which only move while working.
     var idle = true
-    /// Only blink, even while working (the sidebar): no working motion.
+    /// Only blink, even while working (the toolbar): no working motion.
     var blinkOnly = false
     /// Set for a bot's avatar: it washes out to grey while that bot's chat is incognito.
     var botId: String?
     @ObservedObject private var incognito = Incognito.shared
 
     init(bot: Bot, size: CGFloat, working: Bool = false, waiting: Bool = false, idle: Bool = true, blinkOnly: Bool = false) {
-        // Waiting on your OK is not working: the bot rests (the sidebar's amber dot says why).
+        // Waiting on your OK is not working: the bot rests (the toolbar's amber dot says why).
         self.init(tone: bot.tone, shape: bot.shape, mood: bot.mood, master: bot.isMaster, size: size, working: working && !waiting)
         self.idle = idle; self.blinkOnly = blinkOnly; self.botId = bot.id
     }
