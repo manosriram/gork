@@ -5,6 +5,11 @@ import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer, firstJson } from "./main";
 import { runBotsTool, runSettingsTool } from "./bots";
 import { taskStore } from "./tasks";
+import { clearModelCache } from "./providers";
+
+// Nothing listens here: without it, chat tests fetch the real model list and the settings test sees those models.
+const NO_MODELS = "http://127.0.0.1:1";
+process.env.GORK_MODELS_URL = NO_MODELS;
 
 const sse = (parts: string[]) =>
   new ReadableStream({
@@ -302,7 +307,6 @@ test("the bot keeps working and saves its reply after the app disconnects", asyn
 });
 
 // ---- Provider + model list ----
-import { clearModelCache } from "./providers";
 
 test("settings: models come from the provider list; only chat+tools+chat-completions models; invalid picks rejected", async () => {
   const list = {
@@ -348,7 +352,7 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     expect((await (await call("/settings")).json()).models).toHaveLength(2);
   } finally {
     models.stop(true);
-    delete process.env.GORK_MODELS_URL;
+    process.env.GORK_MODELS_URL = NO_MODELS;
     clearModelCache();
   }
 });
