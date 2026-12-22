@@ -210,14 +210,16 @@ class NeedsWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.defaultWeight())
                     Row(GlanceModifier.fillMaxWidth()) {
                         Box(GlanceModifier.defaultWeight().height(44.dp).background(W.soft).cornerRadius(22.dp).clickable(actionRunCallback<DenyAction>(actionParametersOf(ApprovalKey to a.id))), contentAlignment = Alignment.Center) {
-                            Text("Don't", style = text(W.ink, 14, true))
+                            Text(if (a.kind == "question") "Skip" else "Don't", style = text(W.ink, 14, true))
                         }
                         Spacer(GlanceModifier.width(8.dp))
                         Row(GlanceModifier.defaultWeight().height(44.dp).then(primaryBg).cornerRadius(22.dp).clickable(open(context, "gork://approve/${a.id}")),
                             verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(R.drawable.wi_fingerprint, W.onAccent, 17.dp)
-                            Spacer(GlanceModifier.width(6.dp))
-                            Text("Approve", style = text(W.onAccent, 14, true))
+                            if (a.kind != "question") {
+                                Icon(R.drawable.wi_fingerprint, W.onAccent, 17.dp)
+                                Spacer(GlanceModifier.width(6.dp))
+                            }
+                            Text(if (a.kind == "question") "Answer" else "Approve", style = text(W.onAccent, 14, true))
                         }
                     }
                 } else {

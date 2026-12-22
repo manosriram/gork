@@ -318,7 +318,11 @@ private fun App(onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, 
                 page = Page.Chat
                 refreshApprovals()
                 val a = approvals.firstOrNull { it.id == l.pathSegments.firstOrNull() }
-                if (a == null) snack.showSnackbar("That request was already answered.") else answer(a, true)
+                when {
+                    a == null -> snack.showSnackbar("That request was already answered.")
+                    a.kind == "question" -> bots.firstOrNull { it.name == a.botName }?.let { sel = it.id } // a yes isn't an answer: its choices show above the chat
+                    else -> answer(a, true)
+                }
             }
         } } finally { linkDone() }
     }
