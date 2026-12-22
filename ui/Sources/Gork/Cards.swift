@@ -73,7 +73,7 @@ struct CardSettings: View {
                         .font(.ui(size: TextSize.label))
                         .frame(width: 32, height: 32)
                         .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                        .foregroundStyle(t.accent)
+                        .foregroundStyle(t.link)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(c.label.lowercased() == c.brand ? "" : "\(c.label) · ")\(c.brand.capitalized) ••\(c.last4)").font(.ui(size: TextSize.body, weight: .semibold))
                         Text("Expires \(c.exp) · bots call it \(c.handle)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)

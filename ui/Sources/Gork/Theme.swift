@@ -24,6 +24,8 @@ struct Theme {
 
     /// Text on top of the accent colour. The blue is a touch darker than the Mac's own, so white on it passes 4.5:1.
     var onAccent: Color { .white }
+    /// The accent as text. In dark mode it's a lighter blue: the button blue is only 3.5:1 on a dark card.
+    var link: Color { isDark ? Color(hex: "#5AA9FF") : accent }
     /// The page ground: a soft vertical fall-off rather than a flat fill.
     var backdrop: LinearGradient {
         LinearGradient(colors: isDark ? [Color(hex: "#18181B"), Color(hex: "#0D0D0F")] : [Color(hex: "#FBFBFC"), Color(hex: "#F0F0F2")], startPoint: .top, endPoint: .bottom)
@@ -171,7 +173,7 @@ struct ChipButton: ButtonStyle {
                 .frame(height: height)
                 .background(on ? t.accent.opacity(t.isDark ? 0.22 : 0.1) : configuration.isPressed || hover ? t.soft : t.card, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? t.accent : t.line))
-                .foregroundStyle(on ? t.accent : t.ink)
+                .foregroundStyle(on ? t.link : t.ink)
                 .contentShape(Capsule())
                 .pointerCursor()
         }

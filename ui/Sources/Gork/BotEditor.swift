@@ -251,7 +251,7 @@ struct BotEditor: View {
             switch m.step {
             case .describe:
                 Button("Fill it in myself") { m.error = nil; m.step = .details }
-                    .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
+                    .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
             case .details:
                 if m.isNew {
                     Button { m.step = m.drafted ? .look : .describe } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless).pointerCursor()
@@ -383,7 +383,7 @@ struct BotEditor: View {
                     Text(Self.autonomy.first { $0.id == m.draft.autonomy }?.label ?? "").font(.ui(size: TextSize.label))
                 }
                 Button("Edit details") { m.step = .details }
-                    .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.accent)
+                    .buttonStyle(.plain).pointerCursor().font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
             }
             .padding(.vertical, 24).padding(.trailing, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
