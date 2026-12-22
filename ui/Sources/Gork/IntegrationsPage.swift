@@ -25,7 +25,7 @@ struct IntegrationsPage: View {
         let sorted = items.enumerated().sorted { (rank[$0.element.status] ?? 2, $0.offset) < (rank[$1.element.status] ?? 2, $1.offset) }.map(\.element)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).frame(height: 28)
+                Text("Integrations").font(.display(size: 24)).frame(height: 28)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
@@ -95,50 +95,48 @@ struct IntegrationsPage: View {
         }
     }
 
-    /// One 48pt row: logo, name and what it's connected to, then its status as a dot and a word in a fixed column
-    /// (so the eye runs straight down it), then the one thing to do there.
+    /// One 62pt row: logo, the name, and under it the status (a dot and a word, so it isn't colour alone) then what
+    /// it's connected to. Status sits under the name so it lines up however long the rest is. Then one fixed-width button.
     private func row(_ i: Integration) -> some View {
-        HStack(spacing: 12) {
+        let here = Self.editable.contains(i.id)
+        // Ones set up elsewhere have no button, so the detail says where, until they're on.
+        let detail = !here && i.status == "off" ? (i.id == "phone" ? "Set it up on the phone" : "Set it up on the server") : i.detail
+        return HStack(spacing: 14) {
             Group {
-                if let logo = BrandLogo.view(i.id) { logo.frame(width: 14, height: 14) }
-                else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(t.muted) }
+                if let logo = BrandLogo.view(i.id) { logo.frame(width: 18, height: 18) }
+                else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(t.muted) }
             }
-            .frame(width: 28, height: 28)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: 36, height: 36)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(i.name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
-                Text(i.detail).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                    .lineLimit(1).truncationMode(.middle).help(i.detail).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i.name).font(.ui(size: 15, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 8) {
+                    Circle().fill(dot(i.status)).frame(width: 9, height: 9).accessibilityHidden(true)
+                    Text(statusWord(i.status)).fontWeight(.medium)
+                        .foregroundStyle(i.status == "connected" ? t.okText : i.status == "attention" ? t.attentionText : t.muted)
+                        .fixedSize()
+                    Rectangle().fill(t.line).frame(width: 1, height: 14).padding(.horizontal, 4).accessibilityHidden(true)
+                    Text(detail).foregroundStyle(t.muted)
+                        .lineLimit(1).truncationMode(.middle).help(detail).textSelection(.enabled)
+                }
+                .font(.ui(size: TextSize.body))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                Circle().fill(dot(i.status)).frame(width: 7, height: 7)
-                Text(statusWord(i.status))
+            if here {
+                // Set up is filled: it's the next step there.
+                if i.status == "off" {
+                    Button { editing = i } label: { Text("Set up").frame(width: 66) }
+                        .buttonStyle(PrimaryButton(height: 30)).accessibilityLabel("Set up \(i.name)")
+                } else {
+                    Button { editing = i } label: { Text("Manage").frame(width: 66) }
+                        .buttonStyle(SecondaryButton(height: 30)).accessibilityLabel("Manage \(i.name)")
+                }
             }
-            .font(.ui(size: TextSize.meta, weight: .medium))
-            .foregroundStyle(i.status == "connected" ? t.okText : i.status == "attention" ? t.attentionText : t.muted)
-            .frame(width: 110, alignment: .leading)
-            action(i)
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+        .frame(minHeight: 62)
         .accessibilityElement(children: .contain)
-    }
-
-    /// Set up (filled: it's the next step there), Manage, or where it's set up when that isn't here.
-    @ViewBuilder private func action(_ i: Integration) -> some View {
-        if Self.editable.contains(i.id) {
-            if i.status == "off" {
-                Button("Set up") { editing = i }.buttonStyle(PrimaryButton(height: 26)).accessibilityLabel("Set up \(i.name)")
-            } else {
-                Button("Manage") { editing = i }.buttonStyle(SecondaryButton(height: 26)).accessibilityLabel("Manage \(i.name)")
-            }
-        } else {
-            Text(i.id == "phone" ? "Set up on the phone" : "Set up on the server").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                .frame(height: 26)
-                .help(i.id == "phone" ? "Set up in the Gork app on the phone" : "Set up on the machine gorkd runs on")
-        }
     }
 
     private func dot(_ s: String) -> Color {
