@@ -16,13 +16,15 @@ struct GorkApp: App {
                 .onAppear(perform: applyAppearance)
                 .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
-                .frame(minWidth: 760, minHeight: 560) // no side panels: the chat works down to here
+                .frame(minWidth: 960, minHeight: 600) // the 200pt sidebar, and the Tasks list beside its detail
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
-        Settings {
-            SettingsWindow()
-                .environmentObject(root)
+        .commands {
+            // Settings is a page in the window (the sidebar's last row): ⌘, opens it there.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { root.route = .settings }.keyboardShortcut(",")
+            }
         }
         // The bot's browser, big: opened by clicking the browser view in a chat. Just the page, a hairline round it.
         Window("Browser", id: "browser") {
@@ -51,7 +53,7 @@ final class HelperStore: ObservableObject {
 // with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, bots, tasks, integrations, chat(String) }
+    enum Route: Hashable { case home, bots, tasks, integrations, settings, chat(String) }
 
     @Published var bots: [Bot] = []
     @Published var route: Route = .home
@@ -75,10 +77,10 @@ final class RootModel: ObservableObject {
     @Published var approvals: [Approval] = []
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
-    /// Approvals already on screen in the open chat: the asks banner skips those.
-    var approvalsOnScreen: Set<String> { approvalsShown.values.reduce(into: []) { $0.formUnion($1) } }
-    /// Kept per bot: pages cross-fade, so the chat you left goes away after the next one has come up.
-    @Published var approvalsShown: [String: Set<String>] = [:]
+    /// The chat on screen, so the sidebar can mark it among Recent chats.
+    @Published var openChat: Int?
+    /// Bumped when a chat is started or answered, so Recent chats reloads.
+    @Published var chatsTick = 0
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
     /// so the toolbar and other pages (which observe this model) don't redraw per word.
@@ -87,7 +89,8 @@ final class RootModel: ObservableObject {
         get { helpers.live }
         set { helpers.live = newValue }
     }
-    struct HelperLive: Equatable { var task: String; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil }
+    /// bot: who is doing it, for Today's Running list.
+    struct HelperLive: Equatable { var task: String; var bot: String? = nil; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil }
     /// Task runs in progress, shown in Gork's chat as handoff cards with a Watch link.
     @Published var liveRuns: [LiveRun] = []
     struct LiveRun: Identifiable, Equatable { let id: Int; let bot: String; let title: String } // id: the run's chat
@@ -108,11 +111,12 @@ final class RootModel: ObservableObject {
     }
 
     init() {
-        // Dev shortcut: `Gork -route bots|tasks|integrations|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route bots|tasks|integrations|settings|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
         case "tasks": route = .tasks
         case "integrations": route = .integrations
+        case "settings": route = .settings
         case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
         }
@@ -125,7 +129,7 @@ final class RootModel: ObservableObject {
     func bot(_ id: String) -> Bot? { bots.first { $0.id == id } }
     var master: Bot? { bots.first { $0.isMaster } }
 
-    func route(to bot: Bot) { route = bot.isMaster ? .home : .chat(bot.id) }
+    func route(to bot: Bot) { route = .chat(bot.id) }
 
     func load() async {
         do {
@@ -202,7 +206,8 @@ final class RootModel: ObservableObject {
             return
         }
         if e.type == "task_progress", let c = e.conversation_id {
-            var h = helperLive[c] ?? .init(task: liveRuns.first { $0.id == c }?.title ?? "")
+            let r = liveRuns.first { $0.id == c }
+            var h = helperLive[c] ?? .init(task: r?.title ?? "", bot: r?.bot)
             if let d = e.delta { h.text += d }
             if let r = e.rewind { h.text = r }
             if let st = e.step { if let i = h.steps.firstIndex(where: { $0.id == st.id }) { h.steps[i] = st } else { h.steps.append(st) } }
@@ -215,7 +220,7 @@ final class RootModel: ObservableObject {
         if run.status == "running" {
             if task.action == "run" { setWorking(task.bot_id, "run:\(run.id)", true) }
             if task.action == "run", let c = run.conversation_id {
-                if helperLive[c] == nil { helperLive[c] = .init(task: task.title, startedAt: date(run.started_at)) }
+                if helperLive[c] == nil { helperLive[c] = .init(task: task.title, bot: task.bot_id, startedAt: date(run.started_at)) }
                 if !liveRuns.contains(where: { $0.id == c }) { liveRuns.append(.init(id: c, bot: task.bot_id, title: task.title)) }
             }
         } else {
@@ -265,19 +270,23 @@ struct Shell: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.colorScheme) private var scheme
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
         let t = Theme(dark: scheme == .dark)
-        VStack(spacing: 0) {
-            Toolbar()
-            // A bot waiting on your OK asks wherever you are, not only inside its chat.
-            AsksBanner()
+        HStack(spacing: 0) {
+            Sidebar()
             // Pages cross-fade; they don't slide, so the window stays calm.
             content
                 .id(root.route)
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(t.backdrop)
+                .background(t.bg)
+        }
+        .background {
+            // ⌘K: the quick bar from anywhere in the window. ⇧⌘L: light or dark.
+            Button("", action: QuickBar.shared.toggle).keyboardShortcut("k").hidden()
+            Button("") { appearance = scheme == .dark ? "light" : "dark" }.keyboardShortcut("l", modifiers: [.command, .shift]).hidden()
         }
         .animation(.easeOut(duration: 0.15), value: root.route)
         // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.
@@ -294,7 +303,7 @@ struct Shell: View {
         .tint(t.accent)
         .environment(\.theme, t)
         .scrollIndicators(.never) // .hidden still shows macOS's always-on bars with a mouse attached; pages scroll fine without them
-        .ignoresSafeArea(edges: [.horizontal, .bottom]) // the top keeps the title bar's row for the traffic lights; full screen has none
+        .ignoresSafeArea() // the sidebar runs up behind the traffic lights, the pages up to the window's top
         .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
             Task { await root.delete(bot) }
         }
@@ -318,7 +327,9 @@ struct Shell: View {
     }
 
     @ViewBuilder private var content: some View {
-        if root.bots.isEmpty {
+        if root.route == .settings {
+            SettingsPage() // reachable without gorkd: it's where its address is set
+        } else if root.bots.isEmpty {
             if let error = root.error {
                 Unreachable(error: error)
             } else {
@@ -327,7 +338,7 @@ struct Shell: View {
         } else {
             switch root.route {
             case .home:
-                if let gork = root.master { ChatView(bot: gork, model: root.chat(for: gork)).id(gork.id) }
+                TodayPage()
             case .tasks:
                 TasksPage()
             case .integrations:
@@ -336,6 +347,8 @@ struct Shell: View {
                 if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
             case .bots:
                 BotsPage()
+            case .settings:
+                EmptyView()
             }
         }
     }
@@ -353,7 +366,7 @@ private struct Unreachable: View {
             Text(error).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
-                SettingsLink { Text("Settings") }.buttonStyle(SecondaryButton())
+                Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
             }
             .padding(.top, 6)
         }

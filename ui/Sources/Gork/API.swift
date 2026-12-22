@@ -69,6 +69,19 @@ struct Conversation: Codable, Identifiable, Hashable {
     let id: Int
     let bot_id: String
     let title: String
+    var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
+
+    /// When it was started: "Today", or the day ("Dec 18").
+    var day: String {
+        guard let s = created_at, let d = Message.utc.date(from: s) else { return "" }
+        return Calendar.current.isDateInToday(d) ? "Today" : d.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+/// GET /api/today: tasks due in the next week, and the runs that finished since midnight.
+struct Today: Codable {
+    let upcoming: [GorkTask]
+    let done: [TaskRun]
 }
 
 struct Message: Codable, Identifiable, Hashable {
@@ -96,7 +109,7 @@ struct Message: Codable, Identifiable, Hashable {
         return r
     }
     private static let times: NSCache<NSString, NSString> = { let c = NSCache<NSString, NSString>(); c.countLimit = 5000; return c }() // bounded, thread-safe
-    private static let utc: DateFormatter = {
+    static let utc: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")

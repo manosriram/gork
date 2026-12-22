@@ -3,12 +3,13 @@ import UniformTypeIdentifiers
 
 // MARK: - Chat
 
-/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 32pt face and its 10pt gap,
-/// and every card (commands, hand-offs, tasks, approvals) fills the rest of the chat column, with the same padding and 36pt icon slot.
+/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 26pt face and its 10pt gap.
+/// Commands and their output fill the rest of the chat column; the small cards (a task, a hand-off, an ask) stay compact.
 enum Reply {
-    static let indent: CGFloat = 32 + 10
-    static let column: CGFloat = 880 // about 90 characters a line at 13pt
+    static let indent: CGFloat = 26 + 10
+    static let column: CGFloat = 680 // about 75 characters a line at 13pt
     static let cardWidth: CGFloat = column - indent
+    static let compact: CGFloat = 440
     static let icon: CGFloat = 36
     static let gap: CGFloat = 10
     static let padH: CGFloat = 14
@@ -215,6 +216,7 @@ final class ChatModel: ObservableObject {
                     if secret { Incognito.shared.opened(chat) }
                     if mine == visit { current = chat } else if secret { return Incognito.shared.erase(chat) } // left before it began
                     sendingChat = chat
+                    root?.chatsTick += 1
                 }
                 // Only the chat on screen takes the messages: another one may be open by now.
                 @MainActor func add(_ m: Message) { if current == chat, !messages.contains(where: { $0.id == m.id }) { messages.append(m) } }
@@ -265,6 +267,7 @@ final class ChatModel: ObservableObject {
                     if let e = event.error, current == chat { error = e }
                 }
                 conversations = try await API.get("api/bots/\(bot.id)/conversations")
+                root?.chatsTick += 1 // its title is set by now
             } catch {
                 if delivered {
                     // The message reached gorkd, which keeps working without us. Show whatever it has saved.
@@ -319,11 +322,6 @@ struct ChatView: View {
         return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || model.live.contains { $0.conversation_id == a.conversation_id } }
     }
 
-    private var subtitle: String {
-        if bot.isMaster { return "Your main assistant" }
-        return bot.skills.isEmpty ? "Chat directly" : bot.skills.map(skillName).joined(separator: ", ")
-    }
-
     var body: some View {
         HStack(spacing: 0) {
         VStack(spacing: 0) {
@@ -366,18 +364,7 @@ struct ChatView: View {
                         }
                         // A run this chat isn't streaming itself (a scheduled task, a handoff) waiting on your OK: ask here too.
                         if model.current != nil {
-                            ForEach(approvalsHere) { a in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(a.reason.isEmpty ? "\(a.bot_name) wants to run a command" : a.reason).font(.ui(size: TextSize.label, weight: .semibold))
-                                    CommandText(command: a.command, email: a.kind != nil)
-                                    ApprovalButtons(id: a.id, kind: a.kind, options: a.options, allowOther: a.allow_other == true)
-                                }
-                                .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
-                                .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-                                .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-                                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.attention.opacity(0.7), lineWidth: 1.5))
-                                .padding(.leading, Reply.indent)
-                            }
+                            ForEach(approvalsHere) { a in AskCard(ask: a).padding(.leading, Reply.indent) }
                         }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.triangle")
@@ -388,7 +375,7 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 28)
+                    .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
                     .frame(maxWidth: Reply.column + 48) // the column and its side padding
                     .frame(maxWidth: .infinity)
                 }
@@ -427,18 +414,14 @@ struct ChatView: View {
                 }
                 Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: model.stop)
             }
-            .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
+            .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 4)
             .frame(maxWidth: Reply.column + 48)
             .frame(maxWidth: .infinity)
         }
         }
         .dropFiles(attach: model.attach)
-        // Tell the app which approvals this chat already shows (its own, streaming or not, and its hand-offs'),
-        // so the banner doesn't ask twice.
-        .onChange(of: Set(root.approvals.filter { a in a.conversation_id == model.current || model.live.contains { $0.conversation_id == a.conversation_id } }.map(\.id)), initial: true) { _, ids in
-            root.approvalsShown[bot.id] = ids
-        }
-        .onDisappear { root.approvalsShown[bot.id] = nil }
+        // Which chat is on screen, for Recent chats in the sidebar.
+        .onChange(of: model.current, initial: true) { root.openChat = model.current }
         .task {
             model.root = root
             // Coming back to a chat mid-reply keeps it as it is; otherwise load the latest.
@@ -460,7 +443,7 @@ struct ChatView: View {
             if finished, let id = model.current { Task { await model.open(id) } }
         }
         .onChange(of: root.pendingConversation) {
-            guard let id = root.pendingConversation, root.route == (bot.isMaster ? .home : .chat(bot.id)) else { return }
+            guard let id = root.pendingConversation, root.route == .chat(bot.id) else { return }
             root.pendingConversation = nil
             let message = root.pendingMessage
             root.pendingMessage = nil
@@ -471,11 +454,27 @@ struct ChatView: View {
         }
     }
 
-    /// One thin line above the chat: what the bot does, then its actions. The toolbar tab already says which bot this is.
+    /// One 44pt line above the chat: the way back to Today in the corner it's always in, then which chat this is
+    /// (its topic, since that's what you look for) and with whom, then New chat and the menu where Mac toolbars keep actions.
     private var header: some View {
         HStack(spacing: 8) {
-            Text(subtitle).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
-                .help(subtitle)
+            Button { root.route = .home } label: {
+                Hovering { hover in
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                        Text("Today").font(.ui(size: TextSize.label, weight: .medium))
+                    }
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(hover ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .help("Back to Today")
+            Rectangle().fill(t.line).frame(width: 1, height: 18)
+            Face(bot: bot, height: 22, dot: false)
+            Text(model.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1).help(model.title)
+            Text("with \(bot.name)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize()
             if root.bot(bot.id)?.auto_mode == true {
                 HStack(spacing: 3) {
                     Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
@@ -488,11 +487,12 @@ struct ChatView: View {
                 .fixedSize()
                 .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
             }
-            Spacer(minLength: 16)
+            // Empty header drags the window, like a title bar.
+            Color.clear.frame(minWidth: 16, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(WindowDragGesture())
             // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
             let chatPage = model.pageChat == model.current ? model.page : nil
-            Button(action: model.newChat) { Label("New chat", systemImage: "square.and.pencil") }
-                .buttonStyle(PillButton()).help("New chat (⌘N)").keyboardShortcut("n")
+            Button(action: model.newChat) { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
+                .buttonStyle(IconButton(size: 28)).help("New chat (⌘N)").keyboardShortcut("n").accessibilityLabel("New chat")
             Menu {
                 Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.sending)
                 Menu("Past chats") {
@@ -533,8 +533,9 @@ struct ChatView: View {
                     .disabled(model.sending).opacity(0).accessibilityHidden(true)
             }
         }
-        .padding(.leading, 16).padding(.trailing, 12)
-        .frame(height: 36)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
     }
 }
 
@@ -710,51 +711,42 @@ private struct HandoffCard: View {
 
     var body: some View {
         let bot = root.bot(botId), name = bot?.name ?? botId, working = status == "working"
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Group {
-                    if let bot { AvatarView(bot: bot, size: 32, working: working, idle: false, blinkOnly: true) } else { Color.clear }
-                }
-                .frame(width: 32, height: 32)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let bot { Face(bot: bot, height: 20) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(heading ?? "Handed to \(name)").font(.ui(size: TextSize.body, weight: .semibold)).lineLimit(1)
+                    Text(heading ?? "Handed to \(name)").font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
                     Text(task).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if working, let stop {
-                    Button(action: stop) { Label("Stop", systemImage: "stop.fill") }
-                        .buttonStyle(SecondaryButton(height: 30))
-                        .help("Stop \(name)")
+                    Button("Stop", action: stop).buttonStyle(SecondaryButton(height: 24)).help("Stop \(name)")
                 } else if !working {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark").font(.ui(size: TextSize.micro, weight: .bold)).foregroundStyle(Theme.ok)
-                        Text("Done").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ok)
+                        Text("Done").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
-                    .padding(.horizontal, 10).frame(height: 26)
-                    .background(t.soft, in: Capsule())
                 }
             }
             if working, let h = helpers.live[conversation] {
-                StepList(steps: h.steps, writing: !h.text.isEmpty)
+                StepList(steps: h.steps, writing: !h.text.isEmpty).padding(.leading, 34)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: 420, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture { root.open(bot: botId, conversation: conversation) }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Open \(name)'s chat") { root.open(bot: botId, conversation: conversation) }
         .pointerCursor()
-        .accessibilityAddTraits(.isButton)
         .help("Open \(name)'s side of this")
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Open \(name)'s side") { root.open(bot: botId, conversation: conversation) }
     }
 }
 
-/// The helper's latest steps, three at most: done ones ticked green, the current one with an amber dot.
+/// The helper's latest steps, three at most: done ones ticked green, the current one in line after them.
 private struct StepList: View {
     @Environment(\.theme) private var t
     let steps: [Step]
@@ -763,26 +755,20 @@ private struct StepList: View {
     var body: some View {
         // Between tool calls the bot is thinking (or writing its answer): show that as the current step.
         let busy = steps.last?.status == "running" ? steps : steps + [Step(id: "thinking-\(steps.count)", label: writing ? "Writing the answer…" : "Thinking…", status: "running")]
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 3) {
             ForEach(busy.suffix(3), id: \.id) { s in
-                HStack(spacing: 10) {
-                    ZStack {
+                HStack(spacing: 6) {
+                    Group {
                         switch s.status {
-                        case "running":
-                            Circle().fill(t.soft)
-                            Circle().fill(Theme.attention).frame(width: 8, height: 8)
-                        case "error":
-                            Circle().fill(Theme.danger)
-                            Image(systemName: "exclamationmark").font(.ui(size: TextSize.glyph, weight: .heavy)).foregroundStyle(.white)
-                        default:
-                            Circle().fill(Theme.ok)
-                            Image(systemName: "checkmark").font(.ui(size: TextSize.glyph, weight: .heavy)).foregroundStyle(.white)
+                        case "running": Color.clear
+                        case "error": Image(systemName: "exclamationmark").foregroundStyle(t.dangerText)
+                        default: Image(systemName: "checkmark").foregroundStyle(Theme.ok)
                         }
                     }
-                    .frame(width: 18, height: 18)
-                    Text(s.label).font(.ui(size: TextSize.label, weight: s.status == "running" ? .medium : .regular))
-                        .foregroundStyle(s.status == "running" ? t.ink : t.muted).lineLimit(1)
+                    .font(.system(size: 9, weight: .bold)).frame(width: 12, height: 12)
+                    Text(s.label).lineLimit(1)
                 }
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -953,7 +939,7 @@ private struct TextAndTime: Layout {
     }
 }
 
-/// "Pay rent · Repeats monthly…" card shown when a bot schedules something. Opens that task on the Tasks page.
+/// "Pay rent · Monthly on the 1st" when a bot schedules something: one 32pt line. View opens it on the Tasks page.
 private struct TaskChip: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -961,26 +947,60 @@ private struct TaskChip: View {
 
     var body: some View {
         Button { root.open(task: card.id) } label: {
-            HStack(spacing: Reply.gap) {
-                Image(systemName: card.action == "remind" ? "bell.fill" : "clock.arrow.circlepath")
-                    .font(.ui(size: TextSize.body, weight: .semibold))
-                    .frame(width: Reply.icon, height: Reply.icon)
-                    .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
-                    .foregroundStyle(t.link)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title).font(.ui(size: TextSize.label, weight: .semibold))
-                    Text(card.when).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+            Hovering { hover in
+                HStack(spacing: 8) {
+                    Image(systemName: card.action == "remind" ? "bell" : "clock").font(.system(size: 12)).foregroundStyle(t.muted)
+                    Text(card.title).fontWeight(.semibold).foregroundStyle(t.ink).lineLimit(1)
+                    Text(card.when).foregroundStyle(t.muted).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("View").fontWeight(.medium).foregroundStyle(t.ink)
                 }
-                Spacer(minLength: 12)
-                Text("View").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.link)
+                .font(.ui(size: TextSize.meta))
+                .padding(.horizontal, 10).frame(height: 32)
+                .frame(maxWidth: 420, alignment: .leading)
+                .background(hover ? t.soft : t.card, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
             }
-            .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
-            .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-            .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-            .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(t.line))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.xl))
         }
         .buttonStyle(.plain).pointerCursor()
+        .accessibilityLabel("\(card.title), \(card.when). View task")
+    }
+}
+
+/// A run this chat isn't streaming itself (a hand-off, a scheduled task) waiting on your OK, asked in line,
+/// where it happened in the story. The amber outline is the one "needs you" mark everywhere.
+private struct AskCard: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let ask: Approval
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let b = root.bot(ask.bot_id) { Face(bot: b, height: 20, dot: false) }
+                Text(ask.kind == nil ? "\(ask.bot_name) wants to run a command" : ask.kind == "question" ? "\(ask.bot_name) asks" : "\(ask.bot_name) wants your OK")
+                    .font(.ui(size: TextSize.label, weight: .semibold))
+            }
+            if !ask.reason.isEmpty {
+                Text(ask.reason).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Text(ask.kind == nil ? "$ \(ask.command)" : ask.command)
+                .font(ask.kind == nil ? .code(size: TextSize.meta) : .ui(size: TextSize.label))
+                .lineSpacing(2).lineLimit(ask.kind == nil ? 6 : 14).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
+            if ask.kind == "question" {
+                ApprovalButtons(id: ask.id, kind: ask.kind, options: ask.options, allowOther: ask.allow_other == true)
+            } else {
+                HStack { Spacer(minLength: 0); ApprovalButtons(id: ask.id, kind: ask.kind, height: 26) }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: Reply.compact, alignment: .leading)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1.5))
     }
 }
 
@@ -1135,7 +1155,7 @@ struct CommandText: View {
 /// The chat's height and how far its bottom is below the view: enough to tell growth from the user scrolling.
 private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 
-/// Yes / no for a pending command or email action. Used in chat and in the asks banner.
+/// Yes / no for a pending command or email action. Used in chat and on Today.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -1144,7 +1164,7 @@ struct ApprovalButtons: View {
     var options: [String]? = nil // a question: one button per choice
     var allowOther = false
     var height: CGFloat = 32
-    /// The banner's one-line form: the no first and the yes on the right, as Mac dialogs order them, with short labels.
+    /// The one-line form (Today's Needs you): short labels.
     var short = false
     @State private var answered = false
     @State private var failed: String?
@@ -1214,9 +1234,7 @@ struct ApprovalButtons: View {
             }
         }.buttonStyle(PrimaryButton(height: height))
         let no = Button(labels.1) { send(false) }.buttonStyle(SecondaryButton(height: height))
-        return HStack(spacing: 8) {
-            if short { no; yes } else { yes; no }
-        }
+        return HStack(spacing: 8) { no; yes } // the Mac's order: the default action on the right
         .disabled(answered)
     }
 }

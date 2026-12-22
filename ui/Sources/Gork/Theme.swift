@@ -32,10 +32,6 @@ struct Theme {
     var onAccent: Color { .white }
     /// The accent as text. In dark mode it's a lighter blue: the button blue is only 3.5:1 on a dark card.
     var link: Color { isDark ? Color(hex: "#5AA9FF") : accent }
-    /// The page ground: a soft vertical fall-off rather than a flat fill.
-    var backdrop: LinearGradient {
-        LinearGradient(colors: isDark ? [Color(hex: "#18181B"), Color(hex: "#0D0D0F")] : [Color(hex: "#FBFBFC"), Color(hex: "#F0F0F2")], startPoint: .top, endPoint: .bottom)
-    }
 }
 
 /// Corner radius scale. Controls use sm/md, panels lg/xl, cards and sheets card/sheet.
@@ -134,26 +130,6 @@ struct IconButton: ButtonStyle {
             configuration.label
                 .font(.ui(size: TextSize.body, weight: .medium))
                 .frame(width: size, height: size)
-                .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .foregroundStyle(hover && enabled ? t.ink : t.muted)
-                .opacity(enabled ? 1 : 0.4)
-                .contentShape(Rectangle())
-                .pointerCursor()
-        }
-    }
-}
-
-/// Header button with an icon and a short label (the past-chats menu): bare like IconButton, its chevron says it's a menu.
-struct PillButton: ButtonStyle {
-    @Environment(\.theme) private var t
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        Hovering { hover in
-            configuration.label
-                .font(.ui(size: TextSize.body, weight: .medium))
-                .padding(.horizontal, 9)
-                .frame(minWidth: ControlHeight.small, minHeight: ControlHeight.small)
                 .background(configuration.isPressed ? t.selected : hover && enabled ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .foregroundStyle(hover && enabled ? t.ink : t.muted)
                 .opacity(enabled ? 1 : 0.4)
@@ -372,7 +348,24 @@ struct FieldBox<C: View>: View {
     }
 }
 
+/// A text field as the design draws them: 30pt, card ground, hairline, 6pt corners.
+struct BoxedField: ViewModifier {
+    @Environment(\.theme) private var t
+    var height: CGFloat = 30
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .foregroundStyle(t.ink)
+            .padding(.horizontal, 10)
+            .frame(height: height)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
+    }
+}
+
 extension View {
+    func boxed(height: CGFloat = 30) -> some View { modifier(BoxedField(height: height)) }
+
     func card(_ t: Theme, radius: CGFloat = Radius.card, padding: CGFloat = 20) -> some View {
         self.padding(padding)
             .background(t.card, in: RoundedRectangle(cornerRadius: radius))
@@ -436,6 +429,10 @@ extension View {
 extension Font {
     static func ui(size: CGFloat, weight: Weight = .regular) -> Font {
         .custom(size >= 18 ? "Bricolage Grotesque" : "DM Sans", fixedSize: size).weight(weight)
+    }
+    /// Bricolage Grotesque at any size, for titles the design sets below 18pt (sheet and card titles at 16).
+    static func display(size: CGFloat) -> Font {
+        .custom("Bricolage Grotesque", fixedSize: size).weight(.semibold)
     }
     static func code(size: CGFloat, weight: Weight = .regular) -> Font {
         .custom("IBM Plex Mono", fixedSize: size).weight(weight)
