@@ -16,15 +16,13 @@ struct GorkApp: App {
                 .onAppear(perform: applyAppearance)
                 .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
-                .frame(minWidth: 960, minHeight: 600) // the 200pt sidebar, and the Tasks list beside its detail
+                .frame(minWidth: 960, minHeight: 600) // the 248pt sidebar, and the Tasks list beside its detail
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
-        .commands {
-            // Settings is a page in the window (the sidebar's last row): ⌘, opens it there.
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { root.route = .settings }.keyboardShortcut(",")
-            }
+        // The Mac's own Settings window, on ⌘, and the sidebar's last row.
+        Settings {
+            SettingsWindow().environmentObject(root)
         }
         // The bot's browser, big: opened by clicking the browser view in a chat. Just the page, a hairline round it.
         Window("Browser", id: "browser") {
@@ -53,7 +51,7 @@ final class HelperStore: ObservableObject {
 // with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, bots, tasks, integrations, settings, chat(String) }
+    enum Route: Hashable { case home, bots, tasks, integrations, chat(String) }
 
     @Published var bots: [Bot] = []
     @Published var route: Route = .home
@@ -111,12 +109,11 @@ final class RootModel: ObservableObject {
     }
 
     init() {
-        // Dev shortcut: `Gork -route bots|tasks|integrations|settings|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route bots|tasks|integrations|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "bots": route = .bots
         case "tasks": route = .tasks
         case "integrations": route = .integrations
-        case "settings": route = .settings
         case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
         }
@@ -327,9 +324,7 @@ struct Shell: View {
     }
 
     @ViewBuilder private var content: some View {
-        if root.route == .settings {
-            SettingsPage() // reachable without gorkd: it's where its address is set
-        } else if root.bots.isEmpty {
+        if root.bots.isEmpty {
             if let error = root.error {
                 Unreachable(error: error)
             } else {
@@ -347,8 +342,6 @@ struct Shell: View {
                 if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
             case .bots:
                 BotsPage()
-            case .settings:
-                EmptyView()
             }
         }
     }
@@ -366,7 +359,7 @@ private struct Unreachable: View {
             Text(error).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
-                Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
+                SettingsLink { Text("Settings") }.buttonStyle(SecondaryButton())
             }
             .padding(.top, 6)
         }

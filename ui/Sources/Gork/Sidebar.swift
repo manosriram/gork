@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The window's sidebar, 200pt: the five pages, then recent chats, then whether gorkd is reachable.
+/// The window's sidebar, 248pt: the five pages, then recent chats, then whether gorkd is reachable.
 /// It lists chats, not bots: you come back to conversations, and @bot in Today's ask box picks the bot.
 struct Sidebar: View {
     @EnvironmentObject private var root: RootModel
@@ -10,34 +10,36 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The traffic lights' row: drags the window, like a title bar.
-            Color.clear.frame(height: 28).contentShape(Rectangle()).gesture(WindowDragGesture())
-            VStack(spacing: 1) {
+            Color.clear.frame(height: 30).contentShape(Rectangle()).gesture(WindowDragGesture())
+            VStack(spacing: 2) {
                 nav("Today", .home) { Image(systemName: "house") }
                 nav("Bots", .bots) { BotGlyph() }
                 nav("Tasks", .tasks) { Image(systemName: "clock") }
                 nav("Integrations", .integrations) { Image(systemName: "powerplug.portrait") }
-                nav("Settings", .settings) { Image(systemName: "gearshape") }
+                // Settings is the Mac's own window, so this row opens it rather than a page.
+                SettingsLink { row("Settings", on: false) { Image(systemName: "gearshape") } }
+                    .buttonStyle(.plain).pointerCursor()
             }
-            .padding(.horizontal, 8).padding(.top, 14)
+            .padding(.horizontal, 10).padding(.top, 18)
 
-            Text("Recent chats").font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
-                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
+            Text("Recent chats").font(.ui(size: TextSize.label, weight: .semibold)).foregroundStyle(t.muted)
+                .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
-                VStack(spacing: 1) {
+                VStack(spacing: 2) {
                     ForEach(recents) { c in if let bot = root.bot(c.bot_id) { recent(c, bot) } }
                     if recents.isEmpty {
                         Text("No chats yet").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 28)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 38)
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 10)
             }
             .frame(maxHeight: .infinity, alignment: .top)
 
             status
         }
-        .frame(width: 200)
+        .frame(width: 248)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(t.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
@@ -48,35 +50,38 @@ struct Sidebar: View {
 
     private func nav<I: View>(_ title: String, _ route: RootModel.Route, @ViewBuilder icon: () -> I) -> some View {
         let on = root.route == route
+        return Button { root.route = route } label: { row(title, on: on, icon: icon) }
+            .buttonStyle(.plain).pointerCursor()
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// One 38pt row: a 20pt icon and the page's name at 16pt.
+    private func row<I: View>(_ title: String, on: Bool, @ViewBuilder icon: () -> I) -> some View {
         let glyph = icon()
-        return Button { root.route = route } label: {
-            Hovering { hover in
-                HStack(spacing: 8) {
-                    glyph.font(.system(size: 13.5)).frame(width: 16, height: 16).foregroundStyle(on ? t.ink : t.muted)
-                    Text(title).font(.ui(size: TextSize.label, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? t.ink : t.ink.opacity(0.82))
-                }
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
+        return Hovering { hover in
+            HStack(spacing: 11) {
+                glyph.font(.system(size: 16)).frame(width: 20, height: 20).foregroundStyle(on ? t.ink : t.muted)
+                Text(title).font(.ui(size: 16, weight: on ? .semibold : .medium))
+                    .foregroundStyle(on ? t.ink : t.ink.opacity(0.82))
             }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).pointerCursor()
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func recent(_ c: Conversation, _ bot: Bot) -> some View {
         let on = root.route == .chat(bot.id) && root.openChat == c.id
         return Button { root.open(bot: bot.id, conversation: c.id) } label: {
             Hovering { hover in
-                HStack(spacing: 8) {
-                    AvatarView(bot: bot, size: 26, idle: false).frame(width: 26, height: 16)
-                    Text(c.title).font(.ui(size: TextSize.label)).foregroundStyle(t.ink).lineLimit(1)
+                HStack(spacing: 11) {
+                    AvatarView(bot: bot, size: 44, idle: false).frame(width: 44, height: 24)
+                    Text(c.title).font(.ui(size: 15)).foregroundStyle(t.ink).lineLimit(1)
                 }
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
             }
         }
@@ -86,16 +91,16 @@ struct Sidebar: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// A dot and a word. It only matters when it's red; clicking it opens the server settings.
+    /// A dot and a word. It only matters when it's red; clicking it opens Settings, where the address is.
     private var status: some View {
         let ok = root.error == nil
-        return Button { root.route = .settings } label: {
-            HStack(spacing: 6) {
-                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
+        return SettingsLink {
+            HStack(spacing: 8) {
+                Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 9, height: 9)
                 Text(ok ? "Connected" : "Can't reach gorkd")
             }
-            .font(.ui(size: TextSize.meta)).foregroundStyle(ok ? t.muted : t.dangerText)
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .font(.ui(size: 14)).foregroundStyle(ok ? t.muted : t.dangerText)
+            .padding(.horizontal, 20).padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
