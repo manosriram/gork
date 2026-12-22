@@ -376,13 +376,15 @@ export function parseCsv(text: string): string[][] {
 
 /** "₹1,234.50", "(12.00)", "-3", "1.2k"-free: plain amounts only. NaN for anything else. */
 export function num(s: string): number {
+  if (/,(?!(\d{2,3},)*\d{3}(\D|$))/.test(s) || /\..*,/.test(s.replace(/^\s*rs\./i, ""))) return NaN; // "12,50" and "1.234,50": a decimal comma, not grouping
   let t = s.trim().replace(/^(rs\.?|inr|usd|eur)\s*/i, "").replace(/[₹$€£,\s]/g, "");
   const neg = /^\(.*\)$/.test(t) || /dr$/i.test(t);
   t = t.replace(/^\(|\)$/g, "").replace(/(cr|dr)$/i, "");
   if (!/^[-+]?\d+(\.\d+)?$/.test(t)) return NaN;
-  return (neg ? -1 : 1) * Number(t);
+  const n = (neg ? -1 : 1) * Number(t);
+  return Number.isFinite(n) ? n : NaN;
 }
-const round = (n: number) => Math.round(n * 100) / 100;
+const round = (n: number) => Number(n.toFixed(6)); // keeps small decimals, drops float noise
 
 export function summarize(rows: string[][], groupBy?: string, sum?: string): string {
   const [head, ...body] = rows;
@@ -396,20 +398,24 @@ export function summarize(rows: string[][], groupBy?: string, sum?: string): str
     const vals = body.map((r) => num(r[i] ?? "")).filter((v) => !Number.isNaN(v));
     if (vals.length < Math.max(1, body.filter((r) => (r[i] ?? "").trim()).length * 0.8)) return; // mostly not numbers
     const total = vals.reduce((s, v) => s + v, 0);
-    lines.push(`${h}: total ${round(total)}, ${vals.length} values, min ${round(Math.min(...vals))}, max ${round(Math.max(...vals))}, average ${round(total / vals.length)}`);
+    lines.push(`${h}: total ${round(total)}, ${vals.length} values, min ${round(vals.reduce((x, y) => Math.min(x, y)))}, max ${round(vals.reduce((x, y) => Math.max(x, y)))}, average ${round(total / vals.length)}`);
   });
   if (groupBy) {
     const g = col(groupBy), s = sum ? col(sum) : -1;
-    const groups = new Map<string, { n: number; total: number }>();
+    const groups = new Map<string, { n: number; total: number; invalid: number }>();
     for (const r of body) {
       const k = (r[g] ?? "").trim() || "(blank)";
-      const e = groups.get(k) ?? { n: 0, total: 0 };
+      const e = groups.get(k) ?? { n: 0, total: 0, invalid: 0 };
       e.n++;
-      if (s >= 0) e.total += num(r[s] ?? "") || 0;
+      if (s >= 0) {
+        const v = num(r[s] ?? "");
+        if (!Number.isNaN(v)) e.total += v;
+        else if ((r[s] ?? "").trim()) e.invalid++;
+      }
       groups.set(k, e);
     }
     const sorted = [...groups].sort((x, y) => (s >= 0 ? Math.abs(y[1].total) - Math.abs(x[1].total) : y[1].n - x[1].n));
-    lines.push(`By ${head[g]}${s >= 0 ? ` (total ${head[s]})` : ""}:`, ...sorted.slice(0, 40).map(([k, e]) => `- ${k}: ${s >= 0 ? `${round(e.total)} (${e.n} rows)` : `${e.n} rows`}`));
+    lines.push(`By ${head[g]}${s >= 0 ? ` (total ${head[s]})` : ""}:`, ...sorted.slice(0, 40).map(([k, e]) => `- ${k}: ${s >= 0 ? `${round(e.total)} (${e.n} rows${e.invalid ? `, ${e.invalid} not a number` : ""})` : `${e.n} rows`}`));
     if (sorted.length > 40) lines.push(`… and ${sorted.length - 40} more groups`);
   }
   return lines.join("\n");
