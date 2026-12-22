@@ -19,35 +19,34 @@ struct IntegrationsPage: View {
     // Cards edited from here; the rest (phone, Backrest) are set up where they run.
     private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards", "swiggy"]
 
-    @State private var width: CGFloat = 1100
-
     var body: some View {
-        // Four columns: eight integrations fit in two rows. Three, then two, as the window narrows.
-        let cols = width >= 900 ? 4 : width >= 640 ? 3 : 2
-        // What's working (or needs a look) first, then what isn't set up.
-        let sorted = items.filter { $0.status != "off" } + items.filter { $0.status == "off" }
+        // Trouble first, so anything that needs a look is at the top; then connected; then not set up.
+        let rank = ["attention": 0, "connected": 1]
+        let sorted = items.enumerated().sorted { (rank[$0.element.status] ?? 2, $0.offset) < (rank[$1.element.status] ?? 2, $1.offset) }.map(\.element)
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).frame(height: 28).padding(.top, 20)
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Integrations").font(.ui(size: TextSize.title, weight: .semibold)).frame(height: 28)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
-                // Grid (not LazyVGrid) so every card in a row stretches to the tallest one.
-                Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                    ForEach(Array(stride(from: 0, to: sorted.count, by: cols)), id: \.self) { start in
-                        GridRow {
-                            ForEach(start..<start + cols, id: \.self) { i in
-                                if i < sorted.count { card(sorted[i]) } else { Color.clear.gridCellUnsizedAxes(.vertical) }
+                if !sorted.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(sorted.enumerated()), id: \.element.id) { n, i in
+                            row(i).overlay(alignment: .bottom) {
+                                if n < sorted.count - 1 { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
                             }
                         }
                     }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
                 }
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             }
-            .padding(.horizontal, 32).padding(.bottom, 32)
-            .frame(maxWidth: 1100)
+            .padding(.horizontal, 32).padding(.vertical, 40)
+            .frame(maxWidth: 880 + 64)
             .frame(maxWidth: .infinity)
         }
+        .thinScrollbar()
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { i in editor(i) }
         // Reload on open, when Google changes, and every 30s while shown (the phone comes and goes).
         .task(id: root.googleTick) {
@@ -96,37 +95,34 @@ struct IntegrationsPage: View {
         }
     }
 
-    /// One integration: its logo, name and status dot, what it's connected to, and the one thing to do there.
-    /// A card with a problem gets an amber border and amber text, so it stands out without reading every card.
-    private func card(_ i: Integration) -> some View {
-        let attention = i.status == "attention"
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Group {
-                    if let logo = BrandLogo.view(i.id) { logo.frame(width: 14, height: 14) }
-                    else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(t.muted) }
-                }
-                .frame(width: 28, height: 28)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .accessibilityHidden(true)
-                Text(i.name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 4)
-                Circle().fill(dot(i.status)).frame(width: 7, height: 7)
-                    .help(statusWord(i.status)).accessibilityLabel(statusWord(i.status))
+    /// One 48pt row: logo, name and what it's connected to, then its status as a dot and a word in a fixed column
+    /// (so the eye runs straight down it), then the one thing to do there.
+    private func row(_ i: Integration) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if let logo = BrandLogo.view(i.id) { logo.frame(width: 14, height: 14) }
+                else { Image(systemName: Self.icons[i.id] ?? "puzzlepiece.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(t.muted) }
             }
-            Text(i.status == "off" ? "Not set up" : i.detail)
-                .font(.ui(size: TextSize.meta)).lineSpacing(2)
-                .foregroundStyle(attention ? (t.isDark ? Theme.attention : Color(hex: "#A15C00")) : t.muted)
-                .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                .help(i.detail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
+            .frame(width: 28, height: 28)
+            .background(t.soft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(i.name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
+                Text(i.detail).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                    .lineLimit(1).truncationMode(.middle).help(i.detail).textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                Circle().fill(dot(i.status)).frame(width: 7, height: 7)
+                Text(statusWord(i.status))
+            }
+            .font(.ui(size: TextSize.meta, weight: .medium))
+            .foregroundStyle(i.status == "connected" ? t.okText : i.status == "attention" ? t.attentionText : t.muted)
+            .frame(width: 110, alignment: .leading)
             action(i)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(attention ? Theme.attention : t.line))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
         .accessibilityElement(children: .contain)
     }
 
@@ -156,7 +152,7 @@ struct IntegrationsPage: View {
     private func statusWord(_ s: String) -> String {
         switch s {
         case "connected": "Connected"
-        case "attention": "Needs attention"
+        case "attention": "Needs a look"
         default: "Not set up"
         }
     }
