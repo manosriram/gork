@@ -37,7 +37,7 @@ async function cp(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1e3)} KB`);
-const day = (ts: number) => new Date(ts * 1000).toISOString().slice(0, 10);
+const day = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
 const tags = (t: Record<string, unknown> = {}) => {
   const s = Object.entries(t).filter(([k, v]) => !k.startsWith(".") && v !== "" && v != null).map(([k, v]) => `${k}: ${v}`).join(", ");
   return s ? ` [${s}]` : "";
@@ -176,13 +176,17 @@ async function act(bot: Bot, call: ToolCall, a: any, conversationId: number, car
       const leaf = basename(path);
       const isDir = (listing.dirs ?? []).some((d: any) => decodeURIComponent(d.href).replace(/\/$/, "") === leaf);
       if (!isDir && !(listing.files ?? []).some((f: any) => decodeURIComponent(f.href) === leaf)) return { result: `Error: /${path} doesn't exist` };
-      const hours = a.expires_hours === undefined ? 24 : Math.max(0, Number(a.expires_hours) || 0);
+      const hours = a.expires_hours === undefined ? 24 : Number(a.expires_hours);
+      if (!Number.isFinite(hours) || hours < 0 || (hours > 0 && hours < 1 / 60)) throw new Error("expires_hours must be 0 (never expires) or a finite duration of at least one minute");
+      const minutes = hours === 0 ? 0 : Math.ceil(hours * 60);
+      if (!Number.isSafeInteger(minutes)) throw new Error("expires_hours is too large");
       const key = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-      const body = { k: key, vp: [`/${path}${isDir ? "/" : ""}`], pw: a.password ? String(a.password) : "", exp: hours ? String(Math.round(hours * 60)) : "", perms: ["read", "get"] };
+      const body = { k: key, vp: [`/${path}${isDir ? "/" : ""}`], pw: a.password ? String(a.password) : "", exp: minutes ? String(minutes) : "", perms: ["read", "get"] };
       const text = await (await cp("?share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).text();
       const link = text.match(/https?:\/\/\S+/)?.[0];
       if (!link) return { result: `Error: copyparty didn't give a link: ${text.slice(0, 200)}` };
-      return { result: `Link: ${link} (key ${key}; ${hours ? `stops working in ${hours} h` : "never expires"}${a.password ? "; needs the password" : ""}; works on the tailnet only)` };
+      const expiry = minutes ? `stops working in ${minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`}` : "never expires";
+      return { result: `Link: ${link} (key ${key}; ${expiry}${a.password ? "; needs the password" : ""}; works on the tailnet only)` };
     }
     case "shares": {
       const html = await (await cp("?shares")).text();
