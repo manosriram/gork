@@ -56,6 +56,30 @@ test("drive: search reads hits, share finds folders, delete waits for a yes even
   expect(seen.some((s) => s.url.endsWith("?delete"))).toBe(false);
 });
 
+test("drive: share expiry uses whole minutes and reports the duration actually sent", async () => {
+  const shares: string[] = [];
+  driveHttp.fetch = async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/docs/?ls")) return Response.json({ dirs: [], files: [{ href: "a.txt", ts: 1 }] });
+    if (url.endsWith("?share")) {
+      shares.push(JSON.parse(String(init?.body)).exp);
+      return new Response("created share: http://cp:3923/shr/abc/", { status: 201 });
+    }
+    return new Response("no", { status: 404 });
+  };
+  const db = openDb(":memory:", { starters: true });
+  const bot = { ...db.bot("gork")!, auto_mode: true };
+  const run = (expires_hours?: unknown) => runDriveTool(bot, call({ action: "share", path: "docs/a.txt", ...(expires_hours === undefined ? {} : { expires_hours }) }), 1, () => {});
+
+  expect((await run()).result).toContain("stops working in 24 h");
+  expect((await run(0)).result).toContain("never expires");
+  expect((await run(1 / 60)).result).toContain("stops working in 1 min");
+  expect((await run(0.02)).result).toContain("stops working in 2 min");
+  expect((await run(1.01)).result).toContain("stops working in 61 min");
+  expect(shares).toEqual(["1440", "", "1", "2", "61"]);
+  for (const expires_hours of [-1, 0.01, "Infinity", "-Infinity", "NaN"]) expect((await run(expires_hours)).result).toMatch(/^Error: expires_hours/);
+  expect(shares).toHaveLength(5);
+});
+
 test("server_health: Gatus shows what's down since when, what's flaky, and the rest", async () => {
   process.env.GORK_GATUS_URL = "http://gatus";
   const ok = (t: string) => ({ success: true, timestamp: t, duration: 120e6 });
