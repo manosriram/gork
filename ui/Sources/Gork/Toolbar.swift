@@ -10,9 +10,7 @@ struct Toolbar: View {
     @AppStorage("appearance") private var appearance = "system"
     @Namespace private var pill
     @State private var moreOpen = false
-
-    /// At most five tabs: five named faces can be told apart at a glance, past that More reads better.
-    private static let maxTabs = 5
+    @AppStorage(ToolbarBots.key) private var chosen: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -41,23 +39,13 @@ struct Toolbar: View {
     }
 
     private func bots(face: CGFloat, width: CGFloat, name: CGFloat) -> some View {
-        let (tabs, rest) = split()
+        let (tabs, rest) = ToolbarBots.split(root.bots, chosen: chosen)
         return HStack(spacing: 2) {
             ForEach(tabs) { bot in tab(bot, face: face, width: width, name: name) }
             if !rest.isEmpty { more(rest, face: face, width: width, name: name) }
             Button { root.editor = .init(bot: nil) } label: { Image(systemName: "plus") }
                 .buttonStyle(IconButton()).help("New bot").accessibilityLabel("New bot")
         }
-    }
-
-    /// Gork first, then the bots in their fixed order, so a tab is always where you left it.
-    /// A hidden bot that needs you puts an amber dot on More instead of moving into the tabs.
-    private func split() -> (tabs: [Bot], rest: [Bot]) {
-        let others = root.bots.filter { !$0.isMaster }
-        let room = Self.maxTabs - (root.master == nil ? 0 : 1)
-        // More for a single bot would only hide it.
-        let shown = others.count == room + 1 ? others : Array(others.prefix(room))
-        return ((root.master.map { [$0] } ?? []) + shown, Array(others.dropFirst(shown.count)))
     }
 
     private func isOn(_ bot: Bot) -> Bool { bot.isMaster ? root.route == .home : root.route == .chat(bot.id) }
@@ -87,9 +75,11 @@ struct Toolbar: View {
         }
     }
 
-    /// The bots that don't fit, behind one tab with their count. Opens a list you can search.
+    /// The bots without a tab, behind one tab with their count. Opens a list you can search.
+    /// One that needs you puts an amber dot here instead of moving into the tabs.
     private func more(_ rest: [Bot], face: CGFloat, width: CGFloat, name: CGFloat) -> some View {
-        Button { moreOpen.toggle() } label: {
+        let on = rest.contains(where: isOn) // the open bot is in here
+        return Button { moreOpen.toggle() } label: {
             Hovering { hover in
                 VStack(spacing: 2) {
                     Text("+\(rest.count)").font(.ui(size: TextSize.lead, weight: .semibold))
@@ -103,10 +93,10 @@ struct Toolbar: View {
                                     .offset(x: 2, y: 2)
                             }
                         }
-                    Text("More").font(.ui(size: name, weight: .medium)).lineLimit(1)
+                    Text("More").font(.ui(size: name, weight: on ? .semibold : .medium)).lineLimit(1)
                 }
                 .frame(width: width, height: 64)
-                .background { TabBackground(on: false, hover: hover || moreOpen) }
+                .background { TabBackground(on: on, hover: hover || moreOpen) }
                 .contentShape(Rectangle())
             }
         }
@@ -151,6 +141,41 @@ struct Toolbar: View {
         }
         .buttonStyle(.plain).pointerCursor()
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Which bots have a tab in the toolbar. Picked in Settings, General; the rest are under More.
+enum ToolbarBots {
+    static let key = "toolbarBots"
+    /// At most five tabs, Gork included: five named faces can be told apart at a glance, past that More reads better.
+    static let max = 5
+
+    /// Gork first, then the bots in their fixed order, so a tab is always where you left it.
+    /// `chosen` is the saved bot ids, joined by commas. Until you pick, it's the first ones that fit.
+    static func split(_ bots: [Bot], chosen: String?) -> (tabs: [Bot], rest: [Bot]) {
+        let gork = bots.filter(\.isMaster), others = bots.filter { !$0.isMaster }
+        let ids = chosen.map { Set($0.split(separator: ",").map(String.init)) }
+        let tabs = others.filter { ids?.contains($0.id) ?? true }.prefix(max - gork.count)
+        let shown = Set(tabs.map(\.id))
+        return (gork + tabs, others.filter { !shown.contains($0.id) })
+    }
+
+    /// The new value to save after turning `bot` on or off. Gork always stays, and a sixth bot isn't added.
+    static func toggle(_ bot: Bot, in bots: [Bot], chosen: String?) -> String? {
+        let tabs = split(bots, chosen: chosen).tabs
+        var ids = tabs.filter { !$0.isMaster }.map(\.id)
+        if let i = ids.firstIndex(of: bot.id) { ids.remove(at: i) }
+        else if !bot.isMaster, tabs.count < max { ids.append(bot.id) }
+        else { return chosen }
+        return ids.joined(separator: ",")
+    }
+}
+
+extension Bot {
+    /// Whether what you typed in a bot search is in its name or what it does. An empty search matches every bot.
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty || name.localizedCaseInsensitiveContains(q) || persona.localizedCaseInsensitiveContains(q)
     }
 }
 
@@ -216,7 +241,7 @@ private struct MoreBots: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let shown = query.isEmpty ? bots : bots.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.persona.localizedCaseInsensitiveContains(query) }
+        let shown = bots.filter { $0.matches(query) }
         VStack(alignment: .leading, spacing: 2) {
             TextField("Find a bot", text: $query)
                 .textFieldStyle(.roundedBorder)

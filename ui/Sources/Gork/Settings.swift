@@ -78,7 +78,75 @@ private struct GeneralSettings: View {
                     }
                 }
             }
+            if !root.bots.isEmpty { ToolbarBotsPicker() }
         }
+    }
+}
+
+/// Pick which bots have a tab in the toolbar. The list keeps its height and its order: it scrolls, and a ticked bot doesn't move.
+private struct ToolbarBotsPicker: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    @AppStorage(ToolbarBots.key) private var chosen: String?
+    @State private var query = ""
+
+    var body: some View {
+        let (tabs, rest) = ToolbarBots.split(root.bots, chosen: chosen)
+        let full = tabs.count >= ToolbarBots.max
+        let found = (tabs.filter(\.isMaster) + root.bots.filter { !$0.isMaster }).filter { $0.matches(query) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Bots in the toolbar").font(.ui(size: TextSize.meta, weight: .semibold))
+                Spacer()
+                Text("\(tabs.count) of \(ToolbarBots.max)").font(.ui(size: TextSize.meta, weight: .medium))
+            }
+            .foregroundStyle(t.muted)
+            Text(rest.isEmpty ? "Every bot is in the toolbar." : full ? "The toolbar is full. Turn one off to add another."
+                 : "You can add \(ToolbarBots.max - tabs.count) more. The rest stay under More.")
+                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                .padding(.top, 6).padding(.bottom, 10)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(t.muted).accessibilityHidden(true)
+                    TextField("Find a bot", text: $query).textFieldStyle(.plain)
+                        .onExitCommand { query = "" }
+                }
+                .font(.ui(size: TextSize.label))
+                .padding(.horizontal, 14).frame(height: 36)
+                Rectangle().fill(t.line).frame(height: 1)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(found) { bot in
+                            let on = tabs.contains { $0.id == bot.id }
+                            row(bot, on: on).disabled(bot.isMaster || (full && !on))
+                        }
+                    }
+                    if found.isEmpty {
+                        Text("No bots match “\(query)”").font(.ui(size: TextSize.label)).foregroundStyle(t.muted).padding(20)
+                    }
+                }
+                .frame(height: 240)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
+        }
+    }
+
+    private func row(_ bot: Bot, on: Bool) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { _ in chosen = ToolbarBots.toggle(bot, in: root.bots, chosen: chosen) })) {
+            HStack(spacing: 12) {
+                Disc(bot: bot, size: 43)
+                Text(bot.name).font(.ui(size: TextSize.label, weight: .medium)).lineLimit(1)
+                Text(bot.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                Spacer(minLength: 0)
+                if bot.isMaster { Text("Always shown").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted) }
+            }
+            .padding(.leading, 6)
+            .contentShape(Rectangle())
+        }
+        .toggleStyle(.checkbox)
+        .padding(.horizontal, 14).frame(height: 44)
+        .overlay(alignment: .bottom) { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
     }
 }
 
