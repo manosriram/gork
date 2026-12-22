@@ -281,6 +281,11 @@ export function openDb(path: string, { starters = false } = {}) {
     deleteBot: (id: string) => db.run("DELETE FROM bots WHERE id = ? AND is_master = 0", [id]).changes > 0,
     conversations: (botId: string) =>
       db.query("SELECT * FROM conversations WHERE bot_id = ? AND incognito = 0 ORDER BY id DESC").all(botId) as Conversation[],
+    /** Every bot's chats, the ones with the latest message first: the Mac app's "Recent chats". */
+    recentConversations: (limit: number) =>
+      db.query(
+        "SELECT c.* FROM conversations c WHERE c.incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
+      ).all(limit) as Conversation[],
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>
       db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,

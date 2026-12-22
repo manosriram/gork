@@ -219,6 +219,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      "/api/conversations": {
+        GET: (req) => json(db.recentConversations(Math.min(Math.max(Number(new URL(req.url).searchParams.get("limit")) || 20, 1), 100))),
+      },
+
       "/api/conversations/:id/messages": {
         GET: (req) => {
           const id = Number(req.params.id);

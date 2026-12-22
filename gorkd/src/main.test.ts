@@ -144,6 +144,17 @@ test("a conversation made with a title keeps it after its first message", async 
   expect(db.conversation(convo.id)!.title).toBe("Quick chat");
 });
 
+test("recent chats list every bot's chats, the one talked in last first, without incognito ones", async () => {
+  const older = await (await call("/bots/mail/conversations", "POST", { title: "Older" })).json();
+  const newer = await (await call("/bots/gork/conversations", "POST", { title: "Newer" })).json();
+  await (await call("/bots/gork/conversations", "POST", { incognito: true })).json();
+  await (await call(`/conversations/${older.id}/messages`, "POST", { content: "first" })).text();
+  await (await call(`/conversations/${newer.id}/messages`, "POST", { content: "second" })).text();
+  await (await call(`/conversations/${older.id}/messages`, "POST", { content: "back to this one" })).text();
+  const list = await (await call("/conversations?limit=2")).json();
+  expect(list.map((c: { id: number }) => c.id)).toEqual([older.id, newer.id]);
+});
+
 test("a fresh message starts the model's context at it; the chat keeps the earlier ones", async () => {
   const convo = await (await call("/bots/mail/conversations", "POST", { title: "Quick chat" })).json();
   await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "first ask" })).text();
