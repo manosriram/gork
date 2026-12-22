@@ -56,7 +56,7 @@ struct Delegation: Codable, Hashable, Identifiable {
 }
 
 /// A handoff in progress, as streamed by the server.
-struct LiveDelegation: Decodable, Identifiable {
+struct LiveDelegation: Decodable, Identifiable, Equatable {
     let id: String
     let bot: String
     let task: String
