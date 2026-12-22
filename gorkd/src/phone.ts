@@ -5,6 +5,7 @@ import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";
+import { realDay } from "./everyday";
 
 // ---- The Android phone as a tool: the app keeps /api/events?client=phone open, gorkd sends it a `phone_request`
 // there, and the app answers with POST /api/phone/:id. Reads SMS, notifications, contacts and the phone's own
@@ -282,10 +283,11 @@ export async function runPhoneTool(bot: Bot, call: ToolCall, conversationId: num
         return { result: list.length ? list.map((c) => `${c.name}: ${[...c.phones, ...c.emails].join(", ")}`).join("\n") : "No matching contacts." };
       }
       case "phone_calendar": {
-        const from = /^\d{4}-\d{2}-\d{2}$/.test(a.from ?? "") ? new Date(`${a.from}T00:00`).getTime() : new Date().setHours(0, 0, 0, 0);
-        const to = /^\d{4}-\d{2}-\d{2}$/.test(a.to ?? "") ? new Date(`${a.to}T00:00`).getTime() + DAY : from + 7 * DAY;
+        for (const d of [a.from, a.to]) if (d && !(/^\d{4}-\d{2}-\d{2}$/.test(d) && realDay(d))) return { result: `Error: "${d}" isn't a date like 2026-12-19` };
+        const from = a.from ? new Date(`${a.from}T00:00`).getTime() : new Date().setHours(0, 0, 0, 0);
+        const to = a.to ? new Date(`${a.to}T00:00`).getTime() + DAY : from + 7 * DAY;
         const list: { title: string; start: number; end: number; allDay: boolean; calendar: string; location: string }[] = await askPhone("calendar", { from, to });
-        return { result: list.length ? list.map((e) => `${e.allDay ? new Date(e.start).toDateString() + " (all day)" : `${time(e.start)} – ${time(e.end)}`}: ${e.title}${e.location ? ` @ ${e.location}` : ""} [${e.calendar}]`).join("\n") : "No events in that range." };
+        return { result: list.length ? list.map((e) => `${e.allDay ? new Date(e.start).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" }) + " (all day)" : `${time(e.start)} – ${time(e.end)}`}: ${e.title}${e.location ? ` @ ${e.location}` : ""} [${e.calendar}]`).join("\n") : "No events in that range." };
       }
       case "phone_send_sms": {
         const to = String(a.to ?? "").trim(), text = String(a.text ?? "").trim();

@@ -2,6 +2,7 @@ import type { Bot, Db } from "./db";
 import type { Tool, ToolCall } from "./llm";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { events } from "./tasks";
+import { realDay } from "./everyday";
 import { secrets } from "./secrets";
 
 // ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools ----
@@ -226,14 +227,14 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
 /** "2026-12-19" → all-day; "2026-12-19T09:00" → local time; with an offset, as given. */
 function gtime(v: unknown): object | null {
-  if (typeof v !== "string") return null;
+  if (typeof v !== "string" || !realDay(v)) return null;
   if (DAY.test(v)) return { date: v };
   if (!STAMP.test(v)) return null;
   return /(Z|[+-]\d{2}:?\d{2})$/.test(v) ? { dateTime: v } : { dateTime: v.length === 16 ? v + ":00" : v, timeZone: tz() };
 }
 /** RFC 3339 for list/busy ranges (local when no offset). */
 function rfc(v: unknown): string | null {
-  if (typeof v !== "string") return null;
+  if (typeof v !== "string" || !realDay(v)) return null;
   if (DAY.test(v)) return new Date(v + "T00:00:00").toISOString();
   if (!STAMP.test(v)) return null;
   const d = new Date(v);
@@ -296,7 +297,8 @@ export async function runCalendarTool(db: Db, bot: Bot, call: ToolCall, conversa
             for (const e of r.items ?? []) if (e.status !== "cancelled") lines.push({ at: e.start?.dateTime ?? e.start?.date ?? "", line: describe(e, acct, c.primary ? "primary" : c.summary) });
           }
         }
-        lines.sort((x, y) => new Date(x.at).getTime() - new Date(y.at).getTime());
+        const ms = (at: string) => new Date(DAY.test(at) ? `${at}T00:00` : at).getTime(); // an all-day event starts at local midnight, not UTC's
+        lines.sort((x, y) => ms(x.at) - ms(y.at));
         return { result: lines.length ? lines.map((l) => l.line).join("\n") : "No events in that range." };
       }
       case "calendar_create":
