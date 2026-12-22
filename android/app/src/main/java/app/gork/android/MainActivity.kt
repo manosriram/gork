@@ -22,7 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -48,25 +48,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewModelScope
@@ -92,6 +87,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BracketFace.load(this)
         if (savedInstanceState == null) link.value = intent?.data
         val prefs = getSharedPreferences("gork", Context.MODE_PRIVATE)
         locked.value = savedInstanceState?.getBoolean("locked") ?: lockOn()
@@ -229,9 +225,11 @@ class ChatState {
     var loadingOlder by mutableStateOf(false)
     var uploading by mutableIntStateOf(0)
     var focus by mutableStateOf(false)
+    var ask by mutableStateOf<String?>(null) // from the ask box: sent as soon as the chat shows, leaving its own draft alone
 }
 
-private enum class Page { Chat, Tasks, Settings, Edit, Browser }
+/** The bottom bar's four pages, then the ones that open over them. */
+enum class Page { Today, Chats, Bots, Tasks, Chat, Settings, Edit, Browser }
 
 /** A scheduled task's run in progress, fed by gorkd's task_progress events; keyed by the run's chat. */
 class LiveRun(val botId: String, val title: String, val startedAt: Long = System.currentTimeMillis()) {
@@ -244,7 +242,13 @@ class LiveRun(val botId: String, val title: String, val startedAt: Long = System
 private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
     var sel by rememberSaveable { mutableStateOf<String?>(null) }
-    var page by rememberSaveable { mutableStateOf(Page.Chat) } // survives the restart a theme change causes
+    var page by rememberSaveable { mutableStateOf(Page.Today) } // survives the restart a theme change causes
+    var tab by rememberSaveable { mutableStateOf(Page.Today) } // the page to go back to from a chat or Settings
+    if (page <= Page.Tasks) tab = page
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var askText by rememberSaveable { mutableStateOf("") } // kept if you close the ask box
+    var openTask by remember { mutableStateOf<Int?>(null) } // for Tasks to open once it shows
+    var tick by remember { mutableIntStateOf(0) } // bumped when tasks change or run, or a chat is answered, so the pages reload
     var loadError by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
@@ -269,12 +273,15 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
         while (true) {
             refreshApprovals()
             loadBots() // catch up on bot changes missed while disconnected
+            tick++
             liveRuns.clear() // gorkd replays the runs still going, with their progress so far
             runCatching { Api.stream("api/events").collect { e ->
                 when (e.optString("type")) {
                     "approval", "approval_done" -> refreshApprovals()
                     "bots_changed" -> loadBots()
+                    "tasks_changed" -> tick++
                     "task_run" -> {
+                        tick++
                         val t = e.getJSONObject("task"); val r = e.getJSONObject("run"); val c = r.optInt("conversation_id")
                         if (c <= 0 || t.optString("action") != "run") return@collect
                         if (r.optString("status") == "running") liveRuns.getOrPut(c) { LiveRun(t.getString("bot_id"), t.getString("title"), r.optLong("started_at", System.currentTimeMillis())) }
@@ -329,12 +336,12 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
                 }
             }
             "approve" -> {
-                page = Page.Chat
+                page = Page.Today
                 refreshApprovals()
                 val a = approvals.firstOrNull { it.id == l.pathSegments.firstOrNull() }
                 when {
                     a == null -> snack.showSnackbar("That request was already answered.")
-                    a.kind == "question" -> bots.firstOrNull { it.name == a.botName }?.let { sel = it.id } // a yes isn't an answer: its choices show above the chat
+                    a.kind == "question" -> { sel = a.botId; page = Page.Chat } // a yes isn't an answer: its choices show above the chat
                     else -> answer(a, true)
                 }
             }
@@ -350,61 +357,73 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
         else if (s.conversation != id) scope.launch { snack.showSnackbar("This bot is still replying. Open that chat when it's done.") }
     }
 
-    BackHandler(page != Page.Chat) { page = Page.Chat }
+    /** The ask box's send: a new chat with [to], opened. If that bot is mid-reply, the text waits in its chat's box instead. */
+    fun ask(to: Bot, text: String) {
+        val s = chats.getOrPut(to.id) { ChatState() }
+        if (s.busy) s.input = if (s.input.isBlank()) text else s.input + "\n" + text
+        else { s.show(null); s.ask = text }
+        asking = false; askText = ""
+        sel = to.id; page = Page.Chat
+    }
+    fun back() { page = when (page) { Page.Browser -> Page.Chat; Page.Edit -> if (editing != null) Page.Chat else Page.Bots; Page.Chat, Page.Settings -> tab; else -> Page.Today } }
+
+    BackHandler(page != Page.Today || asking) { if (asking) asking = false else back() }
     val bot = bots.firstOrNull { it.id == sel }
-    Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { pad ->
-        Box(Modifier.fillMaxSize().background(backdrop()).then(if (page == Page.Chat && bot != null) Modifier.botGround(bot) else Modifier).padding(pad)) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                when (page) {
-                    Page.Tasks -> TasksPage(bots, snack, open = ::openChat) { page = Page.Chat }
-                    Page.Settings -> SettingsPage(onDisconnect) { page = Page.Chat }
-                    Page.Browser -> BrowserPage(prefer = bot?.let { chats[it.id]?.conversation }) { page = Page.Chat }
-                    Page.Edit -> BotEditor(editing, snack) { id, changed ->
-                        page = Page.Chat
-                        if (changed) scope.launch {
-                            if (id == null) { chats.remove(editing?.id); sel = null } else sel = id
-                            loadBots()
-                            GorkWidgets.refresh(ctx)
+    val busy = chats.filterValues { it.busy }
+    LaunchedEffect(busy.keys) { tick++ }
+    val working = busy.keys + liveRuns.values.map { it.botId }
+    val waiting = approvals.map { it.botId }.toSet()
+    Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { pad ->
+        // A bot whose open chat is incognito shows grey.
+        androidx.compose.runtime.CompositionLocalProvider(LocalIncognito provides chats.filterValues { it.incognito }.keys) {
+            Column(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                if (page <= Page.Tasks) {
+                    Column(Modifier.weight(1f).clipToBounds()) {
+                        if (bots.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
+                            else CircularProgressIndicator()
+                        } else when (page) {
+                            Page.Chats -> ChatsPage(bots, approvals.map { it.conversationId }.toSet(), busy.values.mapNotNull { it.conversation }.toSet() + liveRuns.keys, tick, ::openChat)
+                            Page.Bots -> BotsPage(bots, waiting, working, new = { editing = null; page = Page.Edit }) { sel = it.id; page = Page.Chat }
+                            Page.Tasks -> TasksPage(bots, snack, tick, openTask, { openTask = null }, new = { if (askText.isBlank()) askText = "Every "; asking = true }, open = ::openChat)
+                            else -> TodayPage(bots, approvals, liveRuns, tick, settings = { page = Page.Settings }, answer = { a, yes -> scope.launch { answer(a, yes) } }, open = ::openChat,
+                                openTask = { openTask = it; page = Page.Tasks },
+                                stop = { c -> scope.launch { runCatching { Api.obj("api/conversations/$c/stop", "POST") }.onFailure { snack.showSnackbar("Couldn't stop it: ${it.message}") } } })
                         }
                     }
-                    // A bot whose open chat is incognito shows grey here.
-                    Page.Chat -> androidx.compose.runtime.CompositionLocalProvider(LocalIncognito provides chats.filterValues { it.incognito }.keys) {
-                        val s = bot?.let { chats.getOrPut(it.id) { ChatState() } }
-                        val working = chats.filterValues { it.busy }.keys + liveRuns.values.map { it.botId }
-                        val waiting = approvals.map { it.botName }.toSet()
-                        val status = when {
-                            bot == null -> Status.Ready
-                            bot.name in waiting -> Status.Waiting
-                            s?.busy == true || bot.id in working -> Status.Working
-                            else -> Status.Ready
-                        }
-                        HomeBar(bot, status, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onTasks = { page = Page.Tasks },
-                            onSettings = { page = Page.Settings }, newEnabled = s?.busy == false, incognito = s?.incognito == true,
-                            onIncognito = { s?.apply { show(null, incognito = !incognito) } }) { s?.show(null) }
-                        BotStrip(bots, sel, working, waiting, pick = { sel = it }, edit = { editing = it; page = Page.Edit })
-                        if (s?.incognito == true) IncognitoNote()
-                        if (bot == null) {
-                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
-                                else CircularProgressIndicator()
-                            }
-                        } else {
-                            s!!
-                            BoxWithConstraints(Modifier.weight(1f)) {
-                                Column {
-                                    // Asks scroll within half the space, so they never push the message box off the screen.
-                                    Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight / 2).verticalScroll(rememberScrollState())) {
-                                        for (a in approvals) ApprovalCard(a, bots.firstOrNull { it.name == a.botName }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
-                                        if (bot.isMaster) for ((c, r) in liveRuns) RunCard(r, bots.firstOrNull { it.id == r.botId }) { openChat(r.botId, c, r.title) }
-                                    }
-                                    val run = s.conversation?.let { liveRuns[it] }
-                                    Chat(bot, s, model.scope, run, status, Modifier.weight(1f), bots, ::openChat)
+                    BottomBar(page, approvals.isNotEmpty(), go = { page = it }) { if (bots.isNotEmpty()) asking = true }
+                } else if (page == Page.Chat) {
+                    if (bot == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    else {
+                        val s = chats.getOrPut(bot.id) { ChatState() }
+                        val status = when { bot.id in waiting -> Status.Waiting; s.busy || bot.id in working -> Status.Working; else -> Status.Ready }
+                        ChatHeader(bot, s, status, back = ::back, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onEdit = { editing = bot; page = Page.Edit })
+                        if (s.incognito) IncognitoNote()
+                        BoxWithConstraints(Modifier.weight(1f)) {
+                            Column {
+                                // This bot's asks, and those of bots it handed work to. They scroll within half the space, so they never push the message box off the screen.
+                                val here = approvals.filter { a -> a.botId == bot.id || s.handoffs.any { it.d.conversation == a.conversationId } }
+                                if (here.isNotEmpty()) Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight / 2).verticalScroll(rememberScrollState())) {
+                                    for (a in here) ApprovalCard(a, bots.firstOrNull { it.id == a.botId }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
                                 }
+                                Chat(bot, s, model.scope, s.conversation?.let { liveRuns[it] }, status, Modifier.weight(1f), bots, ::openChat)
                             }
+                        }
+                    }
+                } else Column(Modifier.fillMaxSize().then(if (page == Page.Settings) Modifier.navigationBarsPadding() else Modifier.systemBarsPadding()).imePadding()) {
+                    when (page) {
+                        Page.Settings -> SettingsPage(onDisconnect, ::back)
+                        Page.Browser -> BrowserPage(prefer = bot?.let { chats[it.id]?.conversation }, ::back)
+                        else -> BotEditor(editing, snack) { id, changed ->
+                            if (!changed) back()
+                            else if (id == null) { chats.remove(editing?.id); sel = null; page = Page.Bots }
+                            else { sel = id; page = Page.Chat }
+                            if (changed) scope.launch { loadBots(); GorkWidgets.refresh(ctx) }
                         }
                     }
                 }
             }
+            if (asking) AskSheet(bots, askText, { askText = it }, { asking = false }, ::ask)
         }
     }
     if (history && bot != null) HistorySheet(bot, onDismiss = { history = false }) { c ->
@@ -413,101 +432,38 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
     }
 }
 
-/** The bot you're talking to and what it's doing (tap for past chats), then new chat and one menu: incognito, past chats, tasks, browser and settings. */
+/** The way back, which chat this is and with whom, then new chat and a menu for the rest. */
 @Composable
-private fun HomeBar(bot: Bot?, status: Status, onHistory: () -> Unit, onBrowser: () -> Unit, onTasks: () -> Unit, onSettings: () -> Unit, newEnabled: Boolean,
-                    incognito: Boolean, onIncognito: () -> Unit, onNew: () -> Unit) {
+private fun ChatHeader(bot: Bot, s: ChatState, status: Status, back: () -> Unit, onHistory: () -> Unit, onBrowser: () -> Unit, onEdit: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = bot != null, onClickLabel = "Past chats", onClick = onHistory).padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (bot != null) {
-                Avatar(bot, 44.dp, working = status == Status.Working, waiting = status == Status.Waiting)
-                Column(Modifier.padding(start = 10.dp)) {
-                    Text(bot.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(when (status) { Status.Waiting -> "Needs your OK"; Status.Working -> "Working…"; Status.Ready -> role(bot) },
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+    Row(Modifier.fillMaxWidth().padding(top = maxOf(40.dp, statusBar())).padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        BarIcon(Glyph.back, "Back", cs.onBackground, onClick = back)
+        Face(bot, 48.dp, dot(status == Status.Waiting, status == Status.Working), cs.background)
+        Row(Modifier.weight(1f).padding(start = 8.dp)) {
+            TwoLines(if (s.incognito) "Incognito chat" else s.title, bot.name + when (status) { Status.Waiting -> " · Needs your OK"; Status.Working -> " · Working"; Status.Ready -> "" })
         }
-        // New chat, then one menu for the rest, so the bar stays calm.
-        ClayIconButton(Icons.Outlined.Add, "New chat", onNew, size = 42.dp, enabled = newEnabled)
-        Spacer(Modifier.width(6.dp))
+        BarIcon(Glyph.plus, "New chat", enabled = !s.busy) { s.show(null) }
         Box {
             var open by remember { mutableStateOf(false) }
-            ClayIconButton(Icons.Outlined.MoreVert, "Menu", { open = true }, size = 42.dp)
+            BarIcon(Glyph.more, "More") { open = true }
             DropdownMenu(open, { open = false }) {
                 fun pick(f: () -> Unit) = { open = false; f() }
-                DropdownMenuItem({ Text(if (incognito) "Close incognito chat" else "Incognito chat") }, pick(onIncognito), leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, enabled = newEnabled)
-                DropdownMenuItem({ Text("Past chats") }, pick(onHistory), leadingIcon = { Icon(Icons.Outlined.History, null) }, enabled = bot != null)
-                DropdownMenuItem({ Text("Tasks") }, pick(onTasks), leadingIcon = { Icon(Icons.Outlined.Schedule, null) })
-                HorizontalDivider()
+                DropdownMenuItem({ Text(if (s.incognito) "Close incognito chat" else "Incognito chat") }, pick { s.show(null, incognito = !s.incognito) }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, enabled = !s.busy)
+                DropdownMenuItem({ Text("Past chats") }, pick(onHistory), leadingIcon = { Icon(Icons.Outlined.History, null) })
                 DropdownMenuItem({ Text("Browser") }, pick(onBrowser), leadingIcon = { Icon(Icons.Outlined.Language, null) })
-                DropdownMenuItem({ Text("Settings") }, pick(onSettings), leadingIcon = { Icon(Icons.Outlined.Settings, null) })
+                DropdownMenuItem({ Text("Edit ${bot.name}") }, pick(onEdit), leadingIcon = { Icon(Icons.Outlined.Edit, null) })
             }
         }
     }
+    HorizontalDivider(color = cs.outlineVariant)
 }
 
-/** Under the bots while the chat is incognito. */
+/** Under the header while the chat is incognito. */
 @Composable
 private fun IncognitoNote() = Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Incognito: this chat isn't saved, and it's erased when you close it.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
-}
-
-/** Every bot in a row: tap to talk to it, long-press to edit it. A ring marks the one you're on; a dot, one working or waiting on you. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BotStrip(bots: List<Bot>, sel: String?, working: Set<String>, waiting: Set<String>, pick: (String) -> Unit, edit: (Bot?) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    // Bots load after the "+" tile, and LazyRow keeps the first item it saw in view, so it opened scrolled to the end: start at Gork.
-    val row = rememberLazyListState()
-    LaunchedEffect(bots.firstOrNull()?.id) { row.scrollToItem(0) }
-    LazyRow(Modifier.fillMaxWidth(), state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(bots, key = { it.id }) { b ->
-            val on = b.id == sel
-            Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = null, indication = null, onClickLabel = "Talk to ${b.name}", onLongClickLabel = "Edit ${b.name}",
-                onLongClick = { edit(b) }, onClick = tick { pick(b.id) }).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        // A rounded square ring in the bot's colour, a gap of surface, then the bot: every avatar is a bracket face.
-                        if (on) { val tone = hex((if (b.id in LocalIncognito.current) Clay.incognito else b.clayTone()).hex)
-                            Canvas(Modifier.size(40.dp)) { with(Clay) { drawHalo("squircle", tone, 22f); drawHalo("squircle", cs.surface, 11f) } } }
-                        Avatar(b, 40.dp, working = b.id in working, waiting = b.name in waiting, idle = false) }
-                    val dot = if (b.name in waiting) Color(0xFFD08A2E) else if (b.id in working) Color(0xFF2F9E44) else null
-                    if (dot != null) Box(Modifier.align(Alignment.TopEnd).size(12.dp).border(2.dp, cs.background, CircleShape).padding(2.dp).background(dot, CircleShape))
-                }
-                Text(b.name, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    color = if (on) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        item(key = "+new") {
-            Column(Modifier.width(56.dp).clip(RoundedCornerShape(14.dp)).clickable(interactionSource = null, indication = null, onClickLabel = "New bot") { edit(null) }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(48.dp).padding(4.dp).border(1.5.dp, cs.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Add, null, tint = cs.onSurfaceVariant)
-                }
-                Text("New", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-    }
-    HorizontalDivider(Modifier.padding(top = 6.dp), color = cs.outlineVariant.copy(alpha = 0.6f))
-}
-
-/** The chat's ground: a pale wash of the bot's colour with a light sprinkle of dots. */
-@Composable
-private fun Modifier.botGround(bot: Bot): Modifier {
-    val dark = isSystemInDarkTheme()
-    val tone = hex(bot.clayTone().hex)
-    val wash = if (dark) lerp(Color(0xFF111113), tone, 0.10f) else lerp(Color.White, tone, 0.14f)
-    return drawBehind {
-        drawRect(wash)
-        val step = 22.dp.toPx(); val r = 1.3.dp.toPx(); val c = tone.copy(alpha = if (dark) 0.22f else 0.30f)
-        var y = step / 2
-        while (y < size.height) { var x = step / 2; while (x < size.width) { drawCircle(c, r, Offset(x, y)); x += step }; y += step }
-    }
 }
 
 /** One row in the app's bottom sheets: clay-tinted when selected. */
@@ -536,7 +492,6 @@ private fun ClaySheet(onDismiss: () -> Unit, content: @Composable ColumnScope.()
         Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
     }
 
-/** Switch bot. Tap: chat. Long press: edit. */
 @Composable
 fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) = ClayIconButton(icon, label, onClick, size)
 
@@ -558,20 +513,6 @@ private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -
             items(list.orEmpty(), key = { it.id }) { c ->
                 SheetRow(c.title, { open(c) }, sub = c.createdAt.take(16).replace('T', ' ')) { ClayTile(Icons.Outlined.ChatBubbleOutline) }
             }
-        }
-    }
-}
-
-/** A scheduled task being worked on by a bot, shown in Gork's chat like a handoff. */
-@Composable
-private fun RunCard(r: LiveRun, bot: Bot?, watch: () -> Unit) {
-    ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), onClick = watch) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (bot != null) Avatar(bot, 40.dp, working = true)
-            Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                Text("${bot?.name ?: r.botId} · Scheduled: ${r.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            ClayButton("Watch", watch, kind = ClayKind.Tint, height = 36.dp)
         }
     }
 }
@@ -677,11 +618,12 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
         }
     }
 
-    fun send(text: String = input.trim()) {
-        if ((text.isEmpty() && s.attachments.isEmpty()) || s.uploading > 0 || s.busy || !s.loaded) return
-        val files = s.attachments.toList()
-        s.attachments.clear()
-        input = ""
+    /** [asked]: text from the ask box, sent on its own; the draft and files waiting in this chat's box stay there. */
+    fun send(asked: String? = null) {
+        val text = asked ?: input.trim()
+        if ((text.isEmpty() && s.attachments.isEmpty()) || (asked == null && s.uploading > 0) || s.busy || !s.loaded) return
+        val files = if (asked == null) s.attachments.toList() else emptyList()
+        if (asked == null) { s.attachments.clear(); input = "" }
         s.busy = true; s.error = null; s.startedAt = System.currentTimeMillis()
         val before = s.messages.lastOrNull()?.id ?: 0
         var delivered = false
@@ -727,18 +669,19 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
         }
     }
 
+    LaunchedEffect(s.ask) { s.ask?.let { s.ask = null; send(it) } }
+
     Column(modifier) {
       Box(Modifier.weight(1f).fillMaxWidth()) {
         // The spinner sits over the list, not in it: an item that comes and goes would lose your place.
         if (s.loadingOlder) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(22.dp), strokeWidth = 2.5.dp)
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (!s.loaded && s.messages.isEmpty() && !s.busy && s.error == null) item {
                 Box(Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
             }
-            // The stage: the bot large, what it does and what it's doing. An empty chat centres it on the screen.
-            item(key = "stage") {
-                val empty = s.loaded && s.messages.isEmpty() && !s.busy && run == null
-                Box(if (empty) Modifier.fillParentMaxHeight(0.9f) else Modifier, contentAlignment = Alignment.Center) { Stage(bot, status, empty) }
+            // An empty chat: the bot large in the middle, and what it does.
+            if (s.loaded && s.messages.isEmpty() && !s.busy && run == null && s.ask == null) item(key = "stage") {
+                Box(Modifier.fillParentMaxHeight(0.9f), contentAlignment = Alignment.Center) { Stage(bot, status) }
             }
             itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -775,16 +718,18 @@ private fun Bubble(bot: Bot, m: Msg) {
     val photos = if (mine) emptyList() else m.files.filter { it.url.startsWith("/api/photos/") }
     val made = if (mine) emptyList() else m.files.filter { !it.url.startsWith("/api/photos/") } // files a tool made
     if (m.content.isEmpty() && photos.isEmpty() && made.isEmpty() && m.plan.isEmpty()) return
-    val time = m.time(androidx.compose.ui.platform.LocalContext.current)
-    val timeStyle = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
+    // Tap a message for when it was sent.
+    var timed by remember(m.id) { mutableStateOf(false) }
+    val time = if (timed) m.time(androidx.compose.ui.platform.LocalContext.current) else null
+    val timeStyle = type(14, 20)
+    val tap = Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show the time") { timed = !timed }
     if (mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
         // Bottom right of the bubble: the column is as wide as its widest line, so End is the bubble's edge.
-        Column(Modifier.widthIn(max = 300.dp).clip(shape).background(cs.surfaceContainer).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)) {
-            SelectionContainer { Text(m.content, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface) }
+        Column(Modifier.widthIn(max = 328.dp).clip(RoundedCornerShape(16.dp)).background(cs.selected).then(tap).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            SelectionContainer { Text(m.content, style = type(16, 23), color = cs.onSurface) }
             if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
         }
-    } else Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
+    } else Column(Modifier.fillMaxWidth().then(tap)) {
         if (m.plan.isNotEmpty()) PlanList(m.plan)
         if (m.steps.isNotEmpty()) StepsSummary(m.steps)
         if (m.content.isNotEmpty()) SelectionContainer { Markdown(m.content, cs.onSurface) }
@@ -854,7 +799,7 @@ private fun StepRow(st: Step) {
 private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (() -> Unit)? = null, open: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val name = helper?.name ?: d.bot
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface).border(1.dp, cs.outlineVariant, RoundedCornerShape(16.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).border(1.dp, cs.outlineVariant, RoundedCornerShape(10.dp))
         .clickable(onClickLabel = "Open $name's side", onClick = open).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Still while done; blinks (never the working motion) while the helper works.
@@ -903,41 +848,44 @@ private fun StepList(steps: List<Step>, writing: Boolean) {
 private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long, plan: List<PlanStep> = emptyList()) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
-    Row(verticalAlignment = Alignment.Top) {
-        Avatar(bot, 28.dp, working = true)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).padding(top = 4.dp)) {
-            Column {
-                if (plan.isNotEmpty()) PlanList(plan)
-                for (st in steps) StepRow(st)
-                val secs = (now - startedAt) / 1000
-                val phase = when { streaming.isNotEmpty() -> "Writing"; steps.any { it.status == "running" } -> "Working"; else -> "Thinking" }
-                Text("$phase… ${secs}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (steps.isEmpty()) 0.dp else 4.dp))
-                if (streaming.isNotEmpty()) Markdown(streaming, MaterialTheme.colorScheme.onSurface, Modifier.padding(top = 8.dp))
-            }
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(44.dp, 24.dp)) { Avatar(bot, 44.dp, working = true, modifier = Modifier.align(Alignment.Center).requiredSize(44.dp)) }
+            Words("${if (streaming.isEmpty()) "Thinking" else "Writing"}… ${(now - startedAt) / 1000}s", 14, 21, color = cs.onSurfaceVariant)
         }
+        if (plan.isNotEmpty()) PlanList(plan)
+        for (st in steps) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (st.status) {
+                "running" -> Ring()
+                "error" -> Icon(Icons.Outlined.ErrorOutline, "Failed", Modifier.size(16.dp), tint = cs.error)
+                else -> Icon(Glyph.tick, "Done", Modifier.size(16.dp), tint = cs.okText)
+            }
+            Words(st.label, 14, 20, color = if (st.status == "running") cs.onBackground else cs.onSurfaceVariant)
+        }
+        if (streaming.isNotEmpty()) Markdown(streaming, cs.onSurface)
     }
 }
 
 @Composable
 private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(24.dp)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).clip(shape).background(cs.surface).border(1.dp, cs.outline, shape)) {
+    val shape = RoundedCornerShape(14.dp)
+    // 30dp off the bottom of the screen, or 10 off the keyboard.
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = maxOf(30.dp, navigationBar() + 6.dp, if (keyboard > 0.dp) keyboard + 10.dp else 0.dp))
+        .clip(shape).background(cs.surface).border(1.dp, cs.outlineVariant, shape)) {
         if (s.attachments.isNotEmpty() || s.uploading > 0) LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             items(s.attachments.toList(), key = { it.url }) { f -> FileChip(f, remove = { s.attachments.remove(f) }) }
             if (s.uploading > 0) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
         }
-        Row(Modifier.padding(start = 2.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.padding(bottom = 6.dp).size(40.dp).clip(CircleShape).clickable(onClickLabel = "Attach files", onClick = attach), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.AttachFile, "Attach files", Modifier.size(22.dp), tint = cs.onSurfaceVariant)
+        Row(Modifier.heightIn(min = 58.dp).padding(start = 5.dp, end = 7.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.padding(vertical = 5.dp)) { BarIcon(Glyph.clip, "Attach files", onClick = attach) }
+            BasicTextField(input, onInput, field.weight(1f).align(Alignment.CenterVertically).padding(vertical = 16.dp), textStyle = type(16, 21).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), maxLines = 6) { inner ->
+                Box { if (input.text.isEmpty()) Words("Message ${bot.name}…", 16, 21, color = cs.onSurfaceVariant); inner() }
             }
-            TextField(input, onInput, placeholder = { Text("Message ${bot.name}…") }, modifier = field.weight(1f), maxLines = 6,
-                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             val canSend = busy || ((input.text.isNotBlank() || s.attachments.isNotEmpty()) && s.uploading == 0 && s.loaded)
-            Box(Modifier.padding(bottom = 4.dp)) {
-                ClayIconButton(if (busy) Icons.Rounded.Stop else Icons.Outlined.ArrowUpward, if (busy) "Stop" else "Send", { if (busy) stop() else send() }, size = 44.dp, filled = true, enabled = canSend)
-            }
+            Box(Modifier.padding(vertical = 7.dp)) { SendButton(canSend, stop = busy) { if (busy) stop() else send() } }
         }
     }
 }
@@ -969,33 +917,13 @@ private fun FileChip(f: FileRef, remove: (() -> Unit)? = null, open: (() -> Unit
 
 enum class Status { Ready, Working, Waiting }
 
-/** The top of every chat: the bot's avatar large, its job, and what it's doing now. */
+/** An empty chat: the bot's face large, its name and job. */
 @Composable
-private fun Stage(bot: Bot, status: Status, empty: Boolean) {
+private fun Stage(bot: Bot, status: Status) {
     val cs = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, 112.dp) // only blinks: the label under it says whether it's working
-        Text(bot.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 10.dp))
-        Text(role(bot), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp))
-        val (label, color) = when (status) {
-            Status.Waiting -> "Needs your OK" to if (dark) Color(0xFFF5C26B) else Color(0xFF8A5A00)
-            Status.Working -> "Working" to if (dark) Color(0xFF7CC4F5) else Color(0xFF1D6FA8)
-            Status.Ready -> "Ready" to cs.onSurfaceVariant
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = color,
-            modifier = Modifier.padding(top = 8.dp).clip(CircleShape).background(cs.surfaceVariant).padding(horizontal = 10.dp, vertical = 3.dp))
-        if (empty) Text("What can I do for you?", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp))
-    }
-}
-
-/** One line on what a bot does, from its skills. */
-private fun role(bot: Bot): String {
-    if (bot.isMaster) return "Asks the right bot for you"
-    val s = bot.skills
-    return when (s.size) {
-        0 -> "Chat"
-        1 -> s[0].replaceFirstChar { it.uppercase() }
-        else -> (s.dropLast(1).joinToString(", ") + " and " + s.last()).replaceFirstChar { it.uppercase() }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(bot, 112.dp, working = status == Status.Working)
+        Words(bot.name, 24, 30, 600)
+        Words(bot.role, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
 }

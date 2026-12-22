@@ -115,6 +115,7 @@ private fun card(radius: Dp = 28.dp) = GlanceModifier.fillMaxSize().background(W
 @Composable
 private fun AvatarImage(bot: Bot, size: Dp) {
     val night = (androidx.glance.LocalContext.current.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    BracketFace.load(androidx.glance.LocalContext.current)
     Image(ImageProvider(avatarBitmap(bot, (size.value * 3).toInt(), night)), bot.name, GlanceModifier.size(size))
 }
 

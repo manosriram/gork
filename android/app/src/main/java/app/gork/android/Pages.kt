@@ -1,8 +1,7 @@
 package app.gork.android
 
-import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,14 +10,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,45 +29,38 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 
-@Composable
-private fun PageHeader(title: String, back: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircleIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back)
-        Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 14.dp))
-    }
-}
-
 // ---------- Tasks ----------
 
+/** Everything scheduled: recurring, one-time, then finished ones folded to a count. Tap a task to open it in place. [focus]: one to open. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, open: (bot: String, conversation: Int, title: String) -> Unit, back: () -> Unit) {
+fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, tick: Int, focus: Int?, focused: () -> Unit, new: () -> Unit, open: (bot: String, conversation: Int, title: String) -> Unit) {
     var tasks by remember { mutableStateOf<List<TaskItem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<TaskItem?>(null) }
+    var opened by remember { mutableStateOf<Int?>(null) }
+    var showDone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
     suspend fun load() { runCatching { Api.arr("api/tasks").list(TaskItem::of) }.onSuccess { fresh ->
-        // The server puts enabled tasks first: keep the order on screen so a toggle doesn't move the card. New ones go last.
+        // The server puts enabled tasks first: keep the order on screen so a toggle doesn't move the row. New ones go last.
         val at = tasks.orEmpty().withIndex().associate { (i, t) -> t.id to i }
-        tasks = fresh.sortedBy { at[it.id] ?: Int.MAX_VALUE }; error = null }.onFailure { error = it.message } }
+        if (tasks == null) opened = (fresh.filter { it.repeats } + fresh.filter { !it.repeats && !it.finished }).firstOrNull()?.id
+        tasks = fresh.sortedBy { at[it.id] ?: Int.MAX_VALUE }; error = null }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.message } }
     fun act(what: String, block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snack.showSnackbar("Couldn't $what: ${it.message}") }; load() }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(tick) { load() }
+    LaunchedEffect(focus, tasks != null) { if (focus != null && tasks != null) { opened = focus; if (tasks.orEmpty().any { it.id == focus && it.finished }) showDone = true; focused() } }
 
-    PageHeader("Tasks", back)
+    PageTitle("Tasks") { BarIcon(Glyph.plus, "New task", cs.onBackground, onClick = new) }
     PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp)) {
             error?.let { item { ErrorCard(it) { scope.launch { load() } } } }
             if (tasks == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-            if (tasks?.isEmpty() == true) item {
-                Column(Modifier.fillMaxWidth().padding(top = 60.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.EventNote, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("No tasks yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
-                    Text("Ask Gork: “Remind me to pay rent on the 1st, every month.”", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-            items(tasks.orEmpty(), key = { it.id }) { t ->
-                TaskCard(t, bots.firstOrNull { it.id == t.botId },
+            if (tasks?.isEmpty() == true) item { Words("No tasks yet. Ask Gork: “Remind me to pay rent on the 1st, every month.”", color = cs.onSurfaceVariant, maxLines = 3) }
+            fun rows(list: List<TaskItem>) = items(list, key = { it.id }) { t ->
+                TaskRow(t, bots.firstOrNull { it.id == t.botId }, t.id == opened, first = t == list.first(),
+                    tap = { opened = if (opened == t.id) null else t.id },
                     toggle = { on -> act("change it") { Api.obj("api/tasks/${t.id}", "PUT", JSONObject().put("enabled", on)) } },
                     runNow = { act("run it") {
                         // A run opens its chat, where the bot is shown at work; a reminder just goes out.
@@ -74,6 +68,21 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, open: (bot: String, con
                         if (!t.remind && c > 0) open(t.botId, c, t.title) else snack.showSnackbar("Sent “${t.title}”")
                     } },
                     delete = { deleting = t })
+            }
+            val recurring = tasks.orEmpty().filter { it.repeats }
+            val once = tasks.orEmpty().filter { !it.repeats && !it.finished }
+            val done = tasks.orEmpty().filter { it.finished }
+            if (recurring.isNotEmpty()) { item(key = "recurring") { Heading("Recurring") }; rows(recurring) }
+            if (once.isNotEmpty()) { item(key = "once") { Heading("One-time", Modifier.padding(top = if (recurring.isEmpty()) 0.dp else 12.dp)) }; rows(once) }
+            if (done.isNotEmpty()) {
+                item(key = "done") {
+                    Row(Modifier.padding(top = if (recurring.isEmpty() && once.isEmpty()) 0.dp else 12.dp).height(44.dp).clickable(interactionSource = null, indication = null, onClickLabel = if (showDone) "Hide" else "Show") { showDone = !showDone },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Words("Done · ${done.size}", 14, 18, 600, cs.onSurfaceVariant)
+                        Icon(Glyph.down, null, Modifier.size(16.dp).rotate(if (showDone) 180f else 0f), tint = cs.onSurfaceVariant)
+                    }
+                }
+                if (showDone) rows(done)
             }
         }
     }
@@ -83,41 +92,34 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, open: (bot: String, con
     }
 }
 
+/** One task: its name and next run in a row, or, opened, a card with what it does, how it last went, Delete and Run now. */
 @Composable
-private fun TaskCard(t: TaskItem, bot: Bot?, toggle: (Boolean) -> Unit, runNow: () -> Unit, delete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun TaskRow(t: TaskItem, bot: Bot?, open: Boolean, first: Boolean, tap: () -> Unit, toggle: (Boolean) -> Unit, runNow: () -> Unit, delete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    ClayCard(Modifier.fillMaxWidth(), onClick = { open = !open }) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 44.dp, working = t.running, idle = false)
-                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                    Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                        Icon(if (t.remind) Icons.Outlined.NotificationsNone else Icons.Outlined.Bolt, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant)
-                        Text((if (t.remind) "Reminder · " else "") + t.whenText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    val next = t.nextRunAt
-                    if (t.enabled && next != null) Text("Next " + DateUtils.getRelativeTimeSpanString(next, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS), style = MaterialTheme.typography.bodySmall, color = cs.primary)
-                    if (!t.enabled) Text("Paused", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
-                ClaySwitch(t.enabled, toggle)
-            }
-            AnimatedVisibility(open) {
-                Column(Modifier.padding(top = 12.dp)) {
-                    if (t.prompt.isNotBlank() && t.prompt != t.title) Text(t.prompt, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
-                    if (t.lastStatus != null) {
-                        val at = t.lastAt?.let { " · " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) }.orEmpty()
-                        Text(when (t.lastStatus) { "error" -> "Last run failed"; "running" -> "Running now"; else -> "Last run OK" } + at,
-                            style = MaterialTheme.typography.labelMedium, color = if (t.lastStatus == "error") cs.error else cs.onSurfaceVariant)
-                        t.lastSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
-                    }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ClayButton("Run now", runNow, kind = ClayKind.Tint, icon = Icons.Outlined.PlayArrow, enabled = !t.running, height = 40.dp)
-                        ClayButton("Delete", delete, kind = ClayKind.Secondary, icon = Icons.Outlined.Delete, height = 40.dp)
-                    }
-                }
-            }
+    val head: @Composable (String) -> Unit = { detail ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            if (bot != null) Face(bot, dot = dot(false, t.running), ground = if (open) cs.surface else cs.background)
+            TwoLines(t.title, detail)
+            if (!t.finished) Box(Modifier.semantics { contentDescription = t.title }) { ClaySwitch(t.enabled, toggle) }
+        }
+    }
+    val failed = t.lastStatus == "error"
+    if (!open) {
+        val next = when { t.running -> "Running"; t.finished -> t.lastAt?.let { friendly(it) }.orEmpty(); !t.enabled -> "Paused"; else -> t.nextRunAt?.let { friendly(it) }.orEmpty() }
+        return Box(Modifier.fillMaxWidth().height(60.dp).clickable(interactionSource = null, indication = null, onClick = tap).padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
+            head(if (failed && !t.running) listOf("Failed", next).filter { it.isNotEmpty() }.joinToString(" · ") else next)
+        }
+    }
+    Card(Modifier.padding(top = if (first) 0.dp else 4.dp, bottom = 4.dp), onClick = tap) {
+        head(t.whenText)
+        if (t.prompt.isNotBlank() && t.prompt != t.title) Words(t.prompt, modifier = Modifier.padding(top = 10.dp), maxLines = Int.MAX_VALUE)
+        if (failed) t.lastSummary?.let { Words(it, 14, 20, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp), maxLines = 4) } // why it failed
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (t.lastStatus != null) StatusDot(!failed)
+            Words(when { t.running -> "Running now"; t.lastStatus == null -> "Not run yet"; else -> (if (failed) "Failed" else "OK") + t.lastAt?.let { " · " + friendly(it) }.orEmpty() },
+                14, 21, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+            SquareButton(Glyph.trash, "Delete", tint = cs.error, onClick = delete)
+            if (!t.running) SquareButton(Glyph.play, "Run now", primary = true, onClick = runNow)
         }
     }
 }
@@ -136,7 +138,7 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         online = health != null
         remote = runCatching { Api.obj("api/remote") }.getOrNull()
     }
-    PageHeader("Settings", back)
+    PageTitle("Settings", back)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (android.os.Build.VERSION.SDK_INT >= 31) { Section("Appearance"); ThemePicker() }
         Section("Phone access")

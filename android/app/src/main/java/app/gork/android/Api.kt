@@ -91,9 +91,10 @@ data class Bot(val id: String, val name: String, val tone: String, val shape: St
     }
 }
 
-data class Conversation(val id: Int, val title: String, val createdAt: String) {
+/** [lastAt]: when its latest message came (only in the list of every bot's chats). */
+data class Conversation(val id: Int, val title: String, val createdAt: String, val botId: String = "", val lastAt: Long? = null) {
     companion object {
-        fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"))
+        fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"), j.optString("bot_id"), utc(j.optString("last_at").ifEmpty { j.optString("created_at") }))
     }
 }
 
@@ -119,6 +120,9 @@ data class Delegation(val id: String, val bot: String, val task: String, val con
     companion object { fun of(j: JSONObject) = Delegation(j.getString("id"), j.getString("bot"), j.optString("task"), j.optInt("conversation_id")) }
 }
 
+/** gorkd stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53". */
+private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+
 data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null,
                val delegations: List<Delegation> = emptyList(), val plan: List<PlanStep> = emptyList()) {
     /** When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise. */
@@ -128,31 +132,40 @@ data class Msg(val role: String, val content: String, val steps: List<Step> = em
     }
     companion object {
         fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of), j.optJSONArray("plan").list(PlanStep::of))
-        // gorkd stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53".
-        private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
     }
 }
 
 /** A bot waiting on the user: a yes/no, or (kind "question", from ask_user) a choice between `options`. */
 data class Approval(val id: String, val botName: String, val command: String, val reason: String, val kind: String?, val conversationId: Int,
-                    val options: List<String> = emptyList(), val allowOther: Boolean = false) {
+                    val options: List<String> = emptyList(), val allowOther: Boolean = false, val botId: String = "") {
     companion object {
         fun of(j: JSONObject) = Approval(j.getString("id"), j.getString("bot_name"), j.getString("command"), j.optString("reason"), j.optString("kind").ifEmpty { null }, j.optInt("conversation_id"),
-            j.optJSONArray("options")?.let { o -> List(o.length()) { o.getString(it) } } ?: emptyList(), j.optBoolean("allow_other"))
+            j.optJSONArray("options")?.let { o -> List(o.length()) { o.getString(it) } } ?: emptyList(), j.optBoolean("allow_other"), j.optString("bot_id"))
     }
 }
 
 data class TaskItem(
     val id: Int, val title: String, val botId: String, val whenText: String, val enabled: Boolean, val remind: Boolean,
     val prompt: String, val nextRunAt: Long?, val running: Boolean, val lastStatus: String?, val lastSummary: String?, val lastAt: Long?,
+    val repeats: Boolean,
 ) {
+    /** A one-time task that has already fired. */
+    val finished get() = !repeats && nextRunAt == null && lastStatus != null
+
     companion object {
         fun of(j: JSONObject): TaskItem {
             val last = j.optJSONObject("last")
             return TaskItem(j.getInt("id"), j.getString("title"), j.getString("bot_id"), j.optString("when"), j.optInt("enabled") == 1, j.optString("action") == "remind",
                 j.optString("prompt"), j.optLong("next_run_at").takeIf { it > 0 }, j.optBoolean("running"),
-                last?.optString("status"), last?.optString("summary")?.ifBlank { null }, last?.optLong("started_at")?.takeIf { it > 0 })
+                last?.optString("status"), last?.optString("summary")?.ifBlank { null }, last?.optLong("started_at")?.takeIf { it > 0 }, !j.isNull("cron"))
         }
+    }
+}
+
+/** A task run that ended today, for Today's Done list. */
+data class DoneRun(val id: Int, val title: String, val botId: String, val ok: Boolean, val at: Long, val conversation: Int) {
+    companion object {
+        fun of(j: JSONObject) = DoneRun(j.getInt("id"), j.optString("title"), j.optString("bot_id"), j.optString("status") == "ok", j.optLong("finished_at").takeIf { it > 0 } ?: j.optLong("started_at"), j.optInt("conversation_id"))
     }
 }
 

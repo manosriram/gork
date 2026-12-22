@@ -16,6 +16,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -117,14 +118,16 @@ fun Markdown(text: String, color: Color, modifier: Modifier = Modifier) {
     val parsed = remember(text) { blocks(text) }
     val cs = MaterialTheme.colorScheme
     val codeBg = cs.surfaceVariant
-    val link = if (color == cs.onPrimary) color else cs.primary
+    val link = if (color == cs.onPrimary) color else cs.link
     val body = MaterialTheme.typography.bodyLarge.copy(color = color)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in parsed) when (b) {
+    Column(modifier) {
+        parsed.forEachIndexed { i, b ->
+          if (i > 0) Spacer(Modifier.height(if (b is Item && parsed[i - 1] is Item) 8.dp else 10.dp))
+          when (b) {
             is Para -> Text(inline(b.text, link, codeBg), style = body)
             is Heading -> Text(inline(b.text, link, codeBg), style = body.copy(fontWeight = FontWeight.Bold, fontSize = if (b.level <= 2) 18.sp else 16.sp))
             is Item -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
-                Text(b.marker, style = body.copy(color = color.copy(alpha = 0.6f)), modifier = Modifier.width(if (b.marker == "•") 16.dp else 24.dp))
+                Text(b.marker, style = body, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 22.dp).padding(end = if (b.marker == "•") 8.dp else 4.dp))
                 Text(inline(b.text, link, codeBg), style = body)
             }
             is Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
@@ -134,6 +137,7 @@ fun Markdown(text: String, color: Color, modifier: Modifier = Modifier) {
             is Code -> Text(b.text, style = body.copy(fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp),
                 softWrap = false, modifier = Modifier.fillMaxWidth().background(codeBg, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(12.dp))
             Rule -> HorizontalDivider(color = color.copy(alpha = 0.15f))
+          }
         }
     }
 }
