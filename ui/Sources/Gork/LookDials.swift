@@ -47,13 +47,13 @@ struct LookDials: View {
 
             dial(shapes.count, at: shapeAt, centre: 180, step: Self.innerStep, radius: Self.inner, span: 2) { i, on in
                 chip(BracketFace.bracketText(shapes[i].0), on: on).help(shapes[i].1 + " brackets")
-                    .onTapGesture { pickShape(shapes[i].0) }
+                    .tappable { pickShape(shapes[i].0) }
                     .accessibilityLabel(shapes[i].1 + " brackets")
             }
             dial(Clay.faces.count, at: faceAt, centre: 0, step: Self.innerStep, radius: Self.inner, span: 2) { i, on in
                 let (l, r) = BracketFace.eyes(Clay.faces[i].0)
                 chip("\(l) \(r)", on: on).help(Clay.faces[i].1 + " eyes")
-                    .onTapGesture { pickFace(Clay.faces[i].0) }
+                    .tappable { pickFace(Clay.faces[i].0) }
                     .accessibilityLabel(Clay.faces[i].1 + " eyes")
             }
             dial(Clay.tones.count, at: toneAt, centre: 90, step: Self.colourStep, radius: Self.outer, span: 3) { i, on in
@@ -64,7 +64,7 @@ struct LookDials: View {
                     .overlay(Circle().strokeBorder(on ? t.ink : .clear, lineWidth: 1.5))
                     .contentShape(Circle())
                     .help(Clay.tones[i].name)
-                    .onTapGesture { pickTone(Clay.tones[i].hex) }
+                    .tappable { pickTone(Clay.tones[i].hex) }
                     .accessibilityLabel(Clay.tones[i].name)
             }
 

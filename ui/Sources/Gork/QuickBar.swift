@@ -311,7 +311,7 @@ struct QuickBarView: View {
                 .textFieldStyle(.plain)
                 .font(.ui(size: 17)) // under 18pt: DM Sans. Bricolage, the title font, draws "@" as a circled a
                 .focused($focused)
-            if model.sending { ProgressView().controlSize(.small) }
+            if model.sending { ProgressView().controlSize(.small).accessibilityLabel("Working") }
         }
         .padding(.horizontal, 18)
         .frame(height: 64)
@@ -369,7 +369,7 @@ struct QuickBarView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     ForEach(model.live) { d in handoff(d, t) }
                     if !model.reply.isEmpty { MarkdownText(text: model.reply).textSelection(.enabled) }
-                    if let e = model.error { Text(e).font(.ui(size: TextSize.label)).foregroundStyle(Theme.danger) }
+                    if let e = model.error { Text(e).font(.ui(size: TextSize.label)).foregroundStyle(t.dangerText) }
                 }
                 .padding(.horizontal, 22).padding(.vertical, 18)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { replyHeight = $0 }

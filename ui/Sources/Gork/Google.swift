@@ -106,7 +106,7 @@ struct GoogleSettings: View {
                 }
             }
             if let e = m.error {
-                Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(t.attentionText).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

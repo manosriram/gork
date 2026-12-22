@@ -131,7 +131,7 @@ struct TasksPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 if let error = m.error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(Theme.attention).textSelection(.enabled)
+                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
                 }
                 if m.loaded && m.items(m.tab).isEmpty {
                     empty
@@ -238,7 +238,9 @@ struct TasksPage: View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
         return HStack(spacing: 0) {
-            Text(task.title).lineLimit(1).padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading).help(task.title)
+            // The title is the row's button, for the keyboard and VoiceOver; a click anywhere on the row does the same.
+            Text(task.title).lineLimit(1).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                .tappable { m.selected = task.id }.help(task.title).accessibilityAddTraits(on ? .isSelected : [])
             HStack(spacing: 6) {
                 if let bot { AvatarView(bot: bot, size: 22, working: task.running, idle: false) }
                 Text(bot?.name ?? task.bot_id).lineLimit(1)
@@ -267,8 +269,7 @@ struct TasksPage: View {
         .contentShape(Rectangle())
         .pointerCursor()
         .onTapGesture { m.selected = task.id }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityElement(children: .contain)
     }
 
     /// When it runs next: "Tomorrow 8:00 AM", "Running", "Paused", or nothing for a finished one.
@@ -284,15 +285,12 @@ struct TasksPage: View {
             let ok = last.status == "ok"
             HStack(spacing: 6) {
                 Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
-                Text(ok ? "OK" : "Failed").foregroundStyle(ok ? Self.okText(t) : Self.failText(t))
+                Text(ok ? "OK" : "Failed").foregroundStyle(ok ? t.okText : t.dangerText)
             }
         } else {
             Text("Not yet").foregroundStyle(t.muted)
         }
     }
-    /// Status colours dark enough to read as text on white; the bright ones on dark.
-    static func okText(_ t: Theme) -> Color { t.isDark ? Theme.ok : Color(hex: "#237032") }
-    static func failText(_ t: Theme) -> Color { Color(hex: t.isDark ? "#FF6B6B" : "#C92A2A") }
 
     // MARK: Detail
 
@@ -436,7 +434,7 @@ private struct TaskPrompt: View {
                 .overlay(alignment: .bottomTrailing) {
                     Wand(busy: writing, off: false, help: "Write this from the title and what's here", label: "Write the description") { Task { await write() } }
                 }
-            if let error { Text(error).font(.ui(size: TextSize.caption)).foregroundStyle(Theme.danger) }
+            if let error { Text(error).font(.ui(size: TextSize.caption)).foregroundStyle(t.dangerText) }
             HStack(spacing: 8) {
                 Button("Save") {
                     let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -612,7 +610,7 @@ struct ScheduleEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
-                if let error { Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(Theme.danger).textSelection(.enabled) }
+                if let error { Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).textSelection(.enabled) }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
