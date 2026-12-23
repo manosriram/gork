@@ -10,6 +10,8 @@ struct Sidebar: View {
     // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to gorkd's 1000; page by cursor past that.
     @State private var limit = 30
     @AppStorage("recentsCollapsed") private var collapsed = false
+    /// Chats whose handoffs are shown under them. Closed by default, so the list is one row per thing you asked.
+    @State private var expanded: Set<Int> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -45,7 +47,18 @@ struct Sidebar: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(recents) { c in if let bot = root.bot(c.bot_id) { recent(c, bot) } }
+                        ForEach(groups, id: \.name) { g in
+                            Text(g.name).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+                                .padding(.top, g.name == groups.first?.name ? 0 : 10).padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(g.chats) { c in
+                                if let bot = root.bot(c.bot_id) {
+                                    recent(c, bot)
+                                    if expanded.contains(c.id) { ForEach(c.helpers ?? []) { h in if let hb = root.bot(h.bot_id) { helper(h, hb) } } }
+                                }
+                            }
+                        }
                         // A full page means there may be more. Gone while the next one loads, so it fires once per page.
                         if recents.count >= limit { Color.clear.frame(height: 1).onAppear { limit += 30 } }
                         if recents.isEmpty {
@@ -92,23 +105,75 @@ struct Sidebar: View {
         }
     }
 
+    /// Recent chats under Today, Yesterday and Earlier, by their latest message.
+    private var groups: [(name: String, chats: [Conversation])] {
+        ["Today", "Yesterday", "Earlier"].compactMap { name in
+            let chats = recents.filter { $0.group == name }
+            return chats.isEmpty ? nil : (name, chats)
+        }
+    }
+
     private func recent(_ c: Conversation, _ bot: Bot) -> some View {
         let on = root.route == .chat(bot.id) && root.openChat == c.id
-        return Button { root.open(bot: bot.id, conversation: c.id) } label: {
-            Hovering { hover in
-                HStack(spacing: 11) {
-                    AvatarView(bot: bot, size: 44, idle: false).frame(width: 44, height: 24)
-                    Text(c.title).font(.ui(size: 15)).foregroundStyle(t.ink).lineLimit(1)
+        let count = c.helpers?.count ?? 0
+        let open = expanded.contains(c.id)
+        return Hovering { hover in
+            HStack(spacing: 0) {
+                Button { root.open(bot: bot.id, conversation: c.id) } label: {
+                    HStack(spacing: 11) {
+                        AvatarView(bot: bot, size: 44, idle: false).frame(width: 44, height: 24)
+                        Text(c.title).font(.ui(size: 15)).foregroundStyle(t.ink).lineLimit(1)
+                    }
+                    .padding(.leading, 10)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                .buttonStyle(.plain).pointerCursor()
+                .help("\(c.title), with \(bot.name)")
+                .accessibilityLabel("\(c.title), with \(bot.name)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                // The work Gork handed out from this chat: a count, which opens the helpers' chats under it.
+                if count > 0 {
+                    Button { withAnimation(Motion.hover) { if open { expanded.remove(c.id) } else { expanded.insert(c.id) } } } label: {
+                        HStack(spacing: 2) {
+                            Text("\(count)").font(.ui(size: 12, weight: .medium))
+                            Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(t.muted)
+                        .frame(minWidth: 32, minHeight: 38)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).pointerCursor()
+                    .help(open ? "Hide the chats Gork handed work to" : "Show the chats Gork handed work to")
+                    .accessibilityLabel("\(count) handoff\(count == 1 ? "" : "s")").accessibilityValue(open ? "Expanded" : "Collapsed")
+                }
+            }
+            .padding(.trailing, count > 0 ? 2 : 10)
+            .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    /// A chat Gork handed work to, indented under its parent with a line joining them.
+    private func helper(_ h: Conversation.Helper, _ bot: Bot) -> some View {
+        let on = root.route == .chat(bot.id) && root.openChat == h.id
+        return Button { root.open(bot: bot.id, conversation: h.id) } label: {
+            Hovering { hover in
+                HStack(spacing: 8) {
+                    AvatarView(bot: bot, size: 30, idle: false).frame(width: 30, height: 18)
+                    Text("\(bot.name): \(h.title)").font(.ui(size: 14)).foregroundStyle(t.ink).lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                 .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
             }
+            .padding(.leading, 10)
+            .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1.5) }
+            .padding(.leading, 31)
         }
         .buttonStyle(.plain).pointerCursor()
-        .help("\(c.title), with \(bot.name)")
-        .accessibilityLabel("\(c.title), with \(bot.name)")
+        .help("\(h.title), with \(bot.name)")
+        .accessibilityLabel("\(h.title), with \(bot.name), for the chat above")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
