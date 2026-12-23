@@ -282,12 +282,32 @@ export function openDb(path: string, { starters = false } = {}) {
     conversations: (botId: string) =>
       db.query("SELECT * FROM conversations WHERE bot_id = ? AND incognito = 0 ORDER BY id DESC").all(botId) as Conversation[],
     /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
-     *  A chat Gork handed work to is left out: it opens from the handoff card in Gork's chat, and the bot's own list. */
-    // ponytail: scans every message's handoffs per call, a parent_id column if the list gets slow.
-    recentConversations: (limit: number) =>
-      db.query(
-        "SELECT c.id, c.bot_id, c.title, c.created_at, coalesce((SELECT created_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1), c.created_at) AS last_at FROM conversations c WHERE c.incognito = 0 AND c.id NOT IN (SELECT json_extract(d.value, '$.conversation_id') FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.meta IS NOT NULL) ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
-      ).all(limit) as (Pick<Conversation, "id" | "bot_id" | "title" | "created_at"> & { last_at: string })[],
+     *  A chat Gork handed work to is left out: it shows as one of its parent's helpers instead (bot, chat and title).
+     *  q keeps chats whose title or messages hold it; bot keeps that bot's chats and the ones it helped with. */
+    // ponytail: scans every message's handoffs and text per call, a parent_id column and FTS if the list gets slow.
+    recentConversations: (limit: number, filter: { q?: string; bot?: string } = {}) => {
+      const handoffs = "SELECT json_extract(d.value, '$.conversation_id') FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.meta IS NOT NULL AND json_extract(d.value, '$.conversation_id') IS NOT NULL";
+      const where = [`c.incognito = 0`, `c.id NOT IN (${handoffs})`];
+      const args: (string | number)[] = [];
+      if (filter.q) {
+        const like = `%${filter.q.replace(/[\\%_]/g, (x) => "\\" + x)}%`;
+        where.push("(c.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages WHERE conversation_id = c.id AND content LIKE ? ESCAPE '\\'))");
+        args.push(like, like);
+      }
+      if (filter.bot) {
+        where.push(`(c.bot_id = ? OR EXISTS (${handoffs} AND m.conversation_id = c.id AND json_extract(d.value, '$.bot') = ?))`);
+        args.push(filter.bot, filter.bot);
+      }
+      const rows = db.query(
+        `SELECT c.id, c.bot_id, c.title, c.created_at,
+           coalesce((SELECT created_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1), c.created_at) AS last_at,
+           (SELECT json_group_array(json_object('id', h.id, 'bot_id', h.bot_id, 'title', h.title)) FROM conversations h
+              WHERE h.id IN (${handoffs} AND m.conversation_id = c.id)) AS helpers
+         FROM conversations c WHERE ${where.join(" AND ")}
+         ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?`,
+      ).all(...args, limit) as (Pick<Conversation, "id" | "bot_id" | "title" | "created_at"> & { last_at: string; helpers: string })[];
+      return rows.map((r) => ({ ...r, helpers: JSON.parse(r.helpers) as { id: number; bot_id: string; title: string }[] }));
+    },
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>
       db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,

@@ -220,7 +220,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       "/api/conversations": {
-        GET: (req) => json(db.recentConversations(Math.min(Math.max(Number(new URL(req.url).searchParams.get("limit")) || 20, 1), 1000))),
+        GET: (req) => {
+          const p = new URL(req.url).searchParams;
+          return json(db.recentConversations(Math.min(Math.max(Number(p.get("limit")) || 20, 1), 1000), { q: p.get("q")?.trim() || undefined, bot: p.get("bot") || undefined }));
+        },
       },
 
       "/api/conversations/:id/messages": {
