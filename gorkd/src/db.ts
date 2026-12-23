@@ -281,10 +281,12 @@ export function openDb(path: string, { starters = false } = {}) {
     deleteBot: (id: string) => db.run("DELETE FROM bots WHERE id = ? AND is_master = 0", [id]).changes > 0,
     conversations: (botId: string) =>
       db.query("SELECT * FROM conversations WHERE bot_id = ? AND incognito = 0 ORDER BY id DESC").all(botId) as Conversation[],
-    /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats. */
+    /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
+     *  A chat Gork handed work to is left out: it opens from the handoff card in Gork's chat, and the bot's own list. */
+    // ponytail: scans every message's handoffs per call, a parent_id column if the list gets slow.
     recentConversations: (limit: number) =>
       db.query(
-        "SELECT c.id, c.bot_id, c.title, c.created_at, coalesce((SELECT created_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1), c.created_at) AS last_at FROM conversations c WHERE c.incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
+        "SELECT c.id, c.bot_id, c.title, c.created_at, coalesce((SELECT created_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1), c.created_at) AS last_at FROM conversations c WHERE c.incognito = 0 AND c.id NOT IN (SELECT json_extract(d.value, '$.conversation_id') FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.meta IS NOT NULL) ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?",
       ).all(limit) as (Pick<Conversation, "id" | "bot_id" | "title" | "created_at"> & { last_at: string })[],
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>

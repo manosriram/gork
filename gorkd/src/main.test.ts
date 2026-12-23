@@ -155,6 +155,15 @@ test("recent chats list every bot's chats, the one talked in last first, without
   expect(list.map((c: { id: number }) => c.id)).toEqual([older.id, newer.id]);
 });
 
+test("recent chats leave out the chat Gork handed work to", async () => {
+  const gork = db.createConversation("gork", "Plan a trip"), helper = db.createConversation("mail", "Find flights");
+  db.addMessage(gork.id, "assistant", "Done", { delegations: [{ id: "x", bot: "mail", task: "Find flights", conversation_id: helper.id, result: "ok" }] });
+  const list = await (await call("/conversations?limit=1000")).json();
+  db.raw.run("DELETE FROM conversations WHERE id IN (?, ?)", [gork.id, helper.id]);
+  expect(list.map((c: { id: number }) => c.id)).toContain(gork.id);
+  expect(list.map((c: { id: number }) => c.id)).not.toContain(helper.id);
+});
+
 test("recent chats go past 100, for scrolling back, and carry only what a list shows", async () => {
   const made = Array.from({ length: 120 }, (_, i) => db.createConversation("mail", `Chat ${i}`).id);
   const list = await (await call("/conversations?limit=1000")).json();
