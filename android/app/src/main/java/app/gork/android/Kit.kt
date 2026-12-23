@@ -92,6 +92,7 @@ object Glyph {
     val play = stroke("M8 5.5v13l10.5-6.5z", 2.2f)
     val trash = stroke("M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7", 2.2f)
     val down = stroke("M6 9l6 6 6-6", 2.4f)
+    val search = stroke("M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-3.5-3.5", 1.8f)
 }
 
 /** Gork's face as text, for the ask button. */

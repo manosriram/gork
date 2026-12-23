@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -159,44 +161,86 @@ private fun NeedsYou(a: Approval, bot: Bot?, open: () -> Unit, answer: (Boolean)
 
 // ---- Chats ----
 
-/** Every bot's chats, the one talked in last first, 30 more each time you reach the end. */
+/** Every bot's chats, the one talked in last first, 30 more each time you reach the end.
+ *  Search and the bot chips narrow it on gorkd; a chat Gork handed work to shows as small faces on Gork's row. */
 @Composable
 fun ChatsPage(bots: List<Bot>, waiting: Set<Int>, working: Set<Int>, tick: Int, open: (bot: String, conversation: Int, title: String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var list by remember { mutableStateOf<List<Conversation>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var only by remember { mutableStateOf<String?>(null) }
     // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to gorkd's 1000; page by cursor past that.
     var limit by remember { mutableIntStateOf(30) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tick, limit, working, retry) {
-        runCatching { Api.arr("api/conversations?limit=$limit").list(Conversation::of) }.onSuccess { list = it; error = null }
+    LaunchedEffect(query, only) { limit = 30 }
+    LaunchedEffect(tick, limit, working, retry, query, only) {
+        if (query.isNotBlank()) kotlinx.coroutines.delay(250) // wait for a pause in typing
+        val filter = (if (query.isNotBlank()) "&q=${android.net.Uri.encode(query.trim())}" else "") + (only?.let { "&bot=${android.net.Uri.encode(it)}" } ?: "")
+        runCatching { Api.arr("api/conversations?limit=$limit$filter").list(Conversation::of) }.onSuccess { list = it; error = null }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.message }
     }
     val more = (list?.size ?: 0) >= limit && limit < 1000
     val state = rememberLazyListState()
     val atEnd by remember { derivedStateOf { state.layoutInfo.let { i -> (i.visibleItemsInfo.lastOrNull()?.index ?: 0) >= i.totalItemsCount - 1 } } }
     LaunchedEffect(atEnd, more) { if (atEnd && more) limit += 30 }
+    fun bot(id: String) = bots.firstOrNull { it.id == id }
 
     PageTitle("Chats")
+    Column(Modifier.padding(horizontal = 20.dp).padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().height(44.dp).background(cs.surfaceVariant, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Glyph.search, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+            BasicTextField(query, { query = it }, Modifier.weight(1f), textStyle = type(15, 20).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), singleLine = true) { inner ->
+                Box { if (query.isEmpty()) Words("Search chats", 15, 20, color = cs.onSurfaceVariant); inner() }
+            }
+            if (query.isNotEmpty()) Box(Modifier.size(44.dp).clickable(onClickLabel = "Clear search") { query = "" }, contentAlignment = Alignment.Center) {
+                Icon(Glyph.cross, "Clear search", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BotChip("All", only == null) { only = null }
+            for (b in bots) BotChip(b.name, only == b.id) { only = if (only == b.id) null else b.id }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp)) {
         error?.let { e -> item { ErrorCard(e) { retry++ } } }
         if (list == null && error == null) item { Loading() }
-        if (list?.isEmpty() == true) item { Hint("No chats yet") }
-        val groups = list.orEmpty().filter { c -> bots.any { it.id == c.botId } }.groupBy { c -> when (daysFromToday(c.lastAt ?: 0)) { in 0..Int.MAX_VALUE -> "Today"; -1 -> "Yesterday"; else -> "Earlier" } }
+        if (list?.isEmpty() == true) item { Hint(if (query.isBlank() && only == null) "No chats yet" else "No chats match") }
+        val groups = list.orEmpty().filter { c -> bot(c.botId) != null }.groupBy { c -> when (daysFromToday(c.lastAt ?: 0)) { in 0..Int.MAX_VALUE -> "Today"; -1 -> "Yesterday"; else -> "Earlier" } }
         groups.entries.forEachIndexed { i, (name, chats) ->
             item(key = name) { Heading(name, Modifier.padding(top = if (i == 0) 0.dp else 12.dp)) }
             items(chats.size, key = { chats[it].id }) { n ->
                 val c = chats[n]
-                val bot = bots.first { it.id == c.botId }
-                Row(Modifier.fillMaxWidth().height(56.dp).clickable(interactionSource = null, indication = null, onClick = tick { open(c.botId, c.id, c.title) }),
+                val b = bot(c.botId)!!
+                val helpers = c.helpers.mapNotNull { bot(it.botId) }.distinctBy { it.id }
+                val detail = if (helpers.isEmpty()) b.name else "${b.name}, with ${helpers.map { it.name }.let { if (it.size == 1) it[0] else it.dropLast(1).joinToString(", ") + " and " + it.last() }}"
+                Row(Modifier.fillMaxWidth().height(60.dp).clickable(interactionSource = null, indication = null, onClick = tick { open(c.botId, c.id, c.title) }),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Face(bot, dot = dot(c.id in waiting, c.id in working), ground = cs.background)
-                    TwoLines(c.title, bot.name, 500)
+                    Box {
+                        Face(b, dot = dot(c.id in waiting, c.id in working), ground = cs.background)
+                        // Who helped: small faces on Gork's, newest handoff last. The detail line says it in words.
+                        if (helpers.isNotEmpty()) Row(Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                            for (h in helpers.take(3)) Avatar(h, 18.dp, modifier = Modifier.background(cs.background, CircleShape).padding(1.dp))
+                        }
+                    }
+                    TwoLines(c.title, detail, 500)
                     c.lastAt?.let { Words(stamp(it), 14, 21, color = cs.onSurfaceVariant) }
                 }
             }
         }
         if (more) item(key = "more") { Loading() }
+    }
+}
+
+/** One filter chip: ink when picked, a hairline when not. */
+@Composable
+private fun BotChip(name: String, on: Boolean, pick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (on) cs.onBackground else cs.surface)
+        .border(1.dp, if (on) cs.onBackground else cs.outline, RoundedCornerShape(17.dp))
+        .clickable(onClickLabel = if (on) null else "Show only $name", onClick = pick).semantics { selected = on }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+        Words(name, 14, 20, 500, if (on) cs.background else cs.onSurface)
     }
 }
 

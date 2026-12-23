@@ -92,9 +92,17 @@ data class Bot(val id: String, val name: String, val tone: String, val shape: St
 }
 
 /** [lastAt]: when its latest message came (only in the list of every bot's chats). */
-data class Conversation(val id: Int, val title: String, val createdAt: String, val botId: String = "", val lastAt: Long? = null) {
+/** [helpers]: the chats Gork handed work to from this one (recent chats only). */
+data class Conversation(val id: Int, val title: String, val createdAt: String, val botId: String = "", val lastAt: Long? = null, val helpers: List<Helper> = emptyList()) {
     companion object {
-        fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"), j.optString("bot_id"), utc(j.optString("last_at").ifEmpty { j.optString("created_at") }))
+        fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"), j.optString("bot_id"), utc(j.optString("last_at").ifEmpty { j.optString("created_at") }),
+            j.optJSONArray("helpers").list(Helper::of))
+    }
+}
+
+data class Helper(val id: Int, val botId: String, val title: String) {
+    companion object {
+        fun of(j: JSONObject) = Helper(j.getInt("id"), j.getString("bot_id"), j.optString("title"))
     }
 }
 
