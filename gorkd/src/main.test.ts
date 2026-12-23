@@ -155,13 +155,28 @@ test("recent chats list every bot's chats, the one talked in last first, without
   expect(list.map((c: { id: number }) => c.id)).toEqual([older.id, newer.id]);
 });
 
-test("recent chats leave out the chat Gork handed work to", async () => {
+test("recent chats leave out the chat Gork handed work to, and list it as a helper of Gork's", async () => {
   const gork = db.createConversation("gork", "Plan a trip"), helper = db.createConversation("mail", "Find flights");
   db.addMessage(gork.id, "assistant", "Done", { delegations: [{ id: "x", bot: "mail", task: "Find flights", conversation_id: helper.id, result: "ok" }] });
   const list = await (await call("/conversations?limit=1000")).json();
   db.raw.run("DELETE FROM conversations WHERE id IN (?, ?)", [gork.id, helper.id]);
-  expect(list.map((c: { id: number }) => c.id)).toContain(gork.id);
   expect(list.map((c: { id: number }) => c.id)).not.toContain(helper.id);
+  expect(list.find((c: { id: number }) => c.id === gork.id).helpers).toEqual([{ id: helper.id, bot_id: "mail", title: "Find flights" }]);
+});
+
+test("recent chats search titles and messages, and filter by a bot or what it helped with", async () => {
+  const trip = db.createConversation("gork", "Plan a trip"), helper = db.createConversation("mail", "Email the hotel"), food = db.createConversation("mail", "Dinner 100%");
+  db.addMessage(trip.id, "user", "Somewhere warm in March");
+  db.addMessage(trip.id, "assistant", "Done", { delegations: [{ id: "x", bot: "mail", task: "Email", conversation_id: helper.id, result: "ok" }] });
+  const ids = async (query: string) => ((await (await call(`/conversations?limit=1000&${query}`)).json()) as { id: number }[]).map((c) => c.id);
+  const [byTitle, byMessage, byPercent, byBot] = [await ids("q=trip"), await ids("q=MARCH"), await ids("q=100%25"), await ids("bot=mail")];
+  db.raw.run("DELETE FROM conversations WHERE id IN (?, ?, ?)", [trip.id, helper.id, food.id]);
+  expect(byTitle).toContain(trip.id);
+  expect(byMessage).toEqual([trip.id]);
+  expect(byPercent).toEqual([food.id]);
+  expect(byBot).toContain(trip.id);
+  expect(byBot).toContain(food.id);
+  expect(byBot).not.toContain(helper.id);
 });
 
 test("recent chats go past 100, for scrolling back, and carry only what a list shows", async () => {
@@ -169,7 +184,7 @@ test("recent chats go past 100, for scrolling back, and carry only what a list s
   const list = await (await call("/conversations?limit=1000")).json();
   for (const id of made) db.raw.run("DELETE FROM conversations WHERE id = ?", [id]);
   expect(list.filter((c: { id: number }) => made.includes(c.id)).length).toBe(120);
-  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "id", "last_at", "title"]);
+  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "helpers", "id", "last_at", "title"]);
 });
 
 test("a recent chat is dated by its latest message, or by when it was made if it has none", async () => {
