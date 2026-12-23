@@ -197,9 +197,9 @@ fun daysFromToday(at: Long): Int {
     return java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(zone), java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()).toInt()
 }
 
-/** Within a day, the time ("2:00 AM"); further off, the day ("Dec 23"). */
+/** Today, the time ("2:00 AM"); tomorrow, "Tomorrow 2:00 AM"; further off, the day ("Dec 23"). */
 @Composable
-fun soon(at: Long): String = if (at - System.currentTimeMillis() < 86_400_000) clock(at) else day(at)
+fun soon(at: Long): String = when (daysFromToday(at)) { in Int.MIN_VALUE..0 -> clock(at); 1 -> "Tomorrow ${clock(at)}"; else -> day(at) }
 
 /** "Today 6:00 PM", "Tomorrow 8:00 AM", "Mon 9:00 AM", or "Jan 1" past a week. */
 @Composable
