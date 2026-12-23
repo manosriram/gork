@@ -70,6 +70,21 @@ struct Conversation: Codable, Identifiable, Hashable {
     let bot_id: String
     let title: String
     var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
+    /// Recent chats only: when its latest message came (UTC), and the chats Gork handed work to from it.
+    var last_at: String? = nil
+    var helpers: [Helper]? = nil
+
+    struct Helper: Codable, Identifiable, Hashable {
+        let id: Int
+        let bot_id: String
+        let title: String
+    }
+
+    /// For the sidebar's groups: "Today", "Yesterday" or "Earlier", by its latest message.
+    var group: String {
+        guard let s = last_at ?? created_at, let d = Message.utc.date(from: s) else { return "Earlier" }
+        return Calendar.current.isDateInToday(d) ? "Today" : Calendar.current.isDateInYesterday(d) ? "Yesterday" : "Earlier"
+    }
 
     /// When it was started: "Today", or the day ("Dec 18").
     var day: String {
