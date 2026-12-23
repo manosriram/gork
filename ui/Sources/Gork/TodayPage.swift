@@ -64,7 +64,9 @@ struct TodayPage: View {
 
     /// Within a day, the time ("2:00 AM"); further off, the day ("Dec 23").
     static func when(_ d: Date) -> String {
-        d.timeIntervalSinceNow < 86_400 ? d.formatted(date: .omitted, time: .shortened) : d.formatted(.dateTime.month(.abbreviated).day())
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInTomorrow(d) { return "Tomorrow \(time)" }
+        return d.timeIntervalSinceNow < 86_400 ? time : d.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private func section<C: View>(_ title: String, gap: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
