@@ -280,6 +280,19 @@ async function compact(o: TurnOpts, cfg: ModelConfig): Promise<{ summary?: strin
   }
 }
 
+/** A reply being written: what it was asked, and its tool calls so far (no result yet: still running). */
+type Job = { asked: string; calls: { call: ToolCall; result?: string }[]; signal?: AbortSignal };
+/** Replies being written now, by chat. A reply is saved only when it ends, so one that starts meanwhile (you ask how a
+ *  hand-off is going) can't see it in the history: it's told about it, or it would do the same work again. */
+const jobs = new Map<number, Set<Job>>();
+function jobGuide(j: Job): string {
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const calls = j.calls.slice(-15).map(({ call, result }) => `- ${call.name} ${cut(call.arguments, 800)} → ${result === undefined ? "still running" : cut(result, OLD_RESULT)}`);
+  return `${j.signal?.aborted ? "You were stopped part-way through" : "You are already working, in a separate reply that goes on by itself, on"} this earlier message in this chat: "${cut(j.asked, 500)}"
+${calls.length ? `Done for it so far:\n${calls.join("\n")}` : "It has only just started."}
+Never start that work again or repeat its steps. Answer only the user's latest message. If it asks how that work is going, check what's there (the running process, the files) without changing anything, and report it.`;
+}
+
 /** Runs one bot reply for the conversation's latest user message. Streams events via send; saves and returns the reply. */
 export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   if (!o.scheduled) return turn(o);
@@ -293,8 +306,21 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
 
 async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
   const { db, bot } = o;
+  o.trace?.mark("turn.start", { bot: bot.id });
+  const job: Job = { asked: db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user")?.content ?? "", calls: [], signal: o.signal };
+  const here = jobs.get(o.conversationId) ?? new Set<Job>();
+  jobs.set(o.conversationId, here.add(job));
+  try {
+    return await reply(o, job);
+  } finally {
+    here.delete(job);
+    if (!here.size) jobs.delete(o.conversationId);
+  }
+}
+
+async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; error?: string }> {
+  const { db, bot } = o;
   const mark = (name: string, extra?: Record<string, unknown>) => o.trace?.mark(name, { bot: bot.id, ...extra });
-  mark("turn.start");
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
   // Gork routes: a skill that a bot is built around (its only skill) is that bot's job, start to end, so Gork doesn't
@@ -353,6 +379,8 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
     if (o.signal?.aborted) return { result: "Stopped.", saved: false };
     send({ step: { id: call.id, label: stepLabel(call, allBots).label, status: "running" } });
     mark("tool.start", { tool: call.name });
+    const did: Job["calls"][number] = { call };
+    job.calls.push(did);
     const card = (c: ShellCard) => o.send({ shell: { ...c, at } });
     // Auto mode as it is now, not when the reply started: turning it on mid-reply applies to the next command.
     const now = { ...bot, auto_mode: db.bot(bot.id)?.auto_mode ?? bot.auto_mode };
@@ -362,6 +390,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
     } catch (e) {
       r = { result: `Error: ${(e as Error).message}` };
     }
+    did.result = r.result;
     mark("tool.end", { tool: call.name, chars: r.result.length });
     send({ step: { id: call.id, ...stepLabel(call, allBots, r.result), status: /^Error/.test(r.result) ? "error" : "done" } });
     return r;
@@ -448,6 +477,7 @@ async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: str
       }
     history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
+    for (const j of jobs.get(o.conversationId) ?? []) if (j !== job) history.push({ role: "system", content: jobGuide(j) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
