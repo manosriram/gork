@@ -180,6 +180,31 @@ enum MarkdownBlock: Equatable {
 
     var isTable: Bool { if case .table = self { true } else { false } }
 
+    /// A reply still being written, without the markup it's in the middle of: shown raw, it would change shape (and
+    /// height) when its end arrives. An open ** or ` is closed, half a link or table row waits until it's whole.
+    static func settled(_ text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        guard lines.filter({ $0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }).count % 2 == 0 else { return text } // inside a code block
+        let isRow = { (l: String) in l.trimmingCharacters(in: .whitespaces).hasPrefix("|") }
+        var tail = lines.removeLast()
+        let table = lines.reversed().prefix(while: isRow).count
+        if isRow(tail) || (tail.isEmpty && table > 0) {
+            if table < 2 { lines.removeLast(table) } // not a table until the line under its header is in
+            return lines.joined(separator: "\n")
+        }
+        if tail.trimmingCharacters(in: .whitespaces).allSatisfy({ "#-*+_>`".contains($0) }) { tail = "" }
+        tail = tail.replacingOccurrences(of: #"!?\[[^\]]*(\](\([^)]*)?)?$"#, with: "", options: .regularExpression)
+        if tail.filter({ $0 == "`" }).count % 2 == 1 { if tail.hasSuffix("`") { tail.removeLast() } else { tail += "`" } }
+        let bold = tail.replacingOccurrences(of: "`[^`]*`", with: "", options: .regularExpression).components(separatedBy: "**").count % 2 == 0
+        if bold {
+            if tail.hasSuffix("**") { tail.removeLast(2) } else {
+                while tail.last == " " || tail.last == "*" { tail.removeLast() }
+                tail += "**"
+            }
+        } else if tail.hasSuffix("*"), !tail.hasSuffix("**") { tail.removeLast() }
+        return (lines + [tail]).joined(separator: "\n")
+    }
+
     static func parse(_ text: String) -> [MarkdownBlock] {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var out: [MarkdownBlock] = []
@@ -279,6 +304,7 @@ struct RichText: NSViewRepresentable {
         v.drawsBackground = false
         v.isRichText = true
         v.textContainerInset = .zero
+        v.isVerticallyResizable = false // SwiftUI sizes it: resizing itself as text streams in, it drifts off its place
         v.textContainer?.lineFragmentPadding = 0
         v.textContainer?.widthTracksTextView = true
         v.linkTextAttributes = [.underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]

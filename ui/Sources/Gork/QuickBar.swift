@@ -404,7 +404,7 @@ struct QuickBarView: View {
                         .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.xl))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     ForEach(model.live) { d in handoff(d, t) }
-                    if !model.reply.isEmpty { MarkdownText(text: model.reply).textSelection(.enabled) }
+                    if !model.reply.isEmpty { MarkdownText(text: model.sending ? MarkdownBlock.settled(model.reply) : model.reply).textSelection(.enabled) }
                     if let e = model.error { Text(e).font(.ui(size: TextSize.label)).foregroundStyle(t.dangerText) }
                 }
                 .padding(.horizontal, 22).padding(.vertical, 18)
