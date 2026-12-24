@@ -48,6 +48,7 @@ install:
 
 test:
 	cd gorkd && bun test
+	cd ui && swift test
 
 # Behaviour evals against the live model, on a throwaway copy of ~/.gork/gork.db (approvals answered no).
 # Report: gorkd/bench/results/evals-<model>.md. `make evals MODEL=… ONLY=hi,math`

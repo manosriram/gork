@@ -62,6 +62,14 @@ final class ChatModel: ObservableObject {
     @Published var liveSteps: [Step] = []
     @Published var livePlan: [PlanStep] = []
     @Published var startedAt: Date?
+    /// The row the reply in progress is drawn in; nil once it's saved. Its message then keeps that row (`rowIDs`):
+    /// a new one would have to be measured again, which blinks and moves the chat.
+    @Published private(set) var liveRow: Int?
+    private(set) var rowIDs: [Int: Int] = [:]
+    /// The question being answered: the chat holds still with it at the top while the reply grows below.
+    @Published private(set) var turn: Int?
+    /// A helper's reply that just ended, still shown until its saved message is here.
+    @Published var ending: (chat: Int, live: RootModel.HelperLive)?
     /// The bot's browser tab, shown beside the chat while it's in use.
     @Published var page: BrowserLive?
     /// The chat the page showed up in: a helper's page has the helper's conversation id, but belongs here.
@@ -123,12 +131,16 @@ final class ChatModel: ObservableObject {
         do {
             let latest: [Message] = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
             guard mine == visit else { return }
+            if let e = ending, e.chat == id, let m = latest.last(where: { $0.role == "assistant" }), !messages.contains(where: { $0.id == m.id }) { rowIDs[m.id] = e.live.row }
+            ending = nil
             messages = latest
             hasOlder = messages.count == Self.pageSize
-            if current != id { page = nil }
+            if current != id { page = nil; turn = nil }
+            if let h = root?.helperLive[id], h.after == nil { turn = latest.last { $0.role == "user" }?.id }
             current = id
             error = nil
         } catch {
+            if mine == visit { ending = nil }
             if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
@@ -155,13 +167,15 @@ final class ChatModel: ObservableObject {
         for _ in 0..<50 where id == 0 ? hasOlder : !messages.contains(where: { $0.id == id }) && hasOlder {
             await fetchOlder()
         }
-        scrollTarget = id == 0 ? messages.first?.id : (messages.contains { $0.id == id } ? id : nil)
+        scrollTarget = (id == 0 ? messages.first?.id : (messages.contains { $0.id == id } ? id : nil)).map { rowIDs[$0] ?? $0 }
     }
 
     func newChat() {
         visit += 1
         leaveIncognito()
         current = nil
+        turn = nil
+        ending = nil
         hasOlder = false
         messages = []
         error = nil
@@ -189,6 +203,13 @@ final class ChatModel: ObservableObject {
         sending = true
         sendingChat = current
         streaming = ""
+        let row = RootModel.newRow()
+        liveRow = row
+        // A helper is still writing here: its reply stays under its own question, above this one.
+        if let current, let h = root?.helperLive[current], h.after == nil {
+            root?.helperLive[current]?.after = messages.last?.id
+            root?.helperLive[current]?.held = h.message
+        }
         startedAt = Date()
         let mine = visit, secret = incognito
         var delivered = false
@@ -198,6 +219,7 @@ final class ChatModel: ObservableObject {
                 pendingText = ""
                 sending = false
                 sendingChat = nil
+                liveRow = nil
                 startedAt = nil
                 liveSteps = []
                 livePlan = []
@@ -221,7 +243,7 @@ final class ChatModel: ObservableObject {
                 // Only the chat on screen takes the messages: another one may be open by now.
                 @MainActor func add(_ m: Message) { if current == chat, !messages.contains(where: { $0.id == m.id }) { messages.append(m) } }
                 for try await event in API.chat(conversation: chat, content: text, files: files) {
-                    if let m = event.user { delivered = true; add(m) }
+                    if let m = event.user { delivered = true; add(m); if current == chat { turn = m.id } }
                     if let d = event.delta { addStreamed(d) } else { flushStreamed() } // anything else shows the text before it first
                     if let d = event.delegate {
                         live.removeAll { $0.id == d.id }
@@ -239,6 +261,8 @@ final class ChatModel: ObservableObject {
                         if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
                     }
                     if let m = event.done {
+                        rowIDs[m.id] = row
+                        liveRow = nil
                         add(m)
                         live = []
                         liveTasks = []
@@ -303,6 +327,35 @@ struct ChatView: View {
     /// The Quick Bar is getting a reply in this chat: Stop stops that one.
     private var quickReply: Bool { !model.replying && model.current.flatMap { helpers.live[$0] }?.quick == true }
 
+    /// Another bot's hand-off, a task run or the Quick Bar getting a reply in this chat.
+    private var helper: RootModel.HelperLive? {
+        guard let cur = model.current else { return nil }
+        return helpers.live[cur] ?? (model.ending?.chat == cur ? model.ending?.live : nil)
+    }
+
+    /// The chat's messages with the replies in progress among them: a helper's under the question it answers, ours last.
+    private var rows: [ChatRow] {
+        var out = model.messages.map { ChatRow(id: model.rowIDs[$0.id] ?? $0.id, bot: bot, message: $0) }
+        let waiting = root.waiting(bot.id)
+        if let h = helper {
+            let at = h.after.flatMap { a in model.messages.firstIndex { $0.id == a } }.map { $0 + 1 } ?? out.count
+            out.insert(ChatRow(id: h.row, bot: bot, message: h.message, live: true, waiting: waiting, startedAt: h.startedAt), at: at)
+        }
+        if model.replying, let row = model.liveRow {
+            let m = Message(id: row, role: "assistant", content: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, plan: model.livePlan)
+            out.append(ChatRow(id: row, bot: bot, message: m, live: true, waiting: waiting, startedAt: model.startedAt))
+        }
+        return out
+    }
+
+    /// Where the question being answered starts in the chat, the chat's visible height, and the question already scrolled to.
+    @State private var turnTop: CGFloat = 0
+    @State private var viewport: CGFloat = 0
+    @State private var placed: Int?
+
+    /// Questions and OKs a bot is stopped on here.
+    private var asks: Int { approvalsHere.count + model.liveShell.filter { $0.status == "pending" }.count }
+
     /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
     private var approvalsHere: [Approval] {
         guard let cur = model.current else { return [] }
@@ -329,9 +382,18 @@ struct ChatView: View {
                     // Not lazy: a lazy stack pinned to the bottom draws blank until it has measured its rows. Pages keep it small.
                     VStack(alignment: .leading, spacing: 18) {
                         if model.loadingOlder { Spinner().frame(maxWidth: .infinity) }
-                        SavedMessages(bot: bot, messages: model.messages).equatable()
+                        // One list, so a reply keeps its row when it's saved.
+                        ForEach(rows) { r in
+                            r.equatable()
+                                .onGeometryChange(for: CGFloat?.self) { [turn = model.turn] g in r.id == turn ? g.frame(in: .named("chat")).minY : nil } action: { y in
+                                    guard let y else { return }
+                                    turnTop = y
+                                    guard let turn = model.turn, placed != turn else { return }
+                                    placed = turn
+                                    Task { proxy.scrollTo(turn, anchor: .top) } // once the room below it is laid out
+                                }
+                        }
                         if model.replying {
-                            MessageRow(bot: bot, role: "assistant", text: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, plan: model.livePlan, working: true, waiting: root.waiting(bot.id), startedAt: model.startedAt)
                             ForEach(model.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
                                     .padding(.leading, Reply.indent)
@@ -345,9 +407,8 @@ struct ChatView: View {
                                     .padding(.leading, Reply.indent)
                             }
                         }
-                        // Another bot handed this chat a task: show it working here too.
-                        if !model.replying, let cur = model.current, let h = helpers.live[cur] {
-                            MessageRow(bot: bot, role: "assistant", text: h.text, steps: h.steps, working: true, waiting: root.waiting(bot.id), startedAt: h.startedAt)
+                        // What the Quick Bar's reply handed on.
+                        if !model.replying, let h = helper {
                             ForEach(h.handoffs) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop(quick: true) })
                                     .padding(.leading, Reply.indent)
@@ -364,18 +425,25 @@ struct ChatView: View {
                                 .foregroundStyle(t.attentionText)
                                 .padding(.leading, Reply.indent)
                         }
-                        Color.clear.frame(height: 1).id("bottom")
+                        Color.clear.frame(height: 17).id("bottom") // the space under the last message: scrolling here is the very bottom
                     }
-                    .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
+                    .padding(.horizontal, 24).padding(.top, 20)
+                    .coordinateSpace(.named("chat"))
+                    // Room for the question to sit at the top: the reply fills it, and nothing moves as it grows.
+                    .frame(minHeight: model.turn == nil ? nil : turnTop + viewport - 12, alignment: .top)
                     .frame(maxWidth: Reply.column + 48) // the column and its side padding
                     .frame(maxWidth: .infinity)
                 }
                 .thinScrollbar() // drawn over the edge: a scroller gutter would shift messages off the composer's edges
-                // Open at the latest message and stay pinned there as replies grow.
+                // Open at the latest message. While a reply is written the chat holds still, so you can read it as it comes.
                 .defaultScrollAnchor(.bottom)
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)
-                .onChange(of: model.current) { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: model.messages.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) } // new messages, not older pages
+                .defaultScrollAnchor(model.turn == nil ? .bottom : .top, for: .sizeChanges)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+                .onChange(of: model.current) { if model.turn == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onChange(of: model.messages.last?.id) { if model.turn == nil { proxy.scrollTo("bottom", anchor: .bottom) } } // new messages, not older pages
+                // Something that needs you may be below the fold: bring it into view.
+                .onChange(of: asks) { old, new in if new > old { proxy.scrollTo("bottom") } }
+                .onChange(of: model.error) { if model.error != nil { proxy.scrollTo("bottom") } }
                 .onChange(of: model.scrollTarget) {
                     guard let id = model.scrollTarget else { return }
                     model.scrollTarget = nil
@@ -384,14 +452,11 @@ struct ChatView: View {
                 }
                 // Near the top: fetch the page before. Older messages go in above; the bottom anchor keeps your place.
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 300 } action: { _, near in if near { model.loadOlder() } }
-                .onChange(of: model.live.count) { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: model.liveSteps) { proxy.scrollTo("bottom", anchor: .bottom) }
-                // Anything that grows the chat (text, cards, a plan, a question) keeps it at the bottom, if it was there
-                // before it grew: scrolled up to read, it stays put. The anchor above doesn't always hold on its own.
+                // With no reply to read, anything that grows the chat keeps it at the bottom, if it was there before it grew: scrolled up to read, it stays put. The anchor above doesn't always hold on its own.
                 .onScrollGeometryChange(for: ChatGeometry.self) { g in
                     ChatGeometry(height: g.contentSize.height, gap: g.contentSize.height - g.contentOffset.y - g.containerSize.height)
                 } action: { old, new in
-                    if new.height > old.height, old.gap < 80 { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if model.turn == nil, new.height > old.height, old.gap < 80 { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
             }
@@ -430,9 +495,11 @@ struct ChatView: View {
                 model.send()
             }
         }
-        .onChange(of: model.current.flatMap { helpers.live[$0] } == nil) { _, finished in
-            // The helper finished: show its saved reply.
-            if finished, let id = model.current { Task { await model.open(id) } }
+        // A helper started here: show its question. It finished: show its saved reply, in the row it was written in.
+        .onChange(of: HelperHere(chat: model.current, live: model.current.flatMap { helpers.live[$0] })) { old, new in
+            guard let id = new.chat, old.chat == id, (old.live == nil) != (new.live == nil) else { return }
+            if let h = old.live { model.ending = (id, h) }
+            Task { await model.open(id) }
         }
         .onChange(of: root.pendingConversation) {
             guard let id = root.pendingConversation, root.route == .chat(bot.id) else { return }
@@ -547,15 +614,19 @@ private struct EmptyChat: View {
     }
 }
 
-/// The chat's saved messages. Equatable, so a streaming reply below them doesn't rebuild them on every update.
-private struct SavedMessages: View, Equatable {
+private struct HelperHere: Equatable { let chat: Int?; let live: RootModel.HelperLive? }
+
+/// One message, saved or being written. Equatable, so a streaming reply doesn't rebuild the others on every update.
+private struct ChatRow: View, Equatable, Identifiable {
+    let id: Int
     let bot: Bot
-    let messages: [Message]
+    let message: Message
+    var live = false
+    var waiting = false
+    var startedAt: Date? = nil
     var body: some View {
-        ForEach(messages) { m in
-            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, time: m.time)
-                .id(m.id)
-        }
+        let m = message
+        MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, working: live, waiting: waiting, startedAt: startedAt, time: live ? nil : m.time)
     }
 }
 
@@ -631,11 +702,11 @@ private struct MessageRow: View {
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !plan.isEmpty { PlanView(plan: plan) }
-                        if !steps.isEmpty { StepsView(steps: steps, live: startedAt != nil) }
+                        if !steps.isEmpty { StepsView(steps: steps, live: working) }
                         // Text and call cards in the order they happened: the text after a call shows below its card.
                         ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
                             switch p {
-                            case .text(let s): MarkdownText(text: s).padding(.top, 4)
+                            case .text(let s): MarkdownText(text: working ? MarkdownBlock.settled(s) : s).padding(.top, 4)
                             case .card(let c): ShellCardView(card: c)
                             case .done(let cs): CommandList(cards: cs)
                             }
@@ -1232,28 +1303,32 @@ struct ApprovalButtons: View {
     }
 }
 
-/// What a bot did during a reply. Live: every step shows as it happens. Saved: folded to "N steps".
+/// What a bot did during a reply. Live: every step shows as it happens, and stays open once it's saved, so the text
+/// below doesn't jump. A chat opened later has them folded to "N steps".
 private struct StepsView: View {
     @Environment(\.theme) private var t
     let steps: [Step]
     let live: Bool
-    @State private var open = false
+    @State private var open: Bool
+
+    init(steps: [Step], live: Bool) {
+        self.steps = steps
+        self.live = live
+        _open = State(initialValue: live)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !live {
-                Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.right").font(.ui(size: TextSize.micro, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                        Text("\(steps.count) step\(steps.count == 1 ? "" : "s")").font(.ui(size: TextSize.meta, weight: .medium))
-                    }
-                    .foregroundStyle(t.muted)
-                    .contentShape(Rectangle())
+            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right").font(.ui(size: TextSize.micro, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                    Text("\(steps.count) step\(steps.count == 1 ? "" : "s")").font(.ui(size: TextSize.meta, weight: .medium))
                 }
-                .buttonStyle(.plain).pointerCursor()
-                .pointerCursor()
+                .foregroundStyle(t.muted)
+                .contentShape(Rectangle())
             }
-            if live || open {
+            .buttonStyle(.plain).pointerCursor()
+            if open {
                 ForEach(steps) { s in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Group {

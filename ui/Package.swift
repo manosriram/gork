@@ -5,6 +5,7 @@ let package = Package(
     name: "Gork",
     platforms: [.macOS("15.0")],
     targets: [
-        .executableTarget(name: "Gork", path: "Sources/Gork")
+        .executableTarget(name: "Gork", path: "Sources/Gork"),
+        .testTarget(name: "GorkTests", dependencies: ["Gork"], path: "Tests/GorkTests"),
     ]
 )

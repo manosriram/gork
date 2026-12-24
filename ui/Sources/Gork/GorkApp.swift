@@ -87,10 +87,16 @@ final class RootModel: ObservableObject {
         get { helpers.live }
         set { helpers.live = newValue }
     }
+    /// An id for a reply's row in a chat, before it has a message id (those are positive).
+    nonisolated static func newRow() -> Int { -Int.random(in: 1...Int.max) }
     /// bot: who is doing it, for Today's Running list. quick: a Quick Bar ask, which its chat can stop; handoffs: what it handed on.
     struct HelperLive: Equatable {
         var task: String; var bot: String? = nil; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil
         var quick = false; var handoffs: [LiveDelegation] = []
+        /// Its row in the chat. Once you've asked something else there meanwhile: the last message above it, and the reply as it
+        /// was then. It shows held at that until it's done: growing on, it would push down the answer you're reading.
+        var row = RootModel.newRow(); var after: Int? = nil; var held: Message? = nil
+        var message: Message { held ?? Message(id: row, role: "assistant", content: text, steps: steps) }
 
         mutating func add(_ st: Step) {
             if let i = steps.firstIndex(where: { $0.id == st.id }) { steps[i] = st } else { steps.append(st) }
