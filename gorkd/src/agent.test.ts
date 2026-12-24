@@ -219,3 +219,33 @@ test("the bot the user tagged gets the message even when Gork answers itself", a
   expect(message!.content).toBe("@Mail @Homelab check the backups mail → done"); // the lone hand-off is the reply
   expect(events.some((e) => e.rewind === "")).toBe(true); // its own answer was taken back
 });
+
+test("a message sent while a reply is still being worked on is told about that work, so it isn't started again", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const convo = db.createConversation("homelab");
+  const go = Promise.withResolvers<void>(), busy = Promise.withResolvers<void>();
+  const seen: string[] = [];
+  const chat: ChatFn = async function* (_c, messages) {
+    const last = messages.findLast((m) => m.role === "user")!.content;
+    if (last === "download it") {
+      if (messages.at(-1)!.role === "tool") return void (busy.resolve(), await go.promise, yield { text: "downloaded" });
+      return void (yield { toolCalls: [call("s", "calculate", { expression: "6*7" })] });
+    }
+    seen.push(JSON.stringify(messages));
+    yield { text: "half way" };
+  };
+  const run = (signal?: AbortSignal) => runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, signal });
+  db.addMessage(convo.id, "user", "download it");
+  const first = run();
+  await busy.promise;
+  db.addMessage(convo.id, "user", "what's the progress?");
+  await run();
+  expect(seen[0]).toContain("You are already working");
+  expect(seen[0]).toContain("download it");
+  expect(seen[0]).toContain("6*7");
+  go.resolve();
+  await first;
+  db.addMessage(convo.id, "user", "and now?");
+  await run();
+  expect(seen[1]).not.toContain("You are already working"); // it ended: it's in the history now
+});
