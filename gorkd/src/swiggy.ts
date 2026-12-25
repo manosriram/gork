@@ -1,5 +1,6 @@
 import type { Bot } from "./db";
 import type { Tool, ToolCall } from "./llm";
+import { mcpPost, mcpReply } from "./mcp";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";
 import { secrets } from "./secrets";
@@ -111,22 +112,14 @@ async function token(force = false): Promise<string> {
 
 // ---- MCP over HTTP (stateless JSON-RPC) ----
 
-let id = 0;
 const ready = new Map<string, Promise<unknown>>();
 
 async function rpc(url: string, method: string, params: object = {}, retried = false): Promise<any> {
-  const r = await swiggyHttp.fetch(url, {
-    method: "POST",
-    headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
-  });
+  const r = await mcpPost(swiggyHttp.fetch, url, await token(), method, params);
   if (r.status === 419) throw await signedOut((await swiggyStore.get())!);
   if (r.status === 401 && !retried) return (await token(true), rpc(url, method, params, true));
   if (r.status === 429) throw new Error(`Swiggy is busy; try again in ${r.headers.get("retry-after") ?? "a minute"}`);
-  const text = await r.text();
-  // Plain JSON normally; an SSE reply carries it on a data: line.
-  const body = text.trimStart().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "{}");
-  const j = JSON.parse(body);
+  const j = await mcpReply(r);
   if (j.error?.code === -32001 && !retried) return (await token(true), rpc(url, method, params, true));
   if (j.error) throw new Error(`Swiggy: ${j.error.message ?? j.error.code}`);
   return j.result;

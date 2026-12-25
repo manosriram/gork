@@ -14,6 +14,8 @@ test("integrations report what's connected without leaking secrets", async () =>
     const by = Object.fromEntries(list.map((i) => [i.id, i]));
     expect(by.google.status).toBe("attention");
     expect(by.google.detail).toContain("b@x.com");
+    db.setSetting("google_accounts", JSON.stringify([{ email: "a@x.com" }, { email: "b@x.com", drive: true }]));
+    expect((await integrations(db)).find((i) => i.id === "google")).toMatchObject({ name: "Google", status: "connected", detail: "a@x.com (Calendar only), b@x.com (Calendar and Drive)" });
     expect(by.immich).toMatchObject({ status: "connected", detail: "photos.lan:2283" });
     expect(by.backrest.status).toBe("attention");
     expect(by.email.status).toBe("off");

@@ -181,7 +181,7 @@ struct BotEditor: View {
     // Payments works through the browser, so it's off until Browser is on.
     private static let skills: [(id: String, label: String)] = [
         ("email", "Email"), ("calendar", "Calendar"), ("phone", "Phone"), ("reminders", "Reminders"), ("browser", "Browser"), ("payments", "Payments"),
-        ("machines", skillName("machines")), ("files", "Files"), ("photos", "Photos"), ("tools", "Tools"), ("swiggy", "Swiggy"),
+        ("machines", skillName("machines")), ("files", "Files"), ("google", skillName("google")), ("photos", "Photos"), ("tools", "Tools"), ("swiggy", "Swiggy"),
     ]
     private static let autonomy: [(id: String, label: String, hint: String)] = [
         ("ask", "Ask me first", "Checks with you before every action."),

@@ -39,8 +39,8 @@ export async function integrations(db: Db): Promise<Integration[]> {
   const stale = google.filter((a) => a.needs_reconnect).map((a) => a.email);
   return [
     google.length
-      ? { id: "google", name: "Google Calendar", status: stale.length ? "attention" : "connected", detail: stale.length ? `Reconnect ${stale.join(", ")}` : google.map((a) => a.email).join(", ") }
-      : { id: "google", name: "Google Calendar", status: "off", detail: "Not connected" },
+      ? { id: "google", name: "Google", status: stale.length ? "attention" : "connected", detail: stale.length ? `Reconnect ${stale.join(", ")}` : google.map((a) => `${a.email} (${a.drive ? "Calendar and Drive" : "Calendar only"})`).join(", ") }
+      : { id: "google", name: "Google", status: "off", detail: "Not connected" },
     mail.length
       ? { id: "email", name: "Email", status: "connected", detail: `${mail.length} account${mail.length > 1 ? "s" : ""} connected` }
       : { id: "email", name: "Email", status: "off", detail: "No account added" },

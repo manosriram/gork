@@ -129,6 +129,25 @@ final class RootModel: ObservableObject {
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
     }
 
+    /// What's typed in Today's ask box and who it's for, so dropping a file there takes it along to the chat.
+    var asking: (bot: Bot, text: String)?
+
+    /// Files dropped on the window: attached to the chat on screen or, from any other page, to a new one with Gork.
+    func attach(_ files: [URL]) {
+        if case .chat(let id) = route, let b = bot(id) { return chat(for: b).attach(files) }
+        let ask = route == .home ? asking : nil
+        guard let to = ask?.bot ?? master else { return }
+        let m = chat(for: to)
+        if !m.incognito { m.newChat() } // an incognito chat is erased by that: use it as it is
+        if let text = ask?.text, !text.isEmpty { m.input = text }
+        m.attach(files)
+        route(to: to)
+    }
+    var dropLabel: String {
+        if case .chat = route { return "Drop to attach" }
+        return "Drop to attach to a new chat"
+    }
+
     func rename(_ chat: Int, _ title: String) async {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
@@ -377,6 +396,7 @@ struct Shell: View {
                 .background(t.bg)
         }
         .animation(.easeOut(duration: 0.15), value: root.route)
+        .dropFiles(root.dropLabel, attach: root.attach)
         // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "gork" else { return .systemAction }

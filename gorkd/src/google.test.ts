@@ -69,6 +69,7 @@ test("client is validated; sign-in uses PKCE and offline access, and several acc
   const q = url.searchParams;
   expect([q.get("client_id"), q.get("access_type"), q.get("code_challenge_method"), q.get("redirect_uri")]).toEqual(["1-a.apps.googleusercontent.com", "offline", "S256", "http://127.0.0.1:7777/api/google/callback"]);
   expect(q.get("scope")).toContain("auth/calendar");
+  expect(q.get("scope")!.split(" ")).toContain("https://www.googleapis.com/auth/drive");
   expect(await finishGoogleSignIn(db, q.get("state")!, "ann")).toBe("ann@gmail.com");
   // The verifier sent to Google hashes to the challenge in the URL.
   const verifier = reqs.find((r) => r.body?.grant_type === "authorization_code")!.body.code_verifier;

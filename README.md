@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/c4fc6421-8fd1-40ed-87d1-6a5d4ca6adbf
 
 You talk to **Gork**. It hands each request to the bot that owns it (Mail, Homelab, Concierge, Android, or your own) and gives you a short summary.
 
-Bots can read and send email, check your calendar, browse and book, run commands on your machines, pay with a saved card, and read texts and files on your phone. Anything risky waits for your OK.
+Bots can read and send email, check your calendar, work with files in Google Drive, browse and book, run commands on your machines, pay with a saved card, and read texts and files on your phone. Anything risky waits for your OK.
 
 What bots can do:
 
@@ -20,6 +20,7 @@ What bots can do:
 - **Browse properly.** Find text on long pages, scroll, wait for spinners, handle more than one tab and JS dialogs, save downloads under the reply, upload your files to forms, type into autocomplete pickers, and look at a screenshot when the model can see pictures.
 - **Read the web better.** Main content only, PDFs, JSON, reading past the cut-off, and news search with dates.
 - **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
+- **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then click Connect Google.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
 - **See pictures** you attach, when the model supports images (Integrations → AI model → Pictures).

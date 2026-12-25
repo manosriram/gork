@@ -168,6 +168,8 @@ private struct AskBox: View {
             .onTapGesture { focused = true }
             .defaultFocus($focused, true)
             .onAppear { focused = true }
+            .onChange(of: text) { root.asking = to.map { ($0, target.rest.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+            .onDisappear { root.asking = nil }
             if !suggestions.isEmpty {
                 VStack(spacing: 1) {
                     ForEach(suggestions.prefix(6)) { b in
