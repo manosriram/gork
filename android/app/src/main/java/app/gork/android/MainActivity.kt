@@ -617,6 +617,27 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
             s.uploading--
         }
     }
+    // Android may close the app while the camera is open, so where the shot goes has to survive that.
+    var shot by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val file = java.io.File(shot ?: return@rememberLauncherForActivityResult)
+        shot = null
+        if (r.resultCode != android.app.Activity.RESULT_OK || file.length() == 0L) { file.delete(); return@rememberLauncherForActivityResult }
+        scope.launch {
+            s.uploading++
+            runCatching { Api.upload(ctx, Camera.uri(ctx, file)) }.onSuccess { s.attachments.add(it) }.onFailure {
+                val kept = Camera.toGallery(ctx, file)
+                s.error = "Couldn't attach that: ${it.message}." + if (kept) " It's saved in your gallery." else ""
+            }
+            file.delete()
+            s.uploading--
+        }
+    }
+    fun shoot(video: Boolean) {
+        val file = Camera.newFile(ctx, video)
+        shot = file.path
+        runCatching { camera.launch(Camera.intent(ctx, file, video)) }.onFailure { shot = null; s.error = "Couldn't open the camera: ${it.message}" }
+    }
 
     /** [asked]: text from the ask box, sent on its own; the draft and files waiting in this chat's box stay there. */
     fun send(asked: String? = null) {
@@ -699,7 +720,7 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
             s.error?.let { item { ErrorCard(it, retry = if (s.loaded) null else ({ s.error = null })) } }
         }
       }
-        Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }) {
+        Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }, shoot = ::shoot) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
@@ -868,7 +889,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
 }
 
 @Composable
-private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, stop: () -> Unit) {
+private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, shoot: (video: Boolean) -> Unit, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
     // 30dp off the bottom of the screen, or 10 off the keyboard.
@@ -880,7 +901,16 @@ private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) 
             if (s.uploading > 0) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
         }
         Row(Modifier.heightIn(min = 58.dp).padding(start = 5.dp, end = 7.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.padding(vertical = 5.dp)) { BarIcon(Glyph.clip, "Attach files", onClick = attach) }
+            Box(Modifier.padding(vertical = 5.dp)) {
+                var open by remember { mutableStateOf(false) }
+                BarIcon(Glyph.clip, "Attach") { open = true }
+                DropdownMenu(open, { open = false }) {
+                    fun pick(f: () -> Unit) = { open = false; f() }
+                    DropdownMenuItem({ Text("Take photo") }, pick { shoot(false) }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) })
+                    DropdownMenuItem({ Text("Record video") }, pick { shoot(true) }, leadingIcon = { Icon(Icons.Outlined.Videocam, null) })
+                    DropdownMenuItem({ Text("Choose files") }, pick(attach), leadingIcon = { Icon(Icons.Outlined.AttachFile, null) })
+                }
+            }
             BasicTextField(input, onInput, field.weight(1f).align(Alignment.CenterVertically).padding(vertical = 16.dp), textStyle = type(16, 21).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), maxLines = 6) { inner ->
                 Box { if (input.text.isEmpty()) Words("Message ${bot.name}…", 16, 21, color = cs.onSurfaceVariant); inner() }
             }
