@@ -2,13 +2,13 @@
   <img src="assets/logo.png" width="128" alt="Gork">
 </p>
 <h1 align="center">Gork</h1>
-<p align="center">A personal assistant with a team of bots. Runs on your own machines, over your tailnet.</p>
+<p align="center">A personal assistant with skills you can teach it. Runs on your own machines, over your tailnet.</p>
 
 https://github.com/user-attachments/assets/c4fc6421-8fd1-40ed-87d1-6a5d4ca6adbf
 
 ---
 
-You talk to **Gork**. It hands each request to the bot that owns it (Mail, Homelab, Concierge, Android, or your own) and gives you a short summary.
+You talk to **Gork**. It picks the skill for each request (Mail, Homelab, Concierge, Android, or your own), or you choose one with `@`. Each skill has its own instructions, tools, model and limits. In the code and the Android app a skill is still called a bot.
 
 Bots can read and send email, check your calendar, work with files in Google Drive, browse and book, run commands on your machines, pay with a saved card, and read texts and files on your phone. Anything risky waits for your OK.
 

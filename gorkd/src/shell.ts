@@ -7,7 +7,7 @@ import { secrets } from "./secrets";
 /** Shown in chat for each command a bot runs (or asks to run). */
 export type ShellCard = {
   id: string;
-  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "question" | "files"; // an email/calendar/browser action instead of a command; `command` holds its summary
+  kind?: "email" | "calendar" | "browser" | "handoff" | "phone" | "payment" | "bots" | "skill" | "question" | "files"; // an email/calendar/browser action instead of a command; `command` holds its summary
   options?: string[]; // question: the choices the user picks from
   allow_other?: boolean; // question: the user may write their own answer
   command: string;
@@ -17,6 +17,7 @@ export type ShellCard = {
   exit_code?: number | null;
   output?: string;
   at?: number; // offset in the reply's text where the call happened (UTF-16, like JS strings)
+  draft?: object; // skill: the skill as it would be saved, for the app's Edit
   pay_url?: string; // payment: a upi:// link to pay, shown as a QR while the card is running
 };
 export type Approval = {

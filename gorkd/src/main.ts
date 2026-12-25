@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
-import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
+import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
 import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn } from "./swiggy";
@@ -14,7 +14,7 @@ import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, 
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
 import { approvals, running } from "./shell";
-import { memories, removeMemory, webHttp, webSecrets } from "./web";
+import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
@@ -50,8 +50,8 @@ const REMINDER_PROMPT = `You write the text of a reminder sent to the user, from
 
 const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words, the most telling word first ("Keyboards under ₹10k", "Backup and rain"). Don't answer the message. Reply with the name only, no quotes or full stop.`;
 
-const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
-{"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
+const DRAFT_PROMPT = `You design a skill for a personal assistant from the user's one-line idea. Answer with one JSON object and nothing else:
+{"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "use_for": what it's for in 3 to 6 plain words ("Flights, stays and trip prices"), "icon": the closest of ${JSON.stringify(ICONS)}, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
 Pick only skills the idea needs (files is the home file server, google is Google Drive, Docs and Sheets). Don't invent tools or accounts.`;
 
 /** The first JSON object in a model's answer (it may wrap it in a code fence or a sentence), or null. */
@@ -149,7 +149,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           const b = (await req.json().catch(() => null)) as { name?: unknown; skills?: unknown } | null;
           const name = typeof b?.name === "string" ? b.name.trim().slice(0, 80) : "";
-          if (!name) return bad("Give the bot a name first");
+          if (!name) return bad("Give the skill a name first");
           const skills = Array.isArray(b?.skills) ? b.skills.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
           let persona = "";
           try {
@@ -172,7 +172,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         POST: async (req) => {
           const b = (await req.json().catch(() => null)) as { idea?: unknown } | null;
           const idea = typeof b?.idea === "string" ? b.idea.trim().slice(0, 500) : "";
-          if (!idea) return bad("Say what the bot should do");
+          if (!idea) return bad("Say what the skill should do");
           let text = "";
           try {
             const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
@@ -187,7 +187,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!name || !persona) return bad("The model's draft didn't come through; try again", 502);
           const skills = Array.isArray(d!.skills) ? [...new Set(d!.skills.filter((x): x is (typeof SKILLS)[number] => (SKILLS as readonly unknown[]).includes(x)))] : [];
           const autonomy = (AUTONOMY as readonly unknown[]).includes(d!.autonomy) ? d!.autonomy : "balanced";
-          return json({ name, persona, skills, autonomy });
+          const use_for = typeof d!.use_for === "string" ? d!.use_for.trim().slice(0, 120) : "";
+          const icon = (ICONS as readonly unknown[]).includes(d!.icon) ? d!.icon : iconFor(skills);
+          return json({ name, persona, use_for, icon, skills, autonomy });
         },
       },
 
@@ -200,7 +202,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const current = db.bot(req.params.id);
           if (!current) return bad("Unknown bot", 404);
           const body = await req.json().catch(() => null);
-          if (current.is_master && body && typeof body === "object") { delete body.character; delete body.tone; } // Gork keeps its own avatar, and the editor sends it back with every save
+          if (current.is_master && body && typeof body === "object") { delete body.character; delete body.tone; delete body.enabled; } // Gork keeps its own avatar, and the editor sends it back with every save
           const v = validateBot(body, true);
           if (typeof v === "string") return bad(v);
           if (!current.is_master && (v.character === GORK_BLOCK || v.character === "aura_gork")) return bad("That avatar is Gork's own");
@@ -261,6 +263,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
           if (!(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
           const bot = db.bot(convo.bot_id)!;
+          if (!bot.enabled) return bad(`The ${bot.name} skill is turned off. Turn it on in Skills to keep using this chat.`, 409);
           const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
           // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
           // saved facts about the user still go with it.
@@ -400,6 +403,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/memory": {
         GET: () => json(memories(db)),
+        // "Use Android for questions like this": the apps save it as a fact, listed and deletable with the rest.
+        POST: async (req) => {
+          const b = (await req.json().catch(() => null)) as { text?: unknown } | null;
+          const text = typeof b?.text === "string" ? b.text.trim() : "";
+          return text && text.length <= 500 ? json(addMemory(db, text), 201) : bad("text must be 1–500 characters");
+        },
       },
 
       "/api/memory/:id": {

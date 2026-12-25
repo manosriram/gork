@@ -2,8 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// ⌥Space from any app: a small bar that asks Gork, or the bot @-tagged in it, without bringing up the app.
-/// Each bot gets one "Quick chat" that every quick ask goes into, so asks don't pile up as new chats.
+/// ⌥Space from any app: a small bar that asks Gork, with a skill chosen by "@" if you like, without bringing up the app.
+/// One "Quick chat" takes every quick ask, so asks don't pile up as new chats.
 @MainActor
 final class QuickBar: NSObject, NSWindowDelegate {
     static let shared = QuickBar()
@@ -88,7 +88,7 @@ final class QuickModel: ObservableObject {
     var close: () -> Void = {}
 
     @Published var input = "" { didSet { selected = 0 } }
-    /// The bot the ask goes to. One only: an @ typed after it is just text.
+    /// The skill the ask names. One only: an @ typed after it is just text.
     @Published var tag: Bot? { didSet { selected = 0 } }
     @Published var selected = 0
     /// Every bot's chats, newest first: what typing matches against.
@@ -133,24 +133,14 @@ final class QuickModel: ObservableObject {
 
     // MARK: - What the list under the field shows
 
-    /// The word being tagged: the text after a trailing "@" (not one inside an email address).
-    var mention: String? {
-        guard tag == nil, let r = input.range(of: "@", options: .backwards), !input[r.upperBound...].contains(" ") else { return nil }
-        let before = input[..<r.lowerBound]
-        return before.isEmpty || before.last == " " ? String(input[r.upperBound...]) : nil
-    }
-
-    var suggestions: [Bot] {
-        guard let q = mention else { return [] }
-        return root.bots.filter { !$0.isMaster && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)) }
-    }
+    var suggestions: [Bot] { tag == nil ? Mention.matches(input, root.skills) : [] }
 
     private static let common: Set<String> = ["the", "and", "for", "with", "what", "that", "this", "from", "your", "you", "are", "can", "how", "when", "about", "have", "was", "will", "just", "please", "my", "me", "on", "in", "to", "of", "is", "it", "at", "a", "an"]
 
-    /// Chats whose titles share words with what's typed: any bot's, or only the tagged bot's. Most words in common first, then newest.
+    /// Chats whose titles share words with what's typed: any, or with a skill chosen, only its own. Most words in common first, then newest.
     // shortcut: matches titles only, not what was said in them; gorkd's search_chats (FTS) could add that later.
     var matches: [Conversation] {
-        guard mention == nil, conversation == nil else { return [] }
+        guard suggestions.isEmpty, conversation == nil else { return [] }
         let words = Set(input.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 3 && !Self.common.contains($0) })
         guard !words.isEmpty else { return [] }
         let only = tag?.id
@@ -165,11 +155,8 @@ final class QuickModel: ObservableObject {
         return scored.prefix(5).map(\.chat)
     }
 
-    /// Rows in the list: bots while tagging; else the Quick chat row, then the matching chats.
+    /// Rows in the list: skills while tagging; else the Quick chat row, then the matching chats.
     var rowCount: Int { !suggestions.isEmpty ? suggestions.count : matches.isEmpty ? 0 : matches.count + 1 }
-
-    /// Where the ask goes now: the tagged bot, the chat being followed up, or Gork.
-    var destination: Bot? { tag ?? target ?? root.master }
 
     func pick(_ bot: Bot) {
         if let r = input.range(of: "@", options: .backwards) { input.removeSubrange(r.lowerBound...) }
@@ -199,10 +186,10 @@ final class QuickModel: ObservableObject {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending, let gork = root.master else { return }
         let picked = pick ?? (selected > 0 && selected <= matches.count ? matches[selected - 1] : nil)
-        var bot: Bot, into: Int? = nil
+        var bot: Bot, into: Int? = nil, ask = text
         if let tag {
-            bot = tag // a new ask, straight to the tagged bot
-            if let picked, picked.bot_id == bot.id { into = picked.id }
+            // Its own chat already uses it; anywhere else the name in the message tells Gork to.
+            if let picked, picked.bot_id == tag.id { bot = tag; into = picked.id } else { bot = gork; ask = "@\(tag.name) \(text)" }
         } else if let picked, let b = root.bot(picked.bot_id) {
             bot = b; into = picked.id
         } else if let target, let conversation {
@@ -228,7 +215,7 @@ final class QuickModel: ObservableObject {
                 root.helperLive[id] = .init(task: text, startedAt: Date(), quick: true)
                 defer { root.unfollow(live); root.helperLive[id] = nil } // before the saved reply loads, so it never shows twice
                 if openWhenReady { openInGork() }
-                for try await e in API.chat(conversation: id, content: text, fresh: into == nil) {
+                for try await e in API.chat(conversation: id, content: ask, fresh: into == nil) {
                     if e.user != nil { delivered = true; await refreshApp(bot, id) } // the question shows in the app right away
                     if let d = e.delta { reply += d }
                     if let r = e.rewind { reply = r }
@@ -291,7 +278,7 @@ struct QuickBarView: View {
         VStack(spacing: 0) {
             field(t)
             if !model.suggestions.isEmpty {
-                list(t, "Bots") { ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { i, b in botRow(b, i, t) } }
+                list(t, "Choose a skill") { ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { i, b in botRow(b, i, t) } }
             } else if !model.matches.isEmpty {
                 list(t, "Matching chats") {
                     quickRow(t)
@@ -313,20 +300,20 @@ struct QuickBarView: View {
         .onChange(of: model.opens) { focused = true }
     }
 
-    /// The bot you're asking sits as a chip in the field, so who and what read as one line.
+    /// The skill you chose sits as a chip in the field, so who and what read as one line.
     private func field(_ t: Theme) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(t.muted).accessibilityHidden(true)
             if let b = model.tag ?? model.target.flatMap({ $0.isMaster ? nil : $0 }) {
                 HStack(spacing: 6) {
-                    AvatarView(bot: b, size: 44, working: model.sending, idle: false).frame(width: 44, height: 24)
+                    SkillIcon(bot: b, size: 20)
                     Text(b.name).font(.ui(size: TextSize.label, weight: .medium))
                 }
                 .padding(.leading, 4).padding(.trailing, 8).frame(height: 26)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
             }
             // Wraps: a one-line field clips the cursor at its right edge once the text is longer than the box.
-            TextField(model.asked == nil ? "Ask Gork, or @ a bot…" : "Ask a follow-up…", text: $model.input, axis: .vertical)
+            TextField(model.asked == nil ? "Ask Gork, or type @ to choose a skill…" : "Ask a follow-up…", text: $model.input, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...8)
                 .font(.ui(size: TextSize.subhead))
                 .focused($focused)
@@ -349,7 +336,7 @@ struct QuickBarView: View {
     /// The four keys, taught where they're used.
     private func keys(_ t: Theme) -> some View {
         HStack(spacing: 16) {
-            ForEach([("@", "pick a bot"), ("↩", "ask"), ("⌘O", "open in Gork"), ("esc", "close")], id: \.0) { k, what in
+            ForEach([("@", "choose a skill"), ("↩", "ask"), ("⌘O", "open in Gork"), ("esc", "close")], id: \.0) { k, what in
                 Text("\(Text(k).fontWeight(.semibold).foregroundStyle(t.ink)) \(what)")
             }
             Spacer(minLength: 0)
@@ -375,7 +362,7 @@ struct QuickBarView: View {
 
     private func botRow(_ b: Bot, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.pick(b) }) {
-            AvatarView(bot: b, size: 44, idle: false).frame(width: 44, height: 24)
+            SkillIcon(bot: b)
             Text(b.name).fontWeight(.semibold)
             Text(b.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
         }
@@ -384,18 +371,18 @@ struct QuickBarView: View {
     private func quickRow(_ t: Theme) -> some View {
         row(0, t, action: { model.send() }) {
             Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundStyle(t.muted).frame(width: 26)
-            Text("Ask \(model.destination?.name ?? "Gork") in Quick chat").frame(maxWidth: .infinity, alignment: .leading)
+            Text(model.tag.map { "Ask with \($0.name)" } ?? "Let Gork choose the skill").frame(maxWidth: .infinity, alignment: .leading)
             Text("New").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
     }
 
     private func threadRow(_ c: Conversation, _ i: Int, _ t: Theme) -> some View {
         row(i, t, action: { model.send(thread: c) }) {
-            if let b = root.bot(c.bot_id) { AvatarView(bot: b, size: 44, idle: false).frame(width: 44, height: 24) }
+            Image(systemName: "bubble.left").font(.system(size: 12)).foregroundStyle(t.muted).frame(width: 26)
             Text(c.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Text(c.day).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
-        .help(root.bot(c.bot_id).map { "With \($0.name)" } ?? "")
+        .help(c.title)
     }
 
     private func exchange(_ t: Theme) -> some View {
@@ -416,7 +403,7 @@ struct QuickBarView: View {
             .frame(height: min(replyHeight, 380))
             HStack(spacing: Space.lg) {
                 Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundStyle(t.muted)
-                Text(model.target.map { "Chat with \($0.name)" } ?? "").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                Text("Quick chat").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 Spacer()
                 Button("Open in Gork  ⌘O", action: model.openInGork).buttonStyle(.plain).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
             }
@@ -428,10 +415,10 @@ struct QuickBarView: View {
 
     private func handoff(_ d: LiveDelegation, _ t: Theme) -> some View {
         HStack(spacing: 10) {
-            if let b = root.bot(d.bot) { AvatarView(bot: b, size: 44, working: d.status == "working", idle: false).frame(width: 44, height: 24) }
+            if let b = root.bot(d.bot) { SkillIcon(bot: b) }
             Text(root.bot(d.bot)?.name ?? d.bot).font(.ui(size: TextSize.label, weight: .semibold))
             Text(d.task).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Circle().fill(d.status == "done" ? Theme.ok : d.status == "error" ? Theme.danger : Theme.attention).frame(width: 7, height: 7)
+            Circle().fill(d.status == "done" ? Theme.ok : d.status == "error" ? Theme.danger : t.link).frame(width: 7, height: 7)
             Text(d.status == "done" ? "Done" : d.status == "error" ? "Failed" : "Working").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
         }
         .padding(.horizontal, Space.md).padding(.vertical, 10)

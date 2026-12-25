@@ -53,8 +53,8 @@ struct SettingsWindow: View {
                 if let gork = root.master {
                     LabeledContent("Gork") {
                         HStack(spacing: 10) {
-                            AvatarView(bot: gork, size: 44, idle: false).frame(width: 44, height: 28)
-                            Button("Change Gork's look") { root.editor = .init(bot: gork) }
+                            AvatarView(size: 44, idle: false).frame(width: 44, height: 28)
+                            Button("Instructions, model and limits…") { root.edit(gork); NSApp.windows.first { $0.canBecomeMain && $0.title == "Gork" }?.makeKeyAndOrderFront(nil) }
                         }
                     }
                 }
@@ -72,7 +72,7 @@ struct SettingsWindow: View {
             Form {
                 shortcut("Quick bar", "Opens the quick bar from any app", "⌥ Space")
                 shortcut("Quick bar", "The same, while Gork is in front", "⌘ K")
-                shortcut("New chat", "With Gork, or the bot whose chat is open", "⌘ N")
+                shortcut("New chat", "Asks Gork; type @ to choose a skill", "⌘ N")
                 shortcut("New incognito chat", "Not saved, and erased when you close it", "⇧ ⌘ N")
                 shortcut("Light or dark", "Switches the theme", "⇧ ⌘ L")
                 shortcut("Stop", "Stops the reply in the open chat", "Esc")
@@ -179,13 +179,13 @@ struct Segmented: View {
     }
 }
 
-/// The AI model every bot thinks with (gorkd's settings). Shown in Integrations.
+/// The AI model Gork and its skills think with (gorkd's settings). Shown in Integrations.
 struct BrainSettings: View {
     @Environment(\.theme) private var t
     @StateObject private var m = SettingsModel()
 
     var body: some View {
-        SettingsSection("Brain", "The AI model your bots think with.") {
+        SettingsSection("Brain", "The AI model Gork and its skills think with.") {
             if let st = m.settings {
                 HStack(alignment: .top, spacing: 12) {
                     Labeled("Provider") {
@@ -202,7 +202,7 @@ struct BrainSettings: View {
                     .frame(maxWidth: 280)
                     Labeled("Pictures") {
                         Dropdown(options: [("auto", st.visionModel == true ? "Auto (model sees them)" : "Auto (text only)"), ("on", "Always send"), ("off", "Never send")], selected: st.vision ?? "auto") { id in
-                            Task { await m.update(["vision": id], done: id == "off" ? "Bots won't get pictures" : "Saved") }
+                            Task { await m.update(["vision": id], done: id == "off" ? "Gork won't get pictures" : "Saved") }
                         }
                     }
                     .frame(maxWidth: 200)
@@ -219,7 +219,7 @@ struct BrainSettings: View {
                     }
                 }
             }
-            Text(m.status ?? "Each bot can use a different model in its own settings.")
+            Text(m.status ?? "Each skill can use a different model, on its own page.")
                 .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 .textSelection(.enabled)
         }

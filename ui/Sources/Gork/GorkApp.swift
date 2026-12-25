@@ -64,12 +64,11 @@ final class HelperStore: ObservableObject {
 // with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, bots, tasks, integrations, chat(String) }
+    enum Route: Hashable { case home, skills, skill(String), tasks, integrations, chat(String) } // skill: its page, by id; "+" for one being made
 
     @Published var bots: [Bot] = []
     @Published var route: Route = .home
     @Published var error: String?
-    @Published var editor: EditorTarget?
     /// Conversation to show once the target bot's chat appears (e.g. after clicking a handoff card).
     @Published var pendingConversation: Int?
     /// What each bot is busy with (a chat reply, a handoff, a task run), so one finishing can't clear another.
@@ -115,31 +114,29 @@ final class RootModel: ObservableObject {
     /// A chat got its answer: say so if you aren't looking at it.
     func answered(_ bot: Bot, _ chat: Int, _ asked: String, _ text: String) {
         if NSApp.isActive, route == .chat(bot.id), openChat == chat { return }
-        Notifier.shared.post(notice: "\(bot.name) · \(titles[chat] ?? asked)", body: String(text.prefix(240)), urgent: false, bot: bot.id, conversation: chat)
+        Notifier.shared.post(notice: titles[chat] ?? asked, body: String(text.prefix(240)), urgent: false, bot: bot.id, conversation: chat)
     }
 
-    /// A new chat with Gork or, from a bot's chat, with that bot.
+    /// A new chat, always with Gork: "@" in it chooses a skill.
     func newChat(incognito: Bool = false) {
-        var to = master
-        if case .chat(let id) = route { to = bot(id) }
-        guard let to else { return }
+        guard let to = master else { return }
         let m = chat(for: to)
         if incognito { if m.replying { return }; m.toggleIncognito() } else { m.newChat() }
         route(to: to)
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
     }
 
-    /// What's typed in Today's ask box and who it's for, so dropping a file there takes it along to the chat.
-    var asking: (bot: Bot, text: String)?
+    /// What's typed in Today's ask box, so dropping a file there takes it along to the chat.
+    var asking: String?
 
     /// Files dropped on the window: attached to the chat on screen or, from any other page, to a new one with Gork.
     func attach(_ files: [URL]) {
         if case .chat(let id) = route, let b = bot(id) { return chat(for: b).attach(files) }
         let ask = route == .home ? asking : nil
-        guard let to = ask?.bot ?? master else { return }
+        guard let to = master else { return }
         let m = chat(for: to)
         if !m.incognito { m.newChat() } // an incognito chat is erased by that: use it as it is
-        if let text = ask?.text, !text.isEmpty { m.input = text }
+        if let text = ask, !text.isEmpty { m.input = text }
         m.attach(files)
         route(to: to)
     }
@@ -218,28 +215,50 @@ final class RootModel: ObservableObject {
         return m
     }
 
-    struct EditorTarget: Identifiable {
-        let bot: Bot? // nil = new bot
-        var id: String { bot?.id ?? "new" }
+    /// Skill pages with something typed in them, by skill id ("+" for one being made), so leaving the page doesn't lose it.
+    private var editors: [String: SkillModel] = [:]
+    func editor(_ id: String) -> SkillModel {
+        if let m = editors[id], m.changed || m.original == bot(id) { return m }
+        let m = SkillModel(bot: bot(id), others: skills)
+        editors[id] = m
+        return m
+    }
+    func closeEditor(_ id: String) { editors[id] = nil }
+    /// Opens a skill's page; nil for a new one, blank or filled in from a draft.
+    func edit(_ bot: Bot?, draft: SkillDraft? = nil) {
+        if let draft { editors["+"] = SkillModel(bot: nil, others: skills); editors["+"]!.fill(draft) }
+        route = .skill(bot?.id ?? "+")
     }
 
+    /// Turning one off or on from the Skills table: shown at once, and put back if gorkd says no.
+    func turn(_ b: Bot, on: Bool) async {
+        func show(_ v: Bool?) { if let i = bots.firstIndex(where: { $0.id == b.id }) { bots[i].enabled = v } }
+        show(on)
+        do {
+            let _: Bot = try await API.send("PUT", "api/bots/\(b.id)", body: ["enabled": on])
+            skillError = nil
+        } catch {
+            show(b.enabled)
+            skillError = "Couldn't turn \(b.name) \(on ? "on" : "off"): \(error.localizedDescription)"
+        }
+    }
+    @Published var skillError: String?
+
     init() {
-        // Dev shortcut: `Gork -route bots|tasks|integrations|<bot id>` or `Gork -editor new|<bot id>` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route skills|tasks|integrations|<bot id>` or `Gork -editor +|<skill id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
-        case "bots": route = .bots
+        case "skills": route = .skills
         case "tasks": route = .tasks
         case "integrations": route = .integrations
         case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
         }
-        editorArg = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["editor"] as? String
-        if editorArg == "new" { editor = .init(bot: nil) }
+        if let id = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["editor"] as? String { route = .skill(id) }
     }
-
-    private var editorArg: String? // dev shortcut `-editor <bot id>`: opened once bots load
 
     func bot(_ id: String) -> Bot? { bots.first { $0.id == id } }
     var master: Bot? { bots.first { $0.isMaster } }
+    var skills: [Bot] { bots.filter { !$0.isMaster } }
 
     func route(to bot: Bot) { route = .chat(bot.id) }
 
@@ -247,8 +266,8 @@ final class RootModel: ObservableObject {
         do {
             bots = try await API.get("api/bots")
             error = nil
-            if let arg = editorArg, let b = bot(arg) { editor = .init(bot: b); editorArg = nil }
             if case .chat(let id) = route, bot(id) == nil { route = .home }
+            if case .skill(let id) = route, id != "+", bot(id) == nil { route = .skills }
         } catch {
             self.error = error.localizedDescription
             bots = [] // don't keep showing another server's bots
@@ -339,7 +358,7 @@ final class RootModel: ObservableObject {
         } else {
             setWorking(task.bot_id, "run:\(run.id)", false)
             if let c = run.conversation_id { helperLive[c] = nil; liveRuns.removeAll { $0.id == c } }
-            Notifier.shared.post(task: task, run: run, botName: bot(task.bot_id)?.name ?? task.bot_id)
+            Notifier.shared.post(task: task, run: run)
         }
     }
 
@@ -365,16 +384,18 @@ final class RootModel: ObservableObject {
         }
     }
 
-    /// Set to ask "Delete X?" (one alert for the toolbar and the Bots page).
+    /// Set to ask "Delete X?" (one alert for the Skills page and a skill's own).
     @Published var confirmDelete: Bot?
     @Published var googleTick = 0 // bumped when a Google account connects or needs reconnecting
 
     func delete(_ bot: Bot) async {
         do {
             let _: [String: Bool] = try await API.send("DELETE", "api/bots/\(bot.id)")
+            closeEditor(bot.id)
+            if route == .skill(bot.id) { route = .skills }
             await load()
         } catch {
-            self.error = error.localizedDescription
+            skillError = "Couldn't delete \(bot.name): \(error.localizedDescription)"
         }
     }
 }
@@ -415,16 +436,6 @@ struct Shell: View {
         .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
             Task { await root.delete(bot) }
         }
-        .sheet(item: $root.editor) { target in
-            BotEditor(bot: target.bot) { saved in
-                root.editor = nil
-                Task {
-                    await root.load()
-                    if let saved { root.route(to: saved) }
-                }
-            }
-            .environment(\.theme, t)
-        }
         // Loads at launch, and again shortly after the server address is edited (each keystroke restarts the wait).
         .task(id: serverURL) {
             if root.bots.isEmpty && root.error == nil { await root.load(); return }
@@ -451,8 +462,10 @@ struct Shell: View {
                 IntegrationsPage()
             case .chat(let id):
                 if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
-            case .bots:
-                BotsPage()
+            case .skills:
+                SkillsPage()
+            case .skill(let id):
+                SkillPage(id: id, model: root.editor(id)).id(id)
             }
         }
     }

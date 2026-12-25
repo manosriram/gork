@@ -88,10 +88,10 @@ final class DropTests: XCTestCase {
         XCTAssertNil(root.chat(for: gork).current) // not added to an old chat
 
         root.route = .home
-        root.asking = (trip, "check this")
+        root.asking = "@trip check this"
         root.attach([])
-        XCTAssertEqual(root.route, .chat("trip"))
-        XCTAssertNil(root.chat(for: trip).current)
-        XCTAssertEqual(root.chat(for: trip).input, "check this")
+        XCTAssertEqual(root.route, .chat("gork"))
+        XCTAssertNil(root.chat(for: gork).current)
+        XCTAssertEqual(root.chat(for: gork).input, "@trip check this")
     }
 }

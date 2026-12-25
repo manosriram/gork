@@ -93,7 +93,8 @@ struct BracketAvatar: View {
 
     var body: some View {
         let moving = working && !reduceMotion, dark = scheme == .dark
-        let color = BracketFace.color(incognito ? Clay.incognito : tone, dark: dark)
+        // Its sky blue is too pale to read on the light ground: there it wears the accent's blue.
+        let color = !incognito && !dark && tone.hex == Clay.gork.hex ? Color(hex: SkillLook.gork.dark) : BracketFace.color(incognito ? Clay.incognito : tone, dark: dark)
         // Eight steps a second over fourteen: the mouth opens on four, the eyes close on three.
         TimelineView(.animation(minimumInterval: 1 / 8, paused: !moving)) { tl in
             Canvas { ctx, s in

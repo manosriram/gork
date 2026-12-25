@@ -57,7 +57,7 @@ struct CardSettings: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Cards").font(.ui(size: TextSize.subhead, weight: .semibold))
-                    Text("Cards bots with the Payments skill can pay with in the browser. Every payment asks you first, with Touch ID, even in Auto mode. Bots never see the number; it's stored encrypted and typed straight into the page.")
+                    Text("Cards that skills with the Payments tool can pay with in the browser. Every payment asks you first, with Touch ID, even in Auto mode. Bots never see the number; it's stored encrypted and typed straight into the page.")
                         .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
@@ -76,7 +76,7 @@ struct CardSettings: View {
                         .foregroundStyle(t.link)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(c.label.lowercased() == c.brand ? "" : "\(c.label) · ")\(c.brand.capitalized) ••\(c.last4)").font(.ui(size: TextSize.body, weight: .semibold))
-                        Text("Expires \(c.exp) · bots call it \(c.handle)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                        Text("Expires \(c.exp) · Gork calls it \(c.handle)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
                     .textSelection(.enabled)
                     Spacer()
@@ -97,7 +97,7 @@ struct CardSettings: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(t)
         .task { await m.load() }
-        .confirm($m.removing, title: { "Remove \($0.label)?" }, message: { _ in "Bots won't be able to pay with it. Gork deletes its encrypted copy." }, action: "Remove") { c in
+        .confirm($m.removing, title: { "Remove \($0.label)?" }, message: { _ in "Gork won't be able to pay with it. Gork deletes its encrypted copy." }, action: "Remove") { c in
             Task { await m.remove(c) }
         }
     }

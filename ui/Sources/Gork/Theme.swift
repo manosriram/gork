@@ -1,37 +1,36 @@
 import SwiftUI
 
-/// Graphite: near-black (or cool off-white) grounds and hairline borders. Colour comes from the bots' faces;
-/// the one blue accent marks what you can click (filled buttons, switches, chosen chips).
+/// Gork's blue: pale blue grounds with a deeper blue for what you can click. Skills bring their own colours (SkillLook);
+/// yellow always means "needs you" and teal-green "on, running or done".
 struct Theme {
-    let bg, sidebar, line, card, soft, panel, ink, muted, accent, warn, selected: Color
+    let bg, sidebar, line, card, soft, panel, ink, muted, accent, warn, selected, bubble: Color
     let isDark: Bool
 
     init(dark: Bool) {
         isDark = dark
         if dark {
-            bg = Color(hex: "#111113"); sidebar = Color(hex: "#0C0C0E"); line = Color(hex: "#26262B"); card = Color(hex: "#18181B")
-            soft = Color(hex: "#202024"); panel = Color(hex: "#141417"); ink = Color(hex: "#F4F4F5"); muted = Color(hex: "#9C9CA4")
-            warn = Color(hex: "#2B2618"); selected = Color(hex: "#26262B"); accent = Color(hex: "#0A6CDB")
+            bg = Color(hex: "#10151C"); sidebar = Color(hex: "#0B1017"); line = Color(hex: "#253140"); card = Color(hex: "#17202B")
+            soft = Color(hex: "#1E2937"); panel = Color(hex: "#131A23"); ink = Color(hex: "#F0F5FB"); muted = Color(hex: "#9AA9BC")
+            warn = Color(hex: "#2E2812"); selected = Color(hex: "#243347"); accent = Color(hex: "#2A6FC2"); bubble = Color(hex: "#1D3B5E")
         } else {
-            bg = Color(hex: "#F7F7F8"); sidebar = Color(hex: "#EEEEF0"); line = Color(hex: "#E1E1E5"); card = .white
-            soft = Color(hex: "#F0F0F2"); panel = Color(hex: "#F3F3F5"); ink = Color(hex: "#141416"); muted = Color(hex: "#6C6C74")
-            warn = Color(hex: "#FFF6E5"); selected = Color(hex: "#E6E6EA"); accent = Color(hex: "#0A6CDB")
+            bg = Color(hex: "#F6FAFF"); sidebar = Color(hex: "#E0EEFD"); line = Color(hex: "#CFDFF0"); card = .white
+            soft = Color(hex: "#EBF3FC"); panel = Color(hex: "#EFF6FE"); ink = Color(hex: "#122033"); muted = Color(hex: "#4E6078")
+            warn = Color(hex: "#FFF8E3"); selected = Color(hex: "#D9E8F9"); accent = Color(hex: "#1F5FA8"); bubble = Color(hex: "#C6DFFA")
         }
     }
 
-    /// Status colours, the same in both modes: running/connected, needs you (approvals, warnings), failed/destructive.
-    static let ok = Color(hex: "#2F9E44"), attention = Color(hex: "#D08A2E"), danger = Color(hex: "#E03131")
+    /// Status colours, the same in both modes: running/connected/on, needs you (approvals, warnings), failed/destructive.
+    static let ok = Color(hex: "#0E9384"), attention = Color(hex: "#E0A100"), danger = Color(hex: "#E03131")
 
-    /// The status colours as text. The fills above are too light to read on the light grounds (amber is 2.7:1)
-    /// and red is too dark on the dark ones, so each mode gets a shade that passes 4.5:1.
-    var okText: Color { isDark ? Theme.ok : Color(hex: "#237032") }
-    var attentionText: Color { isDark ? Theme.attention : Color(hex: "#A15C00") }
-    var dangerText: Color { Color(hex: isDark ? "#FF6B6B" : "#C92A2A") }
+    /// The status colours as text: each mode gets a shade that passes 4.5:1 on its grounds.
+    var okText: Color { Color(hex: isDark ? "#3CC9B8" : "#0B6B5F") }
+    var attentionText: Color { Color(hex: isDark ? "#F0BC3A" : "#7F5700") }
+    var dangerText: Color { Color(hex: isDark ? "#FF7A7A" : "#C02626") }
 
-    /// Text on top of the accent colour. The blue is a touch darker than the Mac's own, so white on it passes 4.5:1.
+    /// Text on top of the accent colour: white on either blue passes 4.5:1.
     var onAccent: Color { .white }
     /// The accent as text. In dark mode it's a lighter blue: the button blue is only 3.5:1 on a dark card.
-    var link: Color { isDark ? Color(hex: "#5AA9FF") : accent }
+    var link: Color { isDark ? Color(hex: "#7DB8F7") : accent }
 }
 
 /// Corner radius scale. Controls use sm/md, panels lg/xl, cards and sheets card/sheet.
@@ -87,8 +86,9 @@ struct Hovering<Content: View>: View {
 /// 26 to 32 is the Mac's regular button (13pt text, as the design draws them); only below that is it small.
 private func controlSize(_ height: CGFloat) -> ControlSize { height >= 38 ? .large : height < 26 ? .small : .regular }
 
-/// The Mac's own filled button (.borderedProminent) in the system accent colour; red for the confirming button of a destructive dialog.
+/// The Mac's own filled button (.borderedProminent) in Gork's blue; red for the confirming button of a destructive dialog.
 struct PrimaryButton: PrimitiveButtonStyle {
+    @Environment(\.theme) private var t
     var height: CGFloat = ControlHeight.regular
     var danger = false
     @Environment(\.isEnabled) private var enabled
@@ -96,7 +96,7 @@ struct PrimaryButton: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         // Disabled, the ink-tinted prominent style turns a dark block with unreadable text, so fall back to the plain one.
         Group {
-            if enabled { Button(configuration).buttonStyle(.borderedProminent).tint(danger ? .red : nil) }
+            if enabled { Button(configuration).buttonStyle(.borderedProminent).tint(danger ? .red : t.accent) }
             else { Button(configuration).buttonStyle(.bordered) }
         }
         .controlSize(controlSize(height))
@@ -167,7 +167,7 @@ struct ChipButton: ButtonStyle {
 
 // MARK: - Controls
 
-/// Pill switch: ink track when on, hairline track when off; the knob slides.
+/// Pill switch: teal-green track when on, hairline track when off; the knob slides.
 struct SwitchStyle: ToggleStyle {
     @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
@@ -177,7 +177,7 @@ struct SwitchStyle: ToggleStyle {
         // Callers name it with accessibilityLabel.
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(configuration.isOn ? t.accent : t.selected)
+                .fill(configuration.isOn ? Theme.ok : t.selected)
                 .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : t.line))
                 .frame(width: 30, height: 18)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {

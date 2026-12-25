@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Home. Opening Gork usually means "ask something" or "what happened?", so the ask box comes first and largest,
-/// then the board in order of urgency: Needs you (blocks work), Running (may need stopping), then Coming up and
-/// Done today side by side, since they're glanced at, not acted on. One 760pt column, read top to bottom.
+/// then the board in order of urgency: Needs you (blocks work), Running (may need stopping), then the
+/// day as one timeline: Done today, a yellow line at the time it is now, Coming up. One 760pt column, read top to bottom.
 struct TodayPage: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -26,27 +26,32 @@ struct TodayPage: View {
                         ForEach(running, id: \.key) { c, h in RunningRow(conversation: c, live: h) }
                     }
                 }
-                HStack(alignment: .top, spacing: 32) {
-                    section("Coming up", gap: 2) {
-                        ForEach(today?.upcoming ?? []) { task in
-                            if let bot = root.bot(task.bot_id) {
-                                line(bot, task.title, when: task.next_run_at.map { Self.when(date($0)) } ?? "") { root.open(task: task.id) }
-                            }
-                        }
-                        if today?.upcoming.isEmpty == true { hint("Nothing scheduled this week") }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if today?.done.isEmpty == false {
                     section("Done today", gap: 2) {
-                        ForEach(today?.done ?? []) { run in
+                        ForEach((today?.done ?? []).sorted { $0.started_at < $1.started_at }) { run in
                             if let bot = run.bot_id.flatMap(root.bot) {
                                 line(bot, run.title ?? "", state: run.state, note: run.action == "run" ? MarkdownBlock.plain(run.summary) : "", when: date(run.finished_at ?? run.started_at).formatted(date: .omitted, time: .shortened)) {
                                     if let c = run.conversation_id { root.open(bot: bot.id, conversation: c, message: run.message_id) }
                                 }
                             }
                         }
-                        if today?.done.isEmpty == true { hint("Nothing yet") }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                TimelineView(.everyMinute) { tl in
+                    HStack(spacing: 12) {
+                        Text(tl.date.formatted(date: .omitted, time: .shortened)).font(.ui(size: 14, weight: .semibold)).monospacedDigit()
+                            .frame(width: Self.times, alignment: .trailing)
+                        Rectangle().fill(Theme.attention).frame(height: 1.5)
+                    }
+                    .accessibilityElement(children: .combine).accessibilityLabel("Now")
+                }
+                section("Coming up", gap: 2) {
+                    ForEach(today?.upcoming ?? []) { task in
+                        if let bot = root.bot(task.bot_id) {
+                            line(bot, task.title, when: task.next_run_at.map { Self.when(date($0)) } ?? "") { root.open(task: task.id) }
+                        }
+                    }
+                    if today?.upcoming.isEmpty == true { hint("Nothing scheduled this week") }
                 }
             }
             .padding(.horizontal, 32).padding(.top, 48).padding(.bottom, 32)
@@ -56,6 +61,9 @@ struct TodayPage: View {
         .thinScrollbar()
         .task(id: root.taskTick) { if let d: Today = try? await API.get("api/today") { today = d } }
     }
+
+    /// The timeline's time column: wide enough for "Tomorrow 12:30 AM" on two lines or "12:30 AM" on one.
+    private static let times: CGFloat = 84
 
     private static var greeting: String {
         let h = Calendar.current.component(.hour, from: Date())
@@ -77,76 +85,56 @@ struct TodayPage: View {
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.ui(size: 15)).foregroundStyle(t.muted).frame(height: 38)
+        Text(text).font(.ui(size: 15)).foregroundStyle(t.muted).frame(height: 38).padding(.leading, Self.times + 12)
     }
 
-    /// One line of Coming up or Done today: face, title, how it went and what came of it (Done only), when.
+    /// One line of the timeline: when, which skill, the title, how it went and what came of it (Done only).
     private func line(_ bot: Bot, _ title: String, state: String? = nil, note: String = "", when: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                Face(bot: bot, size: 44, height: 24, dot: false)
-                Text(title).foregroundStyle(t.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 12) {
+                Text(when).font(.ui(size: 14)).foregroundStyle(t.muted).monospacedDigit().multilineTextAlignment(.trailing).lineLimit(2)
+                    .frame(width: Self.times, alignment: .trailing)
+                SkillIcon(bot: bot)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.ui(size: 15, weight: .medium)).foregroundStyle(t.ink).lineLimit(1)
+                    if !note.isEmpty { Text(note).font(.ui(size: 14)).foregroundStyle(t.muted).lineLimit(2).multilineTextAlignment(.leading) }
+                }
+                Spacer(minLength: 8)
                 if let state {
-                    Circle().fill(statusColor(state)).frame(width: 9, height: 9).accessibilityLabel(statusWord(state))
-                }
-                Text(when).foregroundStyle(t.muted).monospacedDigit()
-            }
-            .font(.ui(size: 15))
-            .frame(height: 38)
-                if !note.isEmpty {
-                    Text(note).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(3).multilineTextAlignment(.leading)
-                        .padding(.leading, 55).padding(.bottom, 8)
+                    Label(statusWord(state), systemImage: state == "ok" ? "checkmark" : state == "running" ? "circle.dotted" : "exclamationmark")
+                        .font(.ui(size: 14)).foregroundStyle(state == "ok" ? t.okText : state == "error" ? t.dangerText : t.attentionText).fixedSize()
                 }
             }
+            .padding(.vertical, 6).frame(minHeight: 40)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pointerCursor()
-        .help(note.isEmpty ? title : "\(title)\n\n\(note)")
+        .help(note.isEmpty ? "\(title) · \(bot.name)" : "\(title) · \(bot.name)\n\n\(note)")
     }
 }
 
-/// The ask box: what you type goes to Gork in a new chat, or to the bot you @ (an "@" offers the bots by name).
+/// The ask box: what you type goes to Gork in a new chat, with an "@" to choose the skill.
 private struct AskBox: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    /// The word being typed after an "@", while it's the last thing in the box.
-    private var mention: String? {
-        guard let r = text.range(of: "@", options: .backwards), !text[r.upperBound...].contains(" ") else { return nil }
-        let before = text[..<r.lowerBound]
-        return before.isEmpty || before.last == " " ? String(text[r.upperBound...]) : nil
-    }
-    private var suggestions: [Bot] {
-        guard let q = mention else { return [] }
-        return root.bots.filter { !$0.isMaster && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)) }
-    }
-    /// The bot named with an @ in the text (the longest name wins, so "@Trip Buddy" beats "@Trip"), and the text without it.
-    private var target: (bot: Bot?, rest: String) {
-        let lower = text.lowercased()
-        guard let bot = root.bots.filter({ lower.contains("@" + $0.name.lowercased()) }).max(by: { $0.name.count < $1.name.count }),
-              let r = text.range(of: "@" + bot.name, options: .caseInsensitive) else { return (nil, text) }
-        var rest = text
-        rest.removeSubrange(r)
-        return (bot, rest.replacingOccurrences(of: "  ", with: " "))
-    }
+    private var suggestions: [Bot] { Mention.matches(text, root.skills) }
 
     var body: some View {
-        let to = target.bot ?? root.master
-        let empty = target.rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if let to { Face(bot: to, size: 44, height: 28, dot: false) }
+                AvatarView(size: 44, idle: false).frame(width: 44, height: 28)
                 // Wraps: a one-line field clips the cursor at its right edge once the text is longer than the box.
-                TextField("", text: $text, prompt: Text("Ask Gork, or @ a bot…").foregroundStyle(t.muted), axis: .vertical)
+                TextField("", text: $text, prompt: Text("Ask Gork, or type @ to choose a skill…").foregroundStyle(t.muted), axis: .vertical)
                     .textFieldStyle(.plain).font(.ui(size: 16)).lineLimit(1...8)
                     .focused($focused)
                     .fieldScrollbar(focused).padding(.vertical, 10)
                     .onSubmit { if let b = suggestions.first { pick(b) } else { send() } }
                     .onKeyPress(.tab) { guard let b = suggestions.first else { return .ignored }; pick(b); return .handled }
-                    .accessibilityLabel(to.map { "Ask \($0.name)" } ?? "Ask Gork")
+                    .accessibilityLabel("Ask Gork")
                 Button(action: send) {
                     Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                         .frame(width: 32, height: 32)
@@ -168,49 +156,24 @@ private struct AskBox: View {
             .onTapGesture { focused = true }
             .defaultFocus($focused, true)
             .onAppear { focused = true }
-            .onChange(of: text) { root.asking = to.map { ($0, target.rest.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+            .onChange(of: text) { root.asking = text.trimmingCharacters(in: .whitespacesAndNewlines) }
             .onDisappear { root.asking = nil }
-            if !suggestions.isEmpty {
-                VStack(spacing: 1) {
-                    ForEach(suggestions.prefix(6)) { b in
-                        Button { pick(b) } label: {
-                            Hovering { hover in
-                                HStack(spacing: 8) {
-                                    Face(bot: b, dot: false)
-                                    Text(b.name).font(.ui(size: TextSize.label, weight: .semibold))
-                                    Text(b.role).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 8).frame(height: 32)
-                                .background(hover || b.id == suggestions.first?.id ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                .contentShape(Rectangle())
-                            }
-                        }
-                        .buttonStyle(.plain).pointerCursor()
-                    }
-                }
-                .padding(4)
-                .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
-            }
+            if !suggestions.isEmpty { SkillPicker(skills: suggestions, pick: pick) }
         }
     }
 
-    private func pick(_ bot: Bot) {
-        if let r = text.range(of: "@", options: .backwards) { text.replaceSubrange(r.lowerBound..., with: "@\(bot.name) ") }
-    }
+    private func pick(_ skill: Bot) { text = Mention.complete(text, skill) }
 
-    /// A new chat with the bot, sent and opened.
+    /// A new chat with Gork, sent and opened.
     private func send() {
-        let (bot, rest) = target
-        let ask = rest.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ask.isEmpty, let to = bot ?? root.master else { return }
-        let chat = root.chat(for: to)
+        let ask = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ask.isEmpty, let gork = root.master else { return }
+        let chat = root.chat(for: gork)
         text = ""
         chat.newChat()
         chat.input = ask
         chat.send()
-        root.route(to: to)
+        root.route(to: gork)
     }
 }
 
@@ -226,7 +189,7 @@ private struct NeedsYou: View {
         let detail = ask.kind == nil && !ask.reason.isEmpty ? "\(ask.bot_name) · \(ask.reason)" : ask.bot_name
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 11) {
-                if let b = root.bot(ask.bot_id) { Face(bot: b, size: 44, height: 28, dot: false) }
+                if let b = root.bot(ask.bot_id) { SkillIcon(bot: b, size: 28) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.ui(size: 15, weight: .semibold)).lineLimit(2)
                     Text(detail).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(1)
@@ -234,8 +197,8 @@ private struct NeedsYou: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                if ask.kind == "question" {
-                    Button("Answer") { open() }.buttonStyle(PrimaryButton(height: 30))
+                if ask.kind == "question" || ask.kind == "skill" { // a drafted skill is read before it's saved
+                    Button(ask.kind == "skill" ? "Look it over" : "Answer") { open() }.buttonStyle(PrimaryButton(height: 30))
                 } else {
                     ApprovalButtons(id: ask.id, kind: ask.kind, height: 30, short: true).id(ask.id)
                 }
@@ -243,8 +206,8 @@ private struct NeedsYou: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1.5))
+        .background(t.warn, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .pointerCursor()
@@ -256,7 +219,7 @@ private struct NeedsYou: View {
     private func open() { root.open(bot: ask.bot_id, conversation: ask.conversation_id) }
 }
 
-/// A bot at work on something you handed it or a task that came due: what, who, its latest step. Stop for task runs.
+/// A skill at work on something you asked or a task that came due: what, who, its latest step. Stop for task runs.
 private struct RunningRow: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -267,7 +230,7 @@ private struct RunningRow: View {
         let bot = live.bot.flatMap(root.bot)
         let step = live.steps.last { $0.status == "running" }?.label ?? (live.text.isEmpty ? "Thinking…" : "Writing…")
         HStack(spacing: 10) {
-            if let bot { Face(bot: bot, size: 44, height: 28) }
+            if let bot { SkillIcon(bot: bot, size: 28) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(live.task).font(.ui(size: 15, weight: .semibold)).lineLimit(1)
                 Text("\(bot?.name ?? "") · \(step)").font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(1)

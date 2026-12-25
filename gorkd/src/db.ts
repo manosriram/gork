@@ -30,6 +30,22 @@ export const CHARACTERS = [
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "google", "phone", "photos", "tools", "swiggy"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
+/** The colours a skill (a bot, in the apps' words) can wear, in the order new ones get them. The Mac app has their hexes (SkillIcon.swift).
+ *  Blue is Gork's, yellow means "needs you", teal-green "on or done" and red "failed", so none of those is here. */
+export const COLORS = ["purple", "orange", "green", "magenta", "brown", "plum", "olive", "slate", "grape", "charcoal"] as const;
+export const ICONS = ["mail", "calendar", "globe", "bag", "card", "bell", "server", "folder", "doc", "phone", "photo", "wrench", "food", "chart", "heart", "book", "code", "spark"] as const;
+const STARTER_COLORS: Record<string, string> = { mail: "purple", homelab: "orange", android: "green", planner: "brown", concierge: "plum" };
+
+/** The first colour nobody wears; once all are taken, the least worn. */
+export function nextColor(used: string[]): string {
+  const n = (c: string) => used.filter((u) => u === c).length;
+  return COLORS.reduce((a, b) => (n(b) < n(a) ? b : a));
+}
+/** An icon for a skill that has none picked, from its most telling tool. */
+export function iconFor(skills: string[]): string {
+  const by = { swiggy: "food", payments: "bag", photos: "photo", machines: "server", phone: "phone", email: "mail", files: "folder", google: "doc", calendar: "calendar", browser: "globe", tools: "wrench", reminders: "bell" };
+  return Object.entries(by).find(([k]) => skills.includes(k))?.[1] ?? "spark";
+}
 
 /** A saved card as everyone but the payment step sees it: no number, no CVC. */
 export type Card = { id: number; label: string; brand: string; last4: string; exp: string };
@@ -47,6 +63,12 @@ export type Bot = {
   /** Run everything without asking (key files excepted). */
   auto_mode: boolean;
   model: string | null;
+  /** What Gork uses it for, in a few words. Empty: the apps take it from the persona. */
+  use_for: string;
+  /** Off: Gork never uses it, its chats take no messages and its task runs fail. */
+  enabled: boolean;
+  color: string;
+  icon: string;
   is_master: number;
   created_at: string;
 };
@@ -78,7 +100,8 @@ export type Message = {
   plan?: PlanStep[];
   created_at: string;
 };
-export type BotInput = Omit<Bot, "id" | "is_master" | "created_at">;
+type Look = "use_for" | "enabled" | "color" | "icon"; // filled in by createBot when left out
+export type BotInput = Omit<Bot, "id" | "is_master" | "created_at" | Look> & Partial<Pick<Bot, Look>>;
 
 const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
 Be brief and friendly. When you can't do something yet, say what you would do and what the user needs to connect.`;
@@ -122,7 +145,7 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
     if (body.tone.toUpperCase() === GORK_TONE) return "light blue is Gork's own colour: pick another";
     out.tone = body.tone;
   }
-  for (const [k, list] of [["shape", SHAPES], ["mood", MOODS], ["character", CHARACTERS], ["autonomy", AUTONOMY]] as const) {
+  for (const [k, list] of [["shape", SHAPES], ["mood", MOODS], ["character", CHARACTERS], ["autonomy", AUTONOMY], ["color", COLORS], ["icon", ICONS]] as const) {
     if (!has(k)) continue;
     if (!oneOf(k, list)) return `${k} must be one of: ${list.join(", ")}`;
     out[k] = body[k];
@@ -130,6 +153,14 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
   if (has("auto_mode")) {
     if (typeof body.auto_mode !== "boolean") return "auto_mode must be true or false";
     out.auto_mode = body.auto_mode;
+  }
+  if (has("enabled")) {
+    if (typeof body.enabled !== "boolean") return "enabled must be true or false";
+    out.enabled = body.enabled;
+  }
+  if (has("use_for")) {
+    if (typeof body.use_for !== "string" || body.use_for.length > 120) return "use_for must be at most 120 characters";
+    out.use_for = body.use_for.trim();
   }
   if (has("skills")) {
     if (!Array.isArray(body.skills) || !body.skills.every((s: unknown) => SKILLS.includes(s as any))) return `skills must be a list from: ${SKILLS.join(", ")}`;
@@ -188,6 +219,10 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("bots", "skills", "TEXT NOT NULL DEFAULT '[]'");
   addColumn("bots", "autonomy", "TEXT NOT NULL DEFAULT 'auto'");
   addColumn("messages", "meta", "TEXT");
+  addColumn("bots", "use_for", "TEXT NOT NULL DEFAULT ''");
+  addColumn("bots", "enabled", "INTEGER NOT NULL DEFAULT 1");
+  addColumn("bots", "color", "TEXT NOT NULL DEFAULT ''");
+  addColumn("bots", "icon", "TEXT NOT NULL DEFAULT ''"); // empty: iconFor its tools
   addColumn("bots", "auto_mode", "INTEGER NOT NULL DEFAULT 0");
   addColumn("tasks", "conversation_id", "INTEGER"); // the chat a task was made in
   addColumn("task_runs", "message_id", "INTEGER"); // where a run starts in its chat
@@ -226,6 +261,12 @@ export function openDb(path: string, { starters = false } = {}) {
     for (const [id, name, persona, tone, shape, mood, skills] of STARTER_BOTS) seed.run(id, name, persona, tone, shape, mood, STARTER_BLOCKS[id] ?? "block_cube", JSON.stringify(skills));
   }
 
+  // Bots from before skills had colours get one each, once. Starter bots get their own; the rest the next free one.
+  const worn = () => (db.query("SELECT color FROM bots WHERE is_master = 0").all() as { color: string }[]).map((r) => r.color);
+  const plain = (db.query("SELECT id FROM bots WHERE is_master = 0 AND color = '' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
+  for (const id of plain.sort((a, b) => Number(b in STARTER_COLORS) - Number(a in STARTER_COLORS)))
+    db.run("UPDATE bots SET color = ? WHERE id = ?", [STARTER_COLORS[id] ?? nextColor(worn()), id]);
+
   // Avatars are cubes: move every bot that isn't wearing one onto one, once. Starter bots get their own; the rest take turns.
   const style = db.query("SELECT value FROM settings WHERE key = 'avatar_style'").get() as { value: string } | null;
   if (style?.value !== "cube") {
@@ -243,7 +284,10 @@ export function openDb(path: string, { starters = false } = {}) {
   db.run("UPDATE bots SET character = ? WHERE is_master = 0 AND character = ?", [OLD_GORK_BLOCK, GORK_BLOCK]);
   db.run("UPDATE bots SET character = ? WHERE is_master = 1 AND character != ?", [GORK_BLOCK, GORK_BLOCK]);
 
-  const toBot = (r: any): Bot => ({ ...r, skills: JSON.parse(r.skills), auto_mode: !!r.auto_mode });
+  const toBot = (r: any): Bot => {
+    const skills = JSON.parse(r.skills);
+    return { ...r, skills, auto_mode: !!r.auto_mode, enabled: !!r.enabled, icon: r.icon || iconFor(skills) };
+  };
   const toMessage = (r: any): Message => {
     const { meta, ...m } = r;
     return meta ? { ...m, ...JSON.parse(meta) } : m;
@@ -262,15 +306,15 @@ export function openDb(path: string, { starters = false } = {}) {
       let id = slug;
       for (let n = 2; bot(id); n++) id = `${slug}-${n}`;
       db.run(
-        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.auto_mode ? 1 : 0, b.model],
+        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model, use_for, enabled, color, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.auto_mode ? 1 : 0, b.model, b.use_for ?? "", b.enabled === false ? 0 : 1, b.color ?? nextColor(worn()), b.icon ?? ""],
       );
       return bot(id)!;
     },
     updateBot: (id: string, b: Partial<BotInput>) => {
       for (const [k, v] of Object.entries(b)) {
         // k comes from validateBot's fixed key list, never from the request directly
-        db.run(`UPDATE bots SET ${k} = ? WHERE id = ?`, [k === "skills" ? JSON.stringify(v) : k === "auto_mode" ? (v ? 1 : 0) : (v as any), id]);
+        db.run(`UPDATE bots SET ${k} = ? WHERE id = ?`, [k === "skills" ? JSON.stringify(v) : typeof v === "boolean" ? (v ? 1 : 0) : (v as any), id]);
       }
       return bot(id)!;
     },

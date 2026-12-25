@@ -247,6 +247,15 @@ test("bot create / update / delete with validation", async () => {
   expect((await call("/bots/trip-buddy", "PUT", { tone: "#98c6f5" })).status).toBe(400); // light blue is Gork's
   expect((await call("/bots/gork", "PUT", { tone: "#98c6f5", character: "block_gork", mood: "wink" })).status).toBe(200); // the editor sends Gork's own avatar back
 
+  // Off: its chats refuse messages, and Gork can't be turned off.
+  expect((await call("/bots/trip-buddy", "PUT", { enabled: "no" })).status).toBe(400);
+  expect(await (await call("/bots/trip-buddy", "PUT", { enabled: false, use_for: " Trips ", color: "plum", icon: "globe" })).json()).toMatchObject({ enabled: false, use_for: "Trips", color: "plum", icon: "globe" });
+  expect((await call("/bots/trip-buddy", "PUT", { color: "yellow" })).status).toBe(400); // yellow means "needs you"
+  const chat = await (await call("/bots/trip-buddy/conversations", "POST")).json();
+  expect((await call(`/conversations/${chat.id}/messages`, "POST", { content: "hi" })).status).toBe(409);
+  expect(await (await call("/bots/gork", "PUT", { enabled: false })).json()).toMatchObject({ enabled: true });
+  expect((await call("/memory", "POST", { text: "" })).status).toBe(400);
+
   expect((await call("/bots/gork", "DELETE")).status).toBe(400);
   expect((await call("/bots/trip-buddy", "DELETE")).status).toBe(200);
   expect((await call("/bots/trip-buddy")).status).toBe(404);
@@ -546,7 +555,7 @@ test("a bot is drafted from one line: only known skills, a safe independence, no
   const before = db.bots().length;
   const r = await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "plans my weekend trips" }) });
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ name: "Trip Buddy", persona: "You are Trip Buddy. You plan weekend trips.", skills: ["browser", "payments"], autonomy: "balanced" });
+  expect(await r.json()).toEqual({ name: "Trip Buddy", persona: "You are Trip Buddy. You plan weekend trips.", use_for: "", icon: "bag", skills: ["browser", "payments"], autonomy: "balanced" });
   expect(calls.at(-1)!.tools).toBe("");
   expect(db.bots().length).toBe(before);
   expect((await fetch(`${base}/bots/draft`, { method: "POST", body: JSON.stringify({ idea: "  " }) })).status).toBe(400);

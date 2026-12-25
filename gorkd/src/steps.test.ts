@@ -13,7 +13,7 @@ test("tool calls read as plain words, before and after", () => {
   expect(stepLabel(call("email_search", { account: "me@x.com", query: "invoice" }), bots, "[me@x.com uid 1] a\n[me@x.com uid 2] b")).toEqual({ label: "Searched me@x.com for “invoice”", detail: "2 messages" });
   expect(stepLabel(call("email_read", { account: "me@x.com", uid: 3 }), bots, "From: Ann <a@x.com>\nTo: me\nSubject: Lunch?\n\nhi")).toEqual({ label: "Read “Lunch?”", detail: "Ann <a@x.com>" });
   expect(stepLabel(call("email_send", { to: ["a@x.com"] }), bots, "The user did not approve sending this email")).toEqual({ label: "Didn't send email to a@x.com", detail: "You said no" });
-  expect(stepLabel(call("delegate", { bot: "homelab" }), bots).label).toBe("Asking Homelab");
+  expect(stepLabel(call("delegate", { bot: "homelab" }), bots).label).toBe("Using Homelab");
   expect(stepLabel(call("shell", { command: "df -h", reason: "Check disk space" }), bots, "Error: boom")).toEqual({ label: "Check disk space", detail: "boom" });
 });
 
@@ -110,7 +110,7 @@ test("Gork can't hand a browser job to a bot without the browser skill", async (
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "book tickets");
   await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
-  expect(results[0]).toContain("Concierge can't do this: it doesn't have the browser skill");
+  expect(results[0]).toContain("Concierge can't do this: it doesn't have the browser tool");
   expect(db.conversations("concierge")).toHaveLength(0); // nothing was handed over
 });
 
