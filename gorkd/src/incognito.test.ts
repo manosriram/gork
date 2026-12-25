@@ -49,12 +49,14 @@ test("erasing an incognito chat deletes its files and zeroes the rows on disk", 
   const up = saveUpload("notes.txt", new TextEncoder().encode("secret pineapple plans"), "text/plain") as { url: string; name: string; size: number };
   const at = fileAt(up.url)!;
   expect(existsSync(at.path + ".gork.txt")).toBe(true);
+  await Bun.write(at.path + ".gork.jpg", "the small copy made of a picture for the model");
   const inc = db.createConversation("gork", "New chat", true);
   db.addMessage(inc.id, "user", "secret pineapple plans", { files: [up] });
 
   expect(eraseChat(db, inc.id)).toBe(true);
   expect(existsSync(at.path)).toBe(false);
   expect(existsSync(at.path + ".gork.txt")).toBe(false);
+  expect(existsSync(at.path + ".gork.jpg")).toBe(false);
   // secure_delete and the WAL checkpoint leave no copy of the text in the database file.
   for (const f of [path, path + "-wal"]) if (existsSync(f)) expect(Buffer.from(await Bun.file(f).arrayBuffer()).includes("pineapple")).toBe(false);
 });

@@ -85,7 +85,7 @@ export function eraseChat(db: Db, id: number, ordinary = false) {
   if (!gone) return false;
   for (const url of gone.files) {
     const f = fileAt(url);
-    if (f) for (const path of [f.path, f.path + ".gork.txt"]) rmSync(path, { force: true });
+    if (f) for (const path of [f.path, f.path + ".gork.txt", f.path + ".gork.jpg"]) rmSync(path, { force: true });
   }
   for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); }
   return true;
