@@ -4,7 +4,7 @@ import { openDb } from "./db";
 import type { ChatFn } from "./llm";
 import { createServer } from "./main";
 import { running } from "./shell";
-import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, nextCron, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
+import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, nextCron, runResult, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
 
 const inAnHour = () => {
   const d = new Date(Date.now() + 3_600_000);
@@ -333,3 +333,18 @@ test("tasks are changed, paused, resumed and run now in place, not cancelled and
   expect(runTaskTool(db, gork, tool("task_history", { id })).result).toContain("ok · 3 new mails");
 });
 
+
+test("a run's outcome and result line come from the bot's own last word, and the chat keeps the reply without it", async () => {
+  expect(runResult("no verdict here")).toBeNull();
+  expect(runResult("Hi\n**RESULT:** done — all 3 updated.")).toEqual({ outcome: null, line: "all 3 updated.", rest: "Hi" });
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  let text = "";
+  const sched = createScheduler(db, async (_bot, id) => { db.addMessage(id, "assistant", text); return { text }; });
+  const t = store.create({ bot_id: "homelab", title: "Refresh", prompt: "Refresh tags", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: null });
+  const run = async (reply: string) => { text = reply; const r = (await sched.execute(t))!; return [r.status, r.outcome, r.summary, db.messages(r.conversation_id!).at(-1)!.content]; };
+  expect(await run("I'll start by checking.\n\nRESULT: failed — No access to the manifests.")).toEqual(["ok", "failed", "No access to the manifests.", "I'll start by checking."]);
+  expect(await run("RESULT: partly - 2 of 3 updated")).toEqual(["ok", "partly", "2 of 3 updated", "2 of 3 updated"]);
+  expect(await run("Just a reply")).toEqual(["ok", null, "Just a reply", "Just a reply"]);
+  expect(store.task(t.id)!.next_run_at).toBeNull(); // saying it couldn't isn't a crash: no retry
+});

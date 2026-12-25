@@ -27,6 +27,7 @@ export type TaskRun = {
   started_at: number;
   finished_at: number | null;
   status: "running" | "ok" | "error";
+  outcome?: "partly" | "failed" | null; // the run finished (status ok) but its bot says the job isn't done, or only part of it
   summary: string;
   conversation_id: number | null;
   message_id?: number | null; // where in that chat it starts: the app scrolls there
@@ -44,6 +45,7 @@ export type GorkEvent =
   | { type: "approval_done"; id: string; approved: boolean }
   | { type: "google_changed" }
   | { type: "integrations_changed" }
+  | { type: "chats_changed" } // a chat got its short title, was renamed or deleted
   // A UPI payment to make in a UPI app (the phone opens it from a notification), and when it's over.
   | { type: "upi_pay"; id: string; url: string; amount: string; conversation_id: number }
   | { type: "upi_done"; id: string }
@@ -318,11 +320,25 @@ const watchPrompt = (t: Task) => {
   ].join("\n");
 };
 
-/** What a run's bot is told: the task, and that no one is there to ask. */
+/** How a run came out: the bot ends its reply with "RESULT: done — …" (or partly, failed). `rest` is the reply without that line. */
+export function runResult(text: string): { outcome: "partly" | "failed" | null; line: string; rest: string } | null {
+  const m = [...text.matchAll(/^[*_ ]*RESULT:?[*_ ]*(done|partly|failed)\b[*_]*[ \t—–:-]*(.*)$/gim)].at(-1);
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  return {
+    outcome: word === "done" ? null : (word as "partly" | "failed"),
+    line: m[2].replace(/[*_ ]+$/, "").slice(0, 300),
+    rest: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim(),
+  };
+}
+
+/** What a run's bot is told: the task, and that no one is there to ask.
+ *  The Mac app folds this message away by its first and last lines (Message.runPrompt in API.swift). */
 export function runPrompt(t: Task): string {
   return [
     t.condition ? watchPrompt(t) : `Scheduled task "${t.title}":\n${t.prompt}`,
     "No one is watching this run, and you have the user's OK for everything it needs: don't stop to ask, finish the job. When a choice comes up, pick sensibly, and say in your reply what you picked and why.",
+    t.condition ? "" : 'End your reply with one line, "RESULT: done — <what came of it, in one plain sentence>". Write "partly" instead of "done" if some of the job didn\'t get done, or "failed" if you couldn\'t do it or stopped before doing it.',
   ].filter(Boolean).join("\n\n");
 }
 
@@ -380,7 +396,7 @@ export function runTaskTool(db: Db, bot: Bot, call: ToolCall, conversationId?: n
       case "task_history": {
         const runs = store.runs(t.id, Math.min(30, Math.max(1, Number(args.limit) || 10)));
         if (!runs.length) return { result: `#${t.id} "${t.title}" hasn't run yet.${t.next_run_at ? ` Next: ${fmtTime(t.next_run_at)}.` : ""}` };
-        return { result: [`#${t.id} "${t.title}", newest first:`, ...runs.map((r) => `${fmtTime(r.started_at)} · ${r.status === "ok" ? (r.quiet ? "ok, nothing new" : "ok") : r.status}${r.summary ? ` · ${r.summary.replace(/\s+/g, " ").slice(0, 200)}` : ""}`)].join("\n") };
+        return { result: [`#${t.id} "${t.title}", newest first:`, ...runs.map((r) => `${fmtTime(r.started_at)} · ${r.status === "ok" ? (r.quiet ? "ok, nothing new" : r.outcome ?? "ok") : r.status}${r.summary ? ` · ${r.summary.replace(/\s+/g, " ").slice(0, 200)}` : ""}`)].join("\n") };
       }
     }
     // update_task
@@ -466,6 +482,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
       messageId = db.addMessage(conversationId, "user", runPrompt(t)).id;
     }
     let quiet = 0;
+    let outcome: TaskRun["outcome"] = null;
     let run = q
       .query("INSERT INTO task_runs (task_id, started_at, status, conversation_id, message_id) VALUES (?, ?, 'running', ?, ?) RETURNING *")
       .get(t.id, Date.now(), conversationId, messageId) as TaskRun;
@@ -478,6 +495,13 @@ export function createScheduler(db: Db, runBot: RunBot) {
         if (out.error) status = "error";
         // ponytail: a stop is saved as an error (the table's CHECK allows no other status); it isn't retried.
         if (out.stopped) { status = "error"; summary = "Stopped by you." }
+        // The history and the notification get the bot's own last word on how it went; the chat keeps the reply without it.
+        const res = !t.condition && status === "ok" ? runResult(out.text) : null;
+        if (res) {
+          outcome = res.outcome;
+          summary = res.line || res.rest || summary;
+          q.run("UPDATE messages SET content = ? WHERE conversation_id = ? AND role = 'assistant' AND content = ?", [res.rest || res.line || out.text, conversationId, out.text]);
+        }
         // A watch tells the user only when its condition comes true, or what it finds changes while it's true.
         const v = t.condition && status === "ok" ? watchVerdict(out.text) : null;
         if (v) {
@@ -500,8 +524,8 @@ export function createScheduler(db: Db, runBot: RunBot) {
       running.delete(t.id);
     }
     run = q
-      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ? WHERE id = ? RETURNING *")
-      .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, run.id) as TaskRun;
+      .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ?, outcome = ? WHERE id = ? RETURNING *")
+      .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, outcome, run.id) as TaskRun;
     if (status === "error" && summary !== "Stopped by you.") scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });
