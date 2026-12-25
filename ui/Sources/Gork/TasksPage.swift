@@ -19,12 +19,18 @@ private func duration(_ run: TaskRun) -> String? {
     return s < 60 ? "\(s) s" : "\(s / 60) m \(String(format: "%02d", s % 60)) s"
 }
 
-private func statusColor(_ status: String) -> Color {
+func statusColor(_ status: String) -> Color {
     switch status {
     case "ok": Theme.ok
+    case "partial": Theme.attention
     case "error": Theme.danger
     default: Color(hex: "#8A8A93")
     }
+}
+
+/// The same in words, for VoiceOver and tooltips: colour alone doesn't say it.
+func statusWord(_ status: String) -> String {
+    switch status { case "ok": "Done"; case "partial": "Not all done"; case "error": "Failed"; default: "Running" }
 }
 
 // MARK: - Model
@@ -180,6 +186,7 @@ struct TasksPage: View {
     private func newTask() {
         guard let gork = root.master else { return }
         let chat = root.chat(for: gork)
+        chat.newChat()
         if chat.input.isEmpty { chat.input = "Every " }
         root.route(to: gork)
     }
@@ -241,9 +248,9 @@ struct TasksPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let last = task.last, last.status != "running" {
-                Circle().fill(last.status == "ok" ? Theme.ok : Theme.danger).frame(width: 7, height: 7)
-                    .help(last.status == "ok" ? "Last run went fine" : "Last run failed")
-                    .accessibilityLabel(last.status == "ok" ? "Last run OK" : "Last run failed")
+                Circle().fill(statusColor(last.state)).frame(width: 7, height: 7)
+                    .help("Last run: \(statusWord(last.state).lowercased())")
+                    .accessibilityLabel("Last run: \(statusWord(last.state).lowercased())")
             }
             Text(next(task)).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize()
             if !task.finished {
@@ -347,7 +354,7 @@ struct TasksPage: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Circle().fill(statusColor(run.status)).frame(width: 7, height: 7)
+                Circle().fill(statusColor(run.state)).frame(width: 7, height: 7).accessibilityLabel(statusWord(run.state))
                 Text(friendlyTime(date(run.started_at))).foregroundStyle(t.ink).fixedSize()
                 Text(note).foregroundStyle(t.muted).lineLimit(1)
                 Spacer(minLength: 0)
@@ -360,7 +367,7 @@ struct TasksPage: View {
         .buttonStyle(.plain)
         .pointerCursor()
         .disabled(run.conversation_id == nil)
-        .help(run.status == "running" ? "" : MarkdownBlock.plain(run.summary) + (duration(run).map { "\n\nTook \($0)." } ?? ""))
+        .help(run.status == "running" ? "" : (run.state == "partial" ? "Not all done. " : "") + MarkdownBlock.plain(run.summary) + (duration(run).map { "\n\nTook \($0)." } ?? ""))
     }
 }
 

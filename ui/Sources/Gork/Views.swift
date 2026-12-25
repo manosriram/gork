@@ -42,29 +42,54 @@ final class ChatModel: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var current: Int?
     @Published var messages: [Message] = []
-    @Published var streaming = ""
+    /// A reply being written. Each chat has its own, so chats with the same bot don't wait for each other.
+    struct LiveReply {
+        /// The row it's drawn in; nil once it's saved, when its message takes that row over (`rowIDs`).
+        var row: Int?
+        var streaming = ""
+        var live: [LiveDelegation] = []
+        var tasks: [TaskCard] = []
+        var shell: [ShellCard] = []
+        var steps: [Step] = []
+        var plan: [PlanStep] = []
+        var startedAt = Date()
+    }
+    /// What's typed in a chat but not sent: it stays with that chat. `uploading`: files still on their way.
+    struct Draft { var text = ""; var files: [FileRef] = []; var uploading = 0 }
+
+    // All keyed by chat. A new chat has no id until its first message, so it goes by a number below zero (see `key`).
+    @Published private var replies: [Int: LiveReply] = [:]
+    @Published private var drafts: [Int: Draft] = [:]
+    @Published private var errors: [Int: String] = [:]
+    /// A follow-up written while the chat's reply is going: sent when that's done.
+    @Published private var queued: [Int: Draft] = [:]
+    private var unsaved = -1
+    /// Where a new chat went once it got its id, for an upload that started before.
+    private var became: [Int: Int] = [:]
+    private var key: Int { current ?? unsaved }
+
+    var reply: LiveReply? { replies[key] }
+    var replying: Bool { reply != nil }
+    func isReplying(_ chat: Int) -> Bool { replies[chat] != nil }
+    var waiting: Draft? { queued[key] }
+    var input: String { get { drafts[key]?.text ?? "" } set { drafts[key, default: Draft()].text = newValue } }
+    var attachments: [FileRef] { get { drafts[key]?.files ?? [] } set { drafts[key, default: Draft()].files = newValue } }
+    var uploading: Int { drafts[key]?.uploading ?? 0 }
+    var error: String? { get { errors[key] } set { errors[key] = newValue } }
+
     /// Streamed text not shown yet: added to `streaming` at most every 66 ms, so a fast model doesn't relayout the chat per chunk.
-    private var pendingText = ""
-    private var flushing = false
-    private func addStreamed(_ d: String) {
-        pendingText += d
-        guard !flushing else { return }
-        flushing = true
-        Task { try? await Task.sleep(for: .milliseconds(66)); flushStreamed() }
+    private var pendingText: [Int: String] = [:]
+    private var flushing: Set<Int> = []
+    private func addStreamed(_ d: String, _ chat: Int) {
+        pendingText[chat, default: ""] += d
+        guard flushing.insert(chat).inserted else { return }
+        Task { try? await Task.sleep(for: .milliseconds(66)); flushStreamed(chat) }
     }
-    private func flushStreamed() {
-        flushing = false
-        if !pendingText.isEmpty { streaming += pendingText; pendingText = "" }
+    private func flushStreamed(_ chat: Int) {
+        flushing.remove(chat)
+        if let p = pendingText.removeValue(forKey: chat) { replies[chat]?.streaming += p }
     }
-    @Published var live: [LiveDelegation] = []
-    @Published var liveTasks: [TaskCard] = []
-    @Published var liveShell: [ShellCard] = []
-    @Published var liveSteps: [Step] = []
-    @Published var livePlan: [PlanStep] = []
-    @Published var startedAt: Date?
-    /// The row the reply in progress is drawn in; nil once it's saved. Its message then keeps that row (`rowIDs`):
-    /// a new one would have to be measured again, which blinks and moves the chat.
-    @Published private(set) var liveRow: Int?
+    /// The row each saved reply was written in, which it keeps: a new one would have to be measured again, which blinks and moves the chat.
     private(set) var rowIDs: [Int: Int] = [:]
     /// The question being answered: the chat holds still with it at the top while the reply grows below.
     @Published private(set) var turn: Int?
@@ -74,18 +99,8 @@ final class ChatModel: ObservableObject {
     @Published var page: BrowserLive?
     /// The chat the page showed up in: a helper's page has the helper's conversation id, but belongs here.
     var pageChat: Int?
-    @Published var sending = false
-    /// The chat the reply in progress belongs to. You can open another one while it goes on.
-    @Published private var sendingChat: Int?
-    /// The reply in progress belongs to the chat on screen.
-    var replying: Bool { sending && sendingChat == current }
     /// Goes up whenever another chat is asked for, so a slow answer for the one before it is dropped.
     private var visit = 0
-    @Published var input = ""
-    @Published var error: String?
-    /// Files waiting to go with the next message, and how many are still uploading.
-    @Published var attachments: [FileRef] = []
-    @Published var uploading = 0
 
     init(bot: Bot) { self.bot = bot }
 
@@ -96,26 +111,38 @@ final class ChatModel: ObservableObject {
     private func leaveIncognito() {
         guard incognito else { return }
         if let id = current { Incognito.shared.erase(id) }
+        drafts[key] = nil; queued[key] = nil // nothing typed there may turn up, or be sent, elsewhere
         incognito = false
     }
 
     /// A new chat, incognito or not.
     func toggleIncognito() { let on = !incognito; newChat(); incognito = on }
 
-    var title: String { incognito ? "Incognito chat" : conversations.first(where: { $0.id == current })?.title ?? "New chat" }
+    /// The chat on screen, or the one about to be. No name while that isn't known yet: "New chat" would be wrong.
+    var title: String {
+        if incognito { return "Incognito chat" }
+        guard let id = root?.pendingConversation ?? opening ?? current else { return loading ? "" : "New chat" }
+        return root?.titles[id] ?? conversations.first { $0.id == id }?.title ?? ""
+    }
 
     /// False until the first load finishes: an unloaded chat isn't an empty one.
     @Published var loaded = false
+    /// A saved chat being fetched.
+    @Published private var opening: Int?
+    /// You asked for a new chat: loading the list doesn't open the latest one over it.
+    private var wantsNew = false
+    var loading: Bool { root?.pendingConversation != nil || opening != nil || (!loaded && !wantsNew) }
 
     func load(prefer: Int? = nil) async {
         defer { loaded = true }
         let mine = visit
+        opening = prefer
         do {
             conversations = try await API.get("api/bots/\(bot.id)/conversations")
             guard mine == visit else { return } // you opened or started another chat meanwhile
-            if let id = prefer ?? (incognito ? nil : conversations.first?.id) { await open(id) }
+            if let id = prefer ?? (incognito || wantsNew ? nil : conversations.first?.id) { await open(id) }
         } catch {
-            if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
+            if mine == visit { opening = nil; if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 
@@ -128,6 +155,8 @@ final class ChatModel: ObservableObject {
         if id != current { leaveIncognito() }
         visit += 1
         let mine = visit
+        opening = id
+        defer { if mine == visit { opening = nil } }
         do {
             let latest: [Message] = try await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)")
             guard mine == visit else { return }
@@ -135,10 +164,14 @@ final class ChatModel: ObservableObject {
             ending = nil
             messages = latest
             hasOlder = messages.count == Self.pageSize
-            if current != id { page = nil; turn = nil }
-            if let h = root?.helperLive[id], h.after == nil { turn = latest.last { $0.role == "user" }?.id }
+            error = nil // the chat being left (or reloaded) is done with its error; one from a reply in `id` still shows
+            wantsNew = false
+            let came = current != id
+            if came { page = nil; turn = nil }
+            if replies[id] != nil || root?.helperLive[id].map({ $0.after == nil }) == true { turn = latest.last { $0.role == "user" }?.id }
             current = id
-            error = nil
+            // A task's run reads from the top of what it found, not from its last lines.
+            if came, latest.count == 2, latest[0].runPrompt != nil { scrollTarget = latest[0].id }
         } catch {
             if mine == visit { ending = nil }
             if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
@@ -173,6 +206,10 @@ final class ChatModel: ObservableObject {
     func newChat() {
         visit += 1
         leaveIncognito()
+        opening = nil
+        wantsNew = true
+        // Pressed again on a new chat: keep what's typed there. After one that's being sent or was used, a fresh one.
+        if current != nil || replying { unsaved -= 1 }
         current = nil
         turn = nil
         ending = nil
@@ -184,110 +221,139 @@ final class ChatModel: ObservableObject {
 
     func attach(_ urls: [URL]) {
         for url in urls {
-            uploading += 1
+            let k = key
+            drafts[k, default: Draft()].uploading += 1
             Task {
-                defer { uploading -= 1 }
-                do { attachments.append(try await API.upload(url)) }
-                catch { self.error = "Couldn't attach \(url.lastPathComponent): \(error.localizedDescription)" }
+                var file: FileRef?, failed: String?
+                do { file = try await API.upload(url) } catch { failed = "Couldn't attach \(url.lastPathComponent): \(error.localizedDescription)" }
+                let k = became[k] ?? k
+                drafts[k]?.uploading -= 1
+                if let file { drafts[k]?.files.append(file) }
+                if let failed { errors[k] = failed }
             }
         }
     }
 
+    /// The chat is busy with a reply: this app's, or the Quick Bar's.
+    private func busy(_ chat: Int) -> Bool { replies[chat] != nil || root?.helperLive[chat]?.quick == true }
+
+    /// Sends what's typed, or keeps it for when the reply in progress is done.
     func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty, uploading == 0, !sending else { return }
-        let files = attachments
-        attachments = []
-        input = ""
+        guard !text.isEmpty || !attachments.isEmpty, uploading == 0 else { return }
+        let d = Draft(text: text, files: attachments)
+        drafts[key] = nil
         error = nil
-        sending = true
-        sendingChat = current
-        streaming = ""
+        if busy(key) { queued[key] = queued[key].map { Self.join($0, d) } ?? d } else { post(d, to: key) }
+    }
+
+    /// Asks again what a reply answered.
+    func retry(_ m: Message) {
+        let d = Draft(text: m.content, files: m.files ?? [])
+        if !busy(key) { error = nil; post(d, to: key) }
+    }
+
+    private static func join(_ a: Draft, _ b: Draft) -> Draft {
+        Draft(text: [a.text, b.text].filter { !$0.isEmpty }.joined(separator: "\n"), files: a.files + b.files, uploading: b.uploading)
+    }
+
+    /// Puts a message that didn't go back in the chat's box, ahead of anything typed since.
+    private func giveBack(_ d: Draft, _ chat: Int) { drafts[chat] = Self.join(d, drafts[chat] ?? Draft()) }
+
+    func unqueue() { if let d = queued.removeValue(forKey: key) { giveBack(d, key) } }
+
+    /// The chat's reply is over: send the follow-up that waited for it.
+    func sendQueued(_ chat: Int) {
+        guard !busy(chat), let d = queued.removeValue(forKey: chat) else { return }
+        post(d, to: chat)
+    }
+
+    /// Sends `d` to a chat and follows the reply. `key` below zero: a new chat, made here.
+    private func post(_ d: Draft, to key: Int) {
         let row = RootModel.newRow()
-        liveRow = row
+        replies[key] = LiveReply(row: row)
         // A helper is still writing here: its reply stays under its own question, above this one.
-        if let current, let h = root?.helperLive[current], h.after == nil {
-            root?.helperLive[current]?.after = messages.last?.id
-            root?.helperLive[current]?.held = h.message
+        if key == current, let h = root?.helperLive[key], h.after == nil {
+            root?.helperLive[key]?.after = messages.last?.id
+            root?.helperLive[key]?.held = h.message
         }
-        startedAt = Date()
-        let mine = visit, secret = incognito
-        var delivered = false
-        root?.setWorking(bot.id, "chat", true)
+        let mine = visit, secret = incognito && key == self.key // a waiting message goes out whatever is on screen
+        let name = String((d.text.isEmpty ? d.files.map(\.name).joined(separator: ", ") : d.text).prefix(60))
+        var delivered = false, answer: Message?, failed: String?
+        root?.setWorking(bot.id, "chat:\(key)", true)
         Task {
+            var chat = key
             defer {
-                pendingText = ""
-                sending = false
-                sendingChat = nil
-                liveRow = nil
-                startedAt = nil
-                liveSteps = []
-                livePlan = []
-                streaming = ""
+                let live = replies[chat]?.live ?? []
+                pendingText[chat] = nil
+                replies[chat] = nil
                 root?.unfollow(live)
-                live = []
-                liveTasks = []
-                liveShell = []
-                root?.setWorking(bot.id, "chat", false)
+                root?.chatRuns[chat] = nil
+                root?.setWorking(bot.id, "chat:\(key)", false)
+                if let answer, answer.stopped != true, !secret { root?.answered(bot, chat, name, answer.content) }
+                else if delivered, let failed, !secret { root?.answered(bot, chat, name, failed) }
+                sendQueued(chat)
             }
             do {
-                let chat: Int
-                if let current = sendingChat { chat = current } else {
+                if key < 0 {
                     let c: Conversation = try await API.send("POST", "api/bots/\(bot.id)/conversations", body: ["incognito": secret])
+                    if secret { Incognito.shared.opened(c.id) }
+                    if mine != visit, secret { return Incognito.shared.erase(c.id) } // left before it began
                     chat = c.id
-                    if secret { Incognito.shared.opened(chat) }
-                    if mine == visit { current = chat } else if secret { return Incognito.shared.erase(chat) } // left before it began
-                    sendingChat = chat
+                    became[key] = chat
+                    replies[chat] = replies.removeValue(forKey: key)
+                    drafts[chat] = drafts.removeValue(forKey: key)
+                    queued[chat] = queued.removeValue(forKey: key)
+                    if !secret { conversations.insert(Conversation(id: chat, bot_id: bot.id, title: name, created_at: c.created_at), at: 0) }
+                    if mine == visit { current = chat; wantsNew = false }
                     root?.chatsTick += 1
                 }
+                if !secret { root?.chatRuns[chat] = .init(task: name, bot: bot.id, startedAt: Date()) }
                 // Only the chat on screen takes the messages: another one may be open by now.
                 @MainActor func add(_ m: Message) { if current == chat, !messages.contains(where: { $0.id == m.id }) { messages.append(m) } }
-                for try await event in API.chat(conversation: chat, content: text, files: files) {
+                for try await event in API.chat(conversation: chat, content: d.text, files: d.files) {
                     if let m = event.user { delivered = true; add(m); if current == chat { turn = m.id } }
-                    if let d = event.delta { addStreamed(d) } else { flushStreamed() } // anything else shows the text before it first
-                    if let d = event.delegate {
-                        live.removeAll { $0.id == d.id }
-                        live.append(d)
+                    if let t = event.delta {
+                        addStreamed(t, chat)
+                        if root?.chatRuns[chat]?.text.isEmpty == true { root?.chatRuns[chat]?.text = t } // enough to say "Writing…"
+                    } else { flushStreamed(chat) } // anything else shows the text before it first
+                    if let h = event.delegate {
+                        replies[chat]?.live.removeAll { $0.id == h.id }
+                        replies[chat]?.live.append(h)
                     }
-                    let helpers = root?.follow(event, live) ?? false
-                    if let r = event.rewind { pendingText = ""; streaming = r }
-                    if let card = event.task { liveTasks.append(card) }
+                    let helpers = root?.follow(event, replies[chat]?.live ?? []) ?? false
+                    if let r = event.rewind { pendingText[chat] = nil; replies[chat]?.streaming = r }
+                    if let card = event.task { replies[chat]?.tasks.append(card) }
                     if let st = event.step, !helpers {
-                        if let i = liveSteps.firstIndex(where: { $0.id == st.id }) { liveSteps[i] = st } else { liveSteps.append(st) }
+                        if let i = replies[chat]?.steps.firstIndex(where: { $0.id == st.id }) { replies[chat]?.steps[i] = st } else { replies[chat]?.steps.append(st) }
+                        root?.chatRuns[chat]?.add(st)
                     }
                     if let b = event.browser { showPage(b, chat) }
-                    if let p = event.plan { livePlan = p }
+                    if let p = event.plan { replies[chat]?.plan = p }
                     if let card = event.shell {
-                        if let i = liveShell.firstIndex(where: { $0.id == card.id }) { liveShell[i] = card } else { liveShell.append(card) }
+                        if let i = replies[chat]?.shell.firstIndex(where: { $0.id == card.id }) { replies[chat]?.shell[i] = card } else { replies[chat]?.shell.append(card) }
                     }
                     if let m = event.done {
+                        answer = m
                         rowIDs[m.id] = row
-                        liveRow = nil
                         add(m)
-                        live = []
-                        liveTasks = []
-                        liveShell = []
-                        liveSteps = []
-                        livePlan = []
-                        streaming = ""
+                        root?.unfollow(replies[chat]?.live ?? [])
+                        replies[chat] = LiveReply(row: nil, startedAt: replies[chat]?.startedAt ?? Date())
                     }
-                    if let e = event.error, current == chat { error = e }
+                    if let e = event.error { failed = e; errors[chat] = e }
                 }
-                conversations = try await API.get("api/bots/\(bot.id)/conversations")
-                root?.chatsTick += 1 // its title is set by now
+                root?.chatsTick += 1
             } catch {
                 if delivered {
                     // The message reached gorkd, which keeps working without us. Show whatever it has saved.
-                    guard let id = sendingChat, id == current else { return }
-                    await open(id)
-                    if messages.last?.role != "assistant" {
-                        self.error = "Lost the connection to gorkd. \(bot.name) keeps working; reopen this chat in a bit to see the reply."
+                    guard chat == current else { return }
+                    await open(chat)
+                    if current == chat, messages.last?.role != "assistant" {
+                        errors[chat] = "Lost the connection to gorkd. \(bot.name) keeps working; reopen this chat in a bit to see the reply."
                     }
                 } else {
-                    self.error = error.localizedDescription
-                    // Give it back, ahead of anything typed since: it never reached the server.
-                    input = input.isEmpty ? text : text + "\n" + input
-                    attachments = files + attachments
+                    errors[chat] = error.localizedDescription
+                    giveBack(d, chat)
                 }
             }
         }
@@ -301,17 +367,26 @@ final class ChatModel: ObservableObject {
         BrowserViewer.shared.show(b, nil)
     }
 
-    /// Stops the reply in progress (model call, running command, pending OK). gorkd saves what's done so far.
-    /// `quick`: the open chat's reply is the Quick Bar's, so it's that chat to stop.
-    func stop(quick: Bool = false) {
-        guard let id = quick ? current : sendingChat else { return }
+    /// Stops a chat's reply (model call, running command, pending OK), the one on screen unless told. gorkd saves what's
+    /// done so far. A follow-up that was waiting goes back in the box: you may not want it now.
+    func stop(_ chat: Int? = nil) {
+        guard let id = chat ?? current else { return }
+        if let d = queued.removeValue(forKey: id) { giveBack(d, id) }
         Task {
             do {
                 let _: [String: Bool] = try await API.send("POST", "api/conversations/\(id)/stop")
             } catch {
-                self.error = error.localizedDescription
+                errors[id] = error.localizedDescription
             }
         }
+    }
+
+    /// A chat was deleted: forget it, and leave it if it's the one open.
+    func forget(_ id: Int) {
+        conversations.removeAll { $0.id == id }
+        queued[id] = nil
+        if current == id { newChat() }
+        drafts[id] = nil
     }
 }
 
@@ -335,15 +410,18 @@ struct ChatView: View {
 
     /// The chat's messages with the replies in progress among them: a helper's under the question it answers, ours last.
     private var rows: [ChatRow] {
-        var out = model.messages.map { ChatRow(id: model.rowIDs[$0.id] ?? $0.id, bot: bot, message: $0) }
+        // Only the last reply can be asked again, and not a task's run: that has Run now.
+        let last = model.messages.last
+        let asked = last?.role == "assistant" ? model.messages.dropLast().last { $0.role == "user" && $0.runPrompt == nil } : nil
+        var out = model.messages.map { ChatRow(id: model.rowIDs[$0.id] ?? $0.id, bot: bot, message: $0, retry: $0.id == last?.id ? asked : nil) }
         let waiting = root.waiting(bot.id)
         if let h = helper {
             let at = h.after.flatMap { a in model.messages.firstIndex { $0.id == a } }.map { $0 + 1 } ?? out.count
             out.insert(ChatRow(id: h.row, bot: bot, message: h.message, live: true, waiting: waiting, startedAt: h.startedAt), at: at)
         }
-        if model.replying, let row = model.liveRow {
-            let m = Message(id: row, role: "assistant", content: model.streaming, tasks: model.liveTasks, shell: model.liveShell, steps: model.liveSteps, plan: model.livePlan)
-            out.append(ChatRow(id: row, bot: bot, message: m, live: true, waiting: waiting, startedAt: model.startedAt))
+        if let r = model.reply, let row = r.row {
+            let m = Message(id: row, role: "assistant", content: r.streaming, tasks: r.tasks, shell: r.shell, steps: r.steps, plan: r.plan)
+            out.append(ChatRow(id: row, bot: bot, message: m, live: true, waiting: waiting, startedAt: r.startedAt))
         }
         return out
     }
@@ -354,12 +432,12 @@ struct ChatView: View {
     @State private var placed: Int?
 
     /// Questions and OKs a bot is stopped on here.
-    private var asks: Int { approvalsHere.count + model.liveShell.filter { $0.status == "pending" }.count }
+    private var asks: Int { approvalsHere.count + (model.reply?.shell ?? []).filter { $0.status == "pending" }.count }
 
     /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
     private var approvalsHere: [Approval] {
         guard let cur = model.current else { return [] }
-        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || (model.live + (helpers.live[cur]?.handoffs ?? [])).contains { $0.conversation_id == a.conversation_id } }
+        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || ((model.reply?.live ?? []) + (helpers.live[cur]?.handoffs ?? [])).contains { $0.conversation_id == a.conversation_id } }
     }
 
     var body: some View {
@@ -372,7 +450,7 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
             // An empty chat sits at the top; the scroll view below is pinned to the bottom for replies.
-            if !model.loaded && model.messages.isEmpty && !model.replying {
+            if model.loading && model.messages.isEmpty && !model.replying {
                 Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.messages.isEmpty && !model.replying && model.error == nil && model.current.flatMap({ helpers.live[$0] }) == nil && !(bot.isMaster && !root.liveRuns.isEmpty) {
                 EmptyChat(bot: bot).frame(maxHeight: .infinity, alignment: .top)
@@ -393,8 +471,8 @@ struct ChatView: View {
                                     Task { proxy.scrollTo(turn, anchor: .top) } // once the room below it is laid out
                                 }
                         }
-                        if model.replying {
-                            ForEach(model.live) { d in
+                        if let r = model.reply {
+                            ForEach(r.live) { d in
                                 HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
                                     .padding(.leading, Reply.indent)
                             }
@@ -410,7 +488,7 @@ struct ChatView: View {
                         // What the Quick Bar's reply handed on.
                         if !model.replying, let h = helper {
                             ForEach(h.handoffs) { d in
-                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop(quick: true) })
+                                HandoffCard(botId: d.bot, task: d.task, status: d.status, conversation: d.conversation_id, stop: { model.stop() })
                                     .padding(.leading, Reply.indent)
                             }
                         }
@@ -441,10 +519,11 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
                 .onChange(of: model.current) { if model.turn == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
                 .onChange(of: model.messages.last?.id) { if model.turn == nil { proxy.scrollTo("bottom", anchor: .bottom) } } // new messages, not older pages
+                .onChange(of: model.turn) { if model.turn == nil { placed = nil } } // so a chat you come back to mid-reply is placed again
                 // Something that needs you may be below the fold: bring it into view.
                 .onChange(of: asks) { old, new in if new > old { proxy.scrollTo("bottom") } }
                 .onChange(of: model.error) { if model.error != nil { proxy.scrollTo("bottom") } }
-                .onChange(of: model.scrollTarget) {
+                .onChange(of: model.scrollTarget, initial: true) {
                     guard let id = model.scrollTarget else { return }
                     model.scrollTarget = nil
                     // After the bottom-pinning of the newly opened chat has run.
@@ -462,14 +541,25 @@ struct ChatView: View {
             }
             let quick = quickReply
             VStack(alignment: .leading, spacing: 10) {
-                if bot.isMaster && model.messages.isEmpty && !model.sending && !quick {
+                if bot.isMaster && model.messages.isEmpty && !model.replying && !quick && !model.loading {
                     HStack(spacing: 8) {
                         ForEach(["Summarize my inbox", "Plan my week", "Book a table for Friday"], id: \.self) { s in
                             Button(s) { model.input = s; model.send() }.buttonStyle(ChipButton())
                         }
                     }
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.sending || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: { if !quick { model.send() } }, stop: { model.stop(quick: quick) })
+                if let w = model.waiting {
+                    HStack(spacing: 8) {
+                        Image(systemName: "clock").foregroundStyle(t.muted)
+                        Text("Sends when \(bot.name) finishes:").foregroundStyle(t.muted).fixedSize()
+                        Text(w.text.isEmpty ? w.files.map(\.name).joined(separator: ", ") : w.text).lineLimit(1).help(w.text)
+                        Spacer(minLength: 0)
+                        Button(action: model.unqueue) { Image(systemName: "pencil") }
+                            .buttonStyle(IconButton(size: 22)).help("Put it back in the box").accessibilityLabel("Put the waiting message back in the box")
+                    }
+                    .font(.ui(size: TextSize.meta)).padding(.horizontal, 12)
+                }
+                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.replying || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: { model.stop() })
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 4)
             .frame(maxWidth: Reply.column + 48)
@@ -482,7 +572,7 @@ struct ChatView: View {
         .task {
             model.root = root
             // Coming back to a chat mid-reply keeps it as it is; otherwise load the latest.
-            if !model.sending || root.pendingConversation != nil {
+            if !model.replying || root.pendingConversation != nil {
                 await model.load(prefer: root.pendingConversation)
             }
             root.pendingConversation = nil
@@ -551,9 +641,9 @@ struct ChatView: View {
             // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
             let chatPage = model.pageChat == model.current ? model.page : nil
             Button(action: model.newChat) { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
-                .buttonStyle(IconButton(size: 28)).help("New chat (⌘N)").keyboardShortcut("n").accessibilityLabel("New chat")
+                .buttonStyle(IconButton(size: 28)).help("New chat (⌘N)").accessibilityLabel("New chat")
             Menu {
-                Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.sending)
+                Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.replying)
                 Menu("Past chats") {
                     // The quick bar's chat for this bot sits on top, marked: it's in use more than its age says.
                     let quick = QuickModel.quickChats[bot.id]
@@ -567,7 +657,7 @@ struct ChatView: View {
                 }
                 .disabled(model.conversations.isEmpty)
                 Divider()
-                Button(model.sending && chatPage != nil ? "Browser (in use)" : "Browser") {
+                Button(model.replying && chatPage != nil ? "Browser (in use)" : "Browser") {
                     if let chatPage { BrowserViewer.shared.show(chatPage, nil) }
                     Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
                     openWindow(id: "browser")
@@ -576,7 +666,7 @@ struct ChatView: View {
             } label: {
                 Image(systemName: "ellipsis").font(.ui(size: TextSize.body, weight: .semibold))
                     .overlay(alignment: .topTrailing) {
-                        if model.sending && chatPage != nil { PulseDot().offset(x: 6, y: -5) }
+                        if model.replying && chatPage != nil { PulseDot().offset(x: 6, y: -5) }
                     }
             }
             .menuStyle(.button)
@@ -586,11 +676,6 @@ struct ChatView: View {
             .help("Incognito, past chats, browser, edit")
             .accessibilityLabel("Chat menu")
             .pointerCursor()
-            // Menu items don't take shortcuts while the menu is closed: this keeps ⇧⌘N working.
-            .background {
-                Button("", action: model.toggleIncognito).keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(model.sending).opacity(0).accessibilityHidden(true)
-            }
         }
         .padding(.horizontal, 12)
         .frame(height: 52)
@@ -624,9 +709,70 @@ private struct ChatRow: View, Equatable, Identifiable {
     var live = false
     var waiting = false
     var startedAt: Date? = nil
+    var retry: Message? = nil
     var body: some View {
         let m = message
-        MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, working: live, waiting: waiting, startedAt: startedAt, time: live ? nil : m.time)
+        if let p = m.runPrompt { RunPrompt(text: p) } else {
+            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, working: live, waiting: waiting, startedAt: startedAt, time: live ? nil : m.time, retry: retry)
+        }
+    }
+}
+
+/// What a scheduled run was told, folded: you come for what it found.
+private struct RunPrompt: View {
+    @Environment(\.theme) private var t
+    let text: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(Motion.hover) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold))
+                    Text("Task instructions").font(.ui(size: TextSize.meta, weight: .medium))
+                }
+                .foregroundStyle(t.muted).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerCursor()
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                Text(text).font(.ui(size: TextSize.label)).lineSpacing(3).textSelection(.enabled)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(t.selected, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.leading, Reply.indent)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Copy, and on the last reply Try again. They show while the pointer is on the reply; VoiceOver always finds them.
+private struct ReplyActions: View {
+    @EnvironmentObject private var root: RootModel
+    let bot: Bot
+    let text: String
+    let retry: Message?
+    let shown: Bool
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if !text.isEmpty {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11)) }
+                    .help("Copy").accessibilityLabel("Copy reply")
+            }
+            if let retry {
+                Button { root.chat(for: bot).retry(retry) } label: { Image(systemName: "arrow.clockwise").font(.system(size: 11)) }
+                    .help("Ask this again").accessibilityLabel("Ask this again")
+            }
+        }
+        .buttonStyle(IconButton(size: 20))
+        .opacity(shown || copied ? 1 : 0)
     }
 }
 
@@ -647,6 +793,8 @@ private struct MessageRow: View {
     var waiting = false
     var startedAt: Date? = nil // set while the reply is live
     var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
+    var retry: Message? = nil // the message to send again, on a reply that offers it
+    @State private var hovered = false
 
     private enum Piece { case text(String), card(ShellCard), done([ShellCard]) }
 
@@ -728,10 +876,15 @@ private struct MessageRow: View {
                             Label("Stopped", systemImage: "stop.circle").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
                         }
                     }
-                    Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().foregroundStyle(t.muted)
+                    HStack(spacing: 6) {
+                        Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().foregroundStyle(t.muted)
+                        if startedAt == nil { ReplyActions(bot: bot, text: text, retry: retry, shown: hovered) }
+                    }
                 }
                 Spacer(minLength: 0)
             }
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
         }
     }
 }
@@ -920,7 +1073,17 @@ private struct Composer: View {
                 .onTapGesture { focused = true }
                 .onHover { inside in inside ? NSCursor.iBeam.push() : NSCursor.pop() }
             let empty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.wrappedValue.isEmpty || uploading > 0
-            // While a reply runs, the send button becomes Stop.
+            // While a reply runs there's Stop; type a follow-up and Send joins it (it waits for the reply).
+            if busy && !empty {
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.ui(size: TextSize.label, weight: .bold))
+                        .frame(width: 28, height: 28)
+                        .background(t.accent, in: Circle()).foregroundStyle(.white)
+                }
+                .buttonStyle(.plain).pointerCursor()
+                .help("Send when the reply is done (↩)").accessibilityLabel("Send when the reply is done")
+            }
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
                     .font(.ui(size: busy ? TextSize.caption : TextSize.label, weight: .bold))

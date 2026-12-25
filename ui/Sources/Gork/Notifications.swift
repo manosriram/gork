@@ -26,7 +26,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             c.title = task.title
             c.body = MarkdownBlock.plain(run.summary)
         } else {
-            c.title = run.status == "ok" ? "\(botName) · \(task.title)" : "\(botName) couldn't finish \(task.title)"
+            c.title = run.state == "ok" ? "\(botName) · \(task.title)" : run.outcome == "partly" ? "\(botName) partly finished \(task.title)" : "\(botName) couldn't finish \(task.title)"
             c.body = String(MarkdownBlock.plain(run.summary).prefix(240))
         }
         c.sound = .default

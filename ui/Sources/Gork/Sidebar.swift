@@ -6,6 +6,13 @@ struct Sidebar: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var recents: [Conversation] = []
+    @State private var query = ""
+    /// The search field is there only while searching: a standing one takes the keyboard from the page's ask box.
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
+    @State private var renaming: Conversation?
+    @State private var newName = ""
+    @State private var deleting: Conversation?
     /// How many chats to ask for: grows by a page each time the list is scrolled to its end.
     // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to gorkd's 1000; page by cursor past that.
     @State private var limit = 30
@@ -42,9 +49,32 @@ struct Sidebar: View {
             .help(collapsed ? "Show recent chats" : "Hide recent chats")
             .accessibilityLabel("Recent chats").accessibilityValue(collapsed ? "Collapsed" : "Expanded")
             .accessibilityAddTraits(.isHeader)
+            .overlay(alignment: .bottomTrailing) {
+                Button { collapsed = false; searching = true } label: { Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)) }
+                    .buttonStyle(IconButton(size: 24)).help("Search chats").accessibilityLabel("Search chats")
+                    .padding(.trailing, 38).padding(.bottom, 4)
+            }
             if collapsed {
                 Spacer(minLength: 0)
             } else {
+                if searching { HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(t.muted)
+                    TextField("", text: $query, prompt: Text("Search chats").foregroundStyle(t.muted))
+                        .accessibilityLabel("Search chats").focused($searchFocused)
+                        .task { searchFocused = true } // onAppear is too early: the field can't take the keyboard yet
+                        .onExitCommand { query = ""; searching = false }
+                        .onChange(of: searchFocused) { if !searchFocused, query.isEmpty { searching = false } }
+                    if !query.isEmpty {
+                        Button { query = ""; searching = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(t.muted) }
+                            .buttonStyle(.plain).pointerCursor().help("Clear").accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 8).modifier(BoxedField(height: 28))
+                .padding(.horizontal, 12).padding(.bottom, 8) }
+                if let e = root.chatError {
+                    Text(e).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).padding(.horizontal, 20).padding(.bottom, 8)
+                        .onTapGesture { root.chatError = nil }
+                }
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(groups, id: \.name) { g in
@@ -62,7 +92,7 @@ struct Sidebar: View {
                         // A full page means there may be more. Gone while the next one loads, so it fires once per page.
                         if recents.count >= limit { Color.clear.frame(height: 1).onAppear { limit += 30 } }
                         if recents.isEmpty {
-                            Text("No chats yet").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                            Text(query.isEmpty ? "No chats yet" : "No chats match").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 38)
                         }
                     }
@@ -77,8 +107,22 @@ struct Sidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(t.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(t.line).frame(width: 1) }
-        .task(id: "\(root.chatsTick) \(root.taskTick) \(root.bots.count) \(limit)") {
-            if let list: [Conversation] = try? await API.get("api/conversations?limit=\(limit)") { recents = list }
+        .task(id: "\(root.chatsTick) \(root.taskTick) \(root.bots.count) \(limit) \(query)") {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if !q.isEmpty { try? await Task.sleep(for: .milliseconds(250)) } // a short pause in typing
+            guard !Task.isCancelled, let list: [Conversation] = try? await API.get("api/conversations?limit=\(limit)" + (q.isEmpty ? "" : "&q=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))) else { return }
+            recents = list
+            var titles = root.titles
+            for c in list { titles[c.id] = c.title; for h in c.helpers ?? [] { titles[h.id] = h.title } }
+            if titles != root.titles { root.titles = titles }
+        }
+        .confirm($deleting, title: { "Delete “\($0.title)”?" }, message: { ($0.helpers ?? []).isEmpty ? "This can't be undone." : "The chats Gork handed work to from it are deleted too. This can't be undone." }, action: "Delete") { c in
+            Task { await root.delete(chat: c) }
+        }
+        .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { c in
+            TextField("Name", text: $newName)
+            Button("Rename") { let name = newName; Task { await root.rename(c.id, name) } }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
@@ -132,6 +176,7 @@ struct Sidebar: View {
                 .help("\(c.title), with \(bot.name)")
                 .accessibilityLabel("\(c.title), with \(bot.name)")
                 .accessibilityAddTraits(on ? .isSelected : [])
+                if root.running(c.id) { Spinner(size: 12).padding(.trailing, 6).accessibilityLabel("Working") }
                 // The work Gork handed out from this chat: a count, which opens the helpers' chats under it.
                 if count > 0 {
                     Button { withAnimation(Motion.hover) { if open { expanded.remove(c.id) } else { expanded.insert(c.id) } } } label: {
@@ -150,6 +195,10 @@ struct Sidebar: View {
             }
             .padding(.trailing, count > 0 ? 2 : 10)
             .background(on ? t.selected : hover ? t.selected.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .contextMenu {
+            Button("Rename…") { newName = c.title; renaming = c }
+            Button("Delete…", role: .destructive) { deleting = c }
         }
     }
 

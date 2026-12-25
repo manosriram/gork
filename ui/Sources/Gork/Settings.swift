@@ -70,14 +70,12 @@ struct SettingsWindow: View {
             }
             .tabItem { Label("Server", systemImage: "server.rack") }
             Form {
-                LabeledContent {
-                    Text("⌥ Space").font(.ui(size: TextSize.meta, weight: .medium))
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
-                } label: {
-                    Text("Quick bar")
-                    Text("Opens the quick bar from any app")
-                }
+                shortcut("Quick bar", "Opens the quick bar from any app", "⌥ Space")
+                shortcut("Quick bar", "The same, while Gork is in front", "⌘ K")
+                shortcut("New chat", "With Gork, or the bot whose chat is open", "⌘ N")
+                shortcut("New incognito chat", "Not saved, and erased when you close it", "⇧ ⌘ N")
+                shortcut("Light or dark", "Switches the theme", "⇧ ⌘ L")
+                shortcut("Stop", "Stops the reply in the open chat", "Esc")
             }
             .tabItem { Label("Shortcuts", systemImage: "command") }
         }
@@ -87,6 +85,17 @@ struct SettingsWindow: View {
         .frame(width: 540)
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.theme, Theme(dark: scheme == .dark))
+    }
+
+    private func shortcut(_ name: String, _ what: String, _ keys: String) -> some View {
+        LabeledContent {
+            Text(keys).font(.ui(size: TextSize.meta, weight: .medium))
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+        } label: {
+            Text(name)
+            Text(what)
+        }
     }
 }
 

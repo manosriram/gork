@@ -93,6 +93,18 @@ extension Bot {
         if isMaster { return "Your main assistant. Picks the right helper for each job." }
         let sentences = persona.split(separator: ".", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let useful = sentences.first { !$0.lowercased().hasPrefix("you are") } ?? sentences.first ?? ""
-        return useful.isEmpty ? "" : useful + "."
+        return useful.isEmpty ? "" : Self.toUser(useful) + "."
+    }
+
+    /// A persona talks to the bot; a card talks to you: "You help the user manage email" reads "Helps you manage email".
+    static func toUser(_ s: String) -> String {
+        var s = s
+        if s.hasPrefix("You "), let verb = s.dropFirst(4).split(separator: " ").first.map(String.init), !["can", "will", "must", "should", "have", "do"].contains(verb) {
+            let es = ["s", "x", "z", "ch", "sh", "o"].contains { verb.hasSuffix($0) }
+            let ies = verb.hasSuffix("y") && !["a", "e", "o", "u"].contains(verb.dropLast().suffix(1))
+            let does = ies ? verb.dropLast() + "ies" : verb + (es ? "es" : "s")
+            s = does.prefix(1).uppercased() + does.dropFirst() + s.dropFirst(4 + verb.count)
+        }
+        return s.replacingOccurrences(of: "the user's", with: "your").replacingOccurrences(of: "the user’s", with: "your").replacingOccurrences(of: "the user", with: "you")
     }
 }
