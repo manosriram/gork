@@ -231,3 +231,13 @@ test("the search index is filled from messages already there when it's first mad
   db.raw.close();
   for (const f of [path, `${path}-wal`, `${path}-shm`]) require("node:fs").rmSync(f, { force: true });
 });
+
+test("a bot's chats: the one with the latest message is first, so opening a bot shows where it's working", () => {
+  const db = openDb(":memory:", { starters: true });
+  const older = db.createConversation("homelab", "older"), newer = db.createConversation("homelab", "newer");
+  db.addMessage(older.id, "user", "one");
+  db.addMessage(newer.id, "user", "two");
+  expect(db.conversations("homelab").map((c) => c.title)).toEqual(["newer", "older"]);
+  db.addMessage(older.id, "user", "Gork hands over a follow-up"); // continues the older chat
+  expect(db.conversations("homelab").map((c) => c.title)).toEqual(["older", "newer"]);
+});

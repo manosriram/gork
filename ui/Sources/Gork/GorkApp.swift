@@ -172,7 +172,7 @@ final class RootModel: ObservableObject {
             let working = d.status == "working"
             setWorking(d.bot, "handoff:\(d.id)", working)
             if !working { helperLive[d.conversation_id] = nil }
-            else if helperLive[d.conversation_id] == nil { helperLive[d.conversation_id] = .init(task: d.task) }
+            else if helperLive[d.conversation_id] == nil { helperLive[d.conversation_id] = .init(task: d.task, startedAt: Date()) } // the start time brings the "Thinking" line
         }
         if let d = e.delegateDelta, let c = live.first(where: { $0.id == d.id })?.conversation_id { helperLive[c]?.text += d.delta }
         guard let st = e.step, let d = live.first(where: { st.id.hasPrefix($0.id + "/") }) else { return false }
@@ -301,7 +301,7 @@ final class RootModel: ObservableObject {
         }
         if e.type == "task_progress", let c = e.conversation_id {
             let r = liveRuns.first { $0.id == c }
-            var h = helperLive[c] ?? .init(task: r?.title ?? "", bot: r?.bot)
+            var h = helperLive[c] ?? .init(task: r?.title ?? "", bot: r?.bot, startedAt: Date())
             if let d = e.delta { h.text += d }
             if let r = e.rewind { h.text = r }
             if let st = e.step { h.add(st) }
