@@ -52,7 +52,7 @@ const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words
 
 const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
-Pick only skills the idea needs (files is the home file server, gdrive is Google Drive, Docs and Sheets). Don't invent tools or accounts.`;
+Pick only skills the idea needs (files is the home file server, google is Google Drive, Docs and Sheets). Don't invent tools or accounts.`;
 
 /** The first JSON object in a model's answer (it may wrap it in a code fence or a sentence), or null. */
 export function firstJson(text: string): Record<string, unknown> | null {

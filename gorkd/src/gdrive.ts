@@ -28,7 +28,7 @@ const EXPORT: Record<string, string> = {
 
 const driveAccounts = (db: Db) => googleAccounts(db).filter((a) => a.drive).map((a) => a.email);
 
-/** For bots with the Google Drive skill. Undefined when Google isn't connected at all. */
+/** For bots with the Google Workspace skill. Undefined when Google isn't connected at all. */
 export function gdriveGuide(db: Db): string | undefined {
   const off = googleAccounts(db).filter((a) => !a.drive).map((a) => a.email);
   const on = driveAccounts(db);

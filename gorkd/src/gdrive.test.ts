@@ -268,7 +268,7 @@ test("a public link always asks, even in Auto mode, is view-only, and can be tur
   expect((await blocked).result).toBe("Error: Google Drive: Sharing outside the organization is off");
 });
 
-test("Google Drive is its own skill: a bot with only Files doesn't get it, and Gork leaves it to the Drive bot", async () => {
+test("Google Workspace is its own skill: a bot with only Files doesn't get it, and Gork leaves it to the Drive bot", async () => {
   await connect("ann");
   const tools: Record<string, string[]> = {};
   const chat: ChatFn = async function* (_cfg, messages, t) {
@@ -287,7 +287,7 @@ test("Google Drive is its own skill: a bot with only Files doesn't get it, and G
     expect(tools.Gork).toContain("gdrive_search"); // no bot has the skill yet
     delete tools.Gork;
     expect((await api("/bots", { name: "Filer", persona: "You are Filer.", skills: ["files"] })).ok).toBe(true);
-    expect((await api("/bots", { name: "Drivey", persona: "You are Drivey.", skills: ["gdrive"] })).ok).toBe(true);
+    expect((await api("/bots", { name: "Drivey", persona: "You are Drivey.", skills: ["google"] })).ok).toBe(true);
     for (const b of ["gork", "filer", "drivey"]) await ask(b);
     expect(tools.Drivey).toContain("gdrive_search");
     expect(tools.Filer).not.toContain("gdrive_search");

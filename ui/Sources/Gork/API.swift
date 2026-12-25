@@ -440,4 +440,4 @@ enum API {
 }
 
 /// How a skill id reads in the app. "machines" is the shell tool.
-func skillName(_ id: String) -> String { ["machines": "Shell", "gdrive": "Google Drive"][id] ?? id.capitalized }
+func skillName(_ id: String) -> String { ["machines": "Shell", "google": "Google Workspace"][id] ?? id.capitalized }
