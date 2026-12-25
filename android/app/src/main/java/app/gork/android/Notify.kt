@@ -78,7 +78,7 @@ class EventService : Service() {
                 val chat = "gork://chat/${e.getJSONObject("approval").optString("bot_id")}" // tapping it shows the ask, whatever page Gork was left on
                 if (a.kind == "question") {
                     // The choices become notification actions (Android shows up to three); more, or own words, open the app.
-                    val n = build(CH_ALERTS, "${a.botName} asks", a.command, chat)
+                    val n = build(CH_ALERTS, "${a.botName} asks", plain(a.command), chat)
                     if (a.options.size <= 3) a.options.forEachIndexed { i, o ->
                         val pi = PendingIntent.getBroadcast(this, (a.id + i).hashCode(), Intent(this, AnswerReceiver::class.java).putExtra("id", a.id).putExtra("answer", o), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                         n.addAction(Notification.Action.Builder(null, o, pi).build())
@@ -97,7 +97,7 @@ class EventService : Service() {
             "upi_done" -> nm.cancel(e.optString("id").hashCode())
             "notify" -> {
                 val urgent = e.optBoolean("urgent")
-                nm.notify(System.nanoTime().toInt(), build(if (urgent) CH_URGENT else CH_TASKS, e.optString("title"), e.optString("body"))
+                nm.notify(System.nanoTime().toInt(), build(if (urgent) CH_URGENT else CH_TASKS, e.optString("title"), plain(e.optString("body")))
                     .apply { if (urgent) setCategory(Notification.CATEGORY_REMINDER) }.build())
             }
             "task_run" -> {
@@ -106,7 +106,7 @@ class EventService : Service() {
                 if (status == "running" || run.optInt("quiet") == 1) return // a watch check with nothing new
                 val bot = bots[task.optString("bot_id")] ?: "Gork"
                 val title = if (status == "error") "${task.optString("title")} failed" else task.optString("title")
-                val body = if (task.optString("action") == "remind") "Reminder" else "$bot: ${run.optString("summary")}"
+                val body = if (task.optString("action") == "remind") "Reminder" else "$bot: ${plain(run.optString("summary"))}"
                 nm.notify(run.optInt("id").hashCode() + 1, build(CH_TASKS, title, body).build())
             }
         }

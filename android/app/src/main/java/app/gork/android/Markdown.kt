@@ -69,7 +69,7 @@ private fun blocks(src: String): List<Block> {
                     i++
                 }
                 i--
-                val widths = (0 until rows.maxOf { it.size }).map { c -> rows.maxOf { it.getOrNull(c)?.length ?: 0 } }
+                val widths = (0 until (rows.maxOfOrNull { it.size } ?: 0)).map { c -> rows.maxOf { it.getOrNull(c)?.length ?: 0 } }
                 out += Code(rows.joinToString("\n") { r -> r.mapIndexed { c, v -> v.padEnd(widths[c]) }.joinToString("  ").trimEnd() })
             }
             else -> { if (para.isNotEmpty()) para.append('\n'); para.append(l.trimEnd()) }
@@ -110,6 +110,19 @@ private fun inline(s: String, link: Color, codeBg: Color): AnnotatedString = bui
         if (url != null) { withLink(LinkAnnotation.Url(url.value, linkStyle)) { append(url.value) }; i += url.value.length; continue }
         append(ch)
         i++
+    }
+}
+
+/** The same text without its markdown, for notifications, which can't draw it. */
+fun plain(text: String) = blocks(text).filter { it != Rule }.joinToString("\n") { b ->
+    fun words(s: String) = inline(s, Color.Unspecified, Color.Unspecified).text
+    when (b) {
+        is Para -> words(b.text)
+        is Heading -> words(b.text)
+        is Item -> "  ".repeat(b.indent) + b.marker + " " + words(b.text)
+        is Quote -> words(b.text)
+        is Code -> b.text
+        Rule -> ""
     }
 }
 
