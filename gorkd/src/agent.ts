@@ -14,6 +14,7 @@ import { approvals, unattended, healthTool, runHealth, runShellTool, SHELL_GUIDE
 import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./filetools";
 import { backupsTool, runBackups } from "./backups";
 import { driveTool, hasDrive, runDriveTool } from "./drive";
+import { GDRIVE_LABELS, gdriveGuide, gdriveTools, isGdriveTool, runGdriveTool } from "./gdrive";
 import { botsTool, runBotsTool, runSettingsTool, settingsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
@@ -34,7 +35,7 @@ const WRAP_UP = "You've used a lot of steps. Stop using tools now and tell the u
 const NUDGE = "Your last reply was empty. Please continue and finish the task.";
 
 const DELEGATE_GUIDE = `You are the router. The user set up the bots listed in the delegate tool for their areas, and each bot owns its task from start to end.
-When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); swiggy for everything on Swiggy: meals and reorders, Instamart groceries and Dineout table bookings; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
+When a request needs a skill (browser for websites, tickets and bookings; email; calendar; machines for commands and server health or load; phone; photos; files for the home file server (find, share, save, move files); google for files in Google Drive, public links to them, and writing Google Docs and Sheets; swiggy for everything on Swiggy: meals and reorders, Instamart groceries and Dineout table bookings; tools for converting files, PDFs, video, zips, QR codes, spreadsheets, downloads, maths, units, time zones, weather and spending) and a listed bot's name and description fit it, delegate to that bot right away: just pick the bot. A skill is a bot's means, not its job: a finance bot with the files skill is for money questions, not every file search. The user's message goes to it exactly as they wrote it; don't look anything up or start the work first. When the message asks for several things that different bots (or you) handle, give each bot only its own part, and put the parts together in your reply. The bot hasn't seen this chat, so when the message refers back to it ("give its logs", "the second one"), say what it refers to in context.
 When several bots fit, pick the one whose description fits best.
 Having the tools yourself doesn't make a request yours: when a bot's name or description names what the request is about (texts on the phone → the phone bot, the homelab → the homelab bot), delegate to it. The same goes for a field of knowledge: when a bot's description names one (programming → a programming bot, health → a doctor bot), questions in that field go to it even when they need no skill. That is the only way your own work moves: looking things up (news, scores, facts, weather) and anything you can write yourself (plans, itineraries, advice) stay with you unless a bot's description names that field. A bot described by what it uses (the web, a browser, tools) owns no field.
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill and no bot owns its subject (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
@@ -66,7 +67,7 @@ type TurnOpts = {
 };
 
 // The skills that come with tools, and whether a bot has each.
-const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), files: (b) => !!b.is_master || b.skills.includes("files"), tools: (b) => !!b.is_master || b.skills.includes("tools"), swiggy: (b) => b.skills.includes("swiggy") }; // only bots you gave it, not Gork: it spends money
+const TOOL_SKILLS: Record<string, (b: Bot) => boolean> = { browser: (b) => hasBrowser(b), email: (b) => hasEmail(b), calendar: (b) => hasCalendar(b), machines: (b) => hasShell(b), phone: (b) => hasPhone(b), photos: (b) => !!b.is_master || b.skills.includes("photos"), files: (b) => !!b.is_master || b.skills.includes("files"), google: (b) => !!b.is_master || b.skills.includes("google"), tools: (b) => !!b.is_master || b.skills.includes("tools"), swiggy: (b) => b.skills.includes("swiggy") }; // only bots you gave it, not Gork: it spends money
 // The Tools skill: everyday utilities. Gork has them until a bot takes the skill, like Photos.
 const UTILITY_TOOLS = [...fileTools, ...everydayTools, spendingTool, healthTool];
 const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](b));
@@ -145,13 +146,14 @@ export const READ_ONLY = new Set([
   "web_search", "web_fetch", "email_search", "email_read", "email_thread", "email_mailboxes", "email_attachment", "calendar_events", "calendar_busy", "calendar_free_slots",
   "calculate", "convert_units", "world_time", "weather", "photos", "server_health", "list_tasks", "task_history", "recall", "search_chats",
   "phone_messages", "phone_notifications", "phone_contacts", "phone_calendar", "phone_files", "phone_spending",
+  "gdrive_search", "gdrive_recent", "gdrive_storage", "gdrive_read", "gdrive_info", "gdrive_get", "gdrive_sheet_read",
 ]);
 // Calls in one area touch the same thing (a mail connection, the calendar, the phone, the tab, the tasks).
 const area = (c: ToolCall) => {
   if (c.name === "delegate") {
     try { return `delegate:${JSON.parse(c.arguments || "{}").bot}`; } catch { return "delegate"; }
   }
-  return /^(email|calendar|phone|browser)_/.exec(c.name)?.[1] ?? (TASK_TOOL_NAMES.has(c.name) ? "tasks" : c.name);
+  return /^(email|calendar|phone|browser|gdrive)_/.exec(c.name)?.[1] ?? (TASK_TOOL_NAMES.has(c.name) ? "tasks" : c.name);
 };
 /** Whether `call` has to wait for the earlier call `before` in the same round. Hand-offs to different bots don't wait
  *  for each other, and writes always go one at a time, in order. */
@@ -332,7 +334,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
   const food = own("swiggy") ? await swiggyTools() : []; // only when Swiggy is connected
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots)];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy|instamart|dineout)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -431,6 +433,10 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     if (EVERYDAY_TOOL_NAMES.has(call.name) && own("tools")) return { result: await runEverydayTool(call) };
     if (call.name === "phone_spending" && own("tools")) return { result: (await runPhoneTool(now, call, o.conversationId, card)).result };
     if (call.name === "drive" && own("files")) return runDriveTool(now, call, o.conversationId, card);
+    if (isGdriveTool(call.name) && own("google")) {
+      const r: Out = await runGdriveTool(db, now, call, o.conversationId, card);
+      return call.name === "gdrive_read" || call.name === "gdrive_sheet_read" ? short(r.result) : r; // a whole document or sheet: the saved reply keeps a short version
+    }
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
     if (call.name === "app_settings" && bot.is_master) return { result: await runSettingsTool(db, call) };
@@ -475,7 +481,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, own("google") ? gdriveGuide(db) : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
     for (const j of jobs.get(o.conversationId) ?? []) if (j !== job) history.push({ role: "system", content: jobGuide(j) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
@@ -876,6 +882,8 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     case "ask_user":
       return r(result ? (result.startsWith("The user skipped") ? "You skipped a question" : "You answered") : "Waiting for your choice", result?.match(/^The user (?:picked|wrote): (.*)/)?.[1] ?? short(a.question, 60));
   }
+  const gd = GDRIVE_LABELS[call.name];
+  if (gd) return r(gd[result && !denied && !err ? 0 : 1], a.query || a.name ? short(a.query ?? a.name, 50) : undefined);
   const label = FILE_TOOL_LABELS[call.name] ?? EVERYDAY_TOOL_LABELS[call.name];
   if (label) return r(label(a, !!result));
   return r(call.name);

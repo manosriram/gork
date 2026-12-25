@@ -5,14 +5,15 @@ import { events } from "./tasks";
 import { realDay } from "./everyday";
 import { secrets } from "./secrets";
 
-// ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools ----
+// ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools. Drive is in gdrive.ts. ----
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const CAL = "https://www.googleapis.com/calendar/v3";
-const SCOPES = "openid email https://www.googleapis.com/auth/calendar";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+const SCOPES = `openid email https://www.googleapis.com/auth/calendar ${DRIVE_SCOPE}`;
 
-export type GoogleAccount = { email: string; needs_reconnect?: boolean };
+export type GoogleAccount = { email: string; needs_reconnect?: boolean; drive?: boolean }; // drive: allowed Google Drive at sign-in
 type Client = { id: string; secret: string };
 
 /** Keychain + HTTP; swapped for fakes in tests. */
@@ -21,7 +22,7 @@ export const gsecrets = {
   set: (name: string, value: string) => secrets.set(name, value),
   delete: (name: string) => secrets.delete(name),
 };
-export const ghttp = { fetch: (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }) };
+export const ghttp = { fetch: (url: string, init?: RequestInit) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(30_000) }) };
 
 export const googleAccounts = (db: Db): GoogleAccount[] => JSON.parse(db.getSetting("google_accounts") ?? "[]");
 const saveAccounts = (db: Db, list: GoogleAccount[]) => db.setSetting("google_accounts", JSON.stringify(list));
@@ -90,7 +91,7 @@ export async function finishGoogleSignIn(db: Db, state: string, code: string): P
   if (!email) throw new Error("Google didn't say which account this is");
   await gsecrets.set(`google:${email}`, t.refresh_token);
   tokens.set(email, { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 });
-  saveAccounts(db, [...googleAccounts(db).filter((a) => a.email !== email), { email }]);
+  saveAccounts(db, [...googleAccounts(db).filter((a) => a.email !== email), { email, drive: String(t.scope).split(" ").includes(DRIVE_SCOPE) }]);
   events.emit({ type: "google_changed" });
   return email;
 }
@@ -108,7 +109,7 @@ export async function removeGoogleAccount(db: Db, email: string) {
 
 // Access tokens last an hour; refreshed on demand.
 const tokens = new Map<string, { token: string; until: number }>();
-async function accessToken(db: Db, email: string): Promise<string> {
+export async function accessToken(db: Db, email: string): Promise<string> {
   const c = tokens.get(email);
   if (c && c.until > Date.now()) return c.token;
   const client = await googleClient();
@@ -130,6 +131,12 @@ async function accessToken(db: Db, email: string): Promise<string> {
   }
   tokens.set(email, { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 });
   return t.access_token;
+}
+
+/** Google said this account's sign-in doesn't cover Drive; Calendar keeps working. */
+export function driveDenied(db: Db, email: string) {
+  saveAccounts(db, googleAccounts(db).map((a) => (a.email === email ? { ...a, drive: false } : a)));
+  events.emit({ type: "google_changed" });
 }
 
 async function gcal(db: Db, email: string, method: string, path: string, body?: object): Promise<any> {

@@ -49,7 +49,7 @@ export const driveTool: Tool = {
   function: {
     name: "drive",
     description:
-      "The user's file server on the homelab (copyparty). Top folders: a, backups, docs, fs, fs2, youtube. Paths look like docs/bills/x.pdf.\n" +
+      "The user's file server on the homelab (copyparty), not Google Drive. Top folders: a, backups, docs, fs, fs2, youtube. Paths look like docs/bills/x.pdf.\n" +
       "- search: by name (* is a wildcard), folder, size, date, and music/video tags (artist, album, title, genre, res, .dur)\n" +
       "- list: a folder's files and subfolders\n" +
       "- get: copy a file into the chat (to show, read, email or forward it); gives an /api/files/… link\n" +
