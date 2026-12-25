@@ -280,8 +280,9 @@ export function openDb(path: string, { starters = false } = {}) {
       db.query("INSERT INTO cards (label, brand, last4, exp, sealed, iv) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, label, brand, last4, exp").get(c.label, c.brand, c.last4, c.exp, sealed, iv) as Card,
     deleteCard: (id: number) => db.run("DELETE FROM cards WHERE id = ?", [id]).changes > 0,
     deleteBot: (id: string) => db.run("DELETE FROM bots WHERE id = ? AND is_master = 0", [id]).changes > 0,
+    /** A bot's chats, the one with the latest message first: opening a bot shows that one, so it's where work is going on. */
     conversations: (botId: string) =>
-      db.query("SELECT * FROM conversations WHERE bot_id = ? AND incognito = 0 ORDER BY id DESC").all(botId) as Conversation[],
+      db.query("SELECT * FROM conversations c WHERE bot_id = ? AND incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, id DESC").all(botId) as Conversation[],
     /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
      *  A chat Gork handed work to is left out: it shows as one of its parent's helpers instead (bot, chat and title).
      *  q keeps chats whose title or messages hold it; bot keeps that bot's chats and the ones it helped with. */
