@@ -2,10 +2,10 @@ import AppKit
 import Network
 import SwiftUI
 
-// MARK: - Google (Integrations › Google): OAuth client + connected accounts for Calendar
+// MARK: - Google (Integrations › Google): OAuth client + connected accounts for Calendar and Drive
 
 private struct GoogleState: Codable {
-    struct Account: Codable, Hashable, Identifiable { let email: String; var needs_reconnect: Bool? = nil; var id: String { email } }
+    struct Account: Codable, Hashable, Identifiable { let email: String; var needs_reconnect: Bool? = nil; var drive: Bool? = nil; var storage: String? = nil; var id: String { email } }
     let client_id: String?
     let accounts: [Account]
 }
@@ -63,7 +63,7 @@ struct GoogleSettings: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Google").font(.ui(size: TextSize.subhead, weight: .semibold))
-                    Text("Calendar for your bots. Inviting people or deleting events asks you first, unless Auto mode is on.")
+                    Text("Calendar and Drive for your bots. Inviting people, deleting events and moving files ask you first, unless Auto mode is on. Deleting files and making public links always ask.")
                         .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
@@ -83,12 +83,12 @@ struct GoogleSettings: View {
                         .foregroundStyle(t.link)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(a.email).font(.ui(size: TextSize.body, weight: .semibold))
-                        Text(a.needs_reconnect == true ? "Signed out by Google — connect again" : "Google Calendar")
+                        Text(a.needs_reconnect == true ? "Signed out by Google — connect again" : a.drive == true ? "Calendar and Drive" + (a.storage.map { " · \($0)" } ?? "") : "Calendar only. Reconnect and tick the Drive box to add Drive.")
                             .font(.ui(size: TextSize.meta))
                             .foregroundStyle(a.needs_reconnect == true ? Theme.attention : t.muted)
                     }
                     Spacer()
-                    if a.needs_reconnect == true {
+                    if a.needs_reconnect == true || a.drive != true {
                         Button("Reconnect") { Task { await m.connect() } }.buttonStyle(SecondaryButton(height: 30))
                     }
                     Button { m.removing = a.email } label: { Image(systemName: "trash") }
@@ -113,7 +113,7 @@ struct GoogleSettings: View {
         .card(t)
         .task { await m.load() }
         .onChange(of: root.googleTick) { Task { await m.load() } }
-        .confirm($m.removing, title: { "Disconnect \($0)?" }, message: { _ in "Gork's access to this Google account is revoked. Your calendar isn't changed." }, action: "Disconnect") { email in
+        .confirm($m.removing, title: { "Disconnect \($0)?" }, message: { _ in "Gork's access to this Google account is revoked. Your calendar and files aren't changed." }, action: "Disconnect") { email in
             Task { await m.remove(email) }
         }
     }
@@ -125,7 +125,7 @@ struct GoogleSettings: View {
                 field("Client secret") { FieldBox { SecureField("", text: $m.clientSecret) } }
                     .frame(maxWidth: 260)
             }
-            Text("From Google Cloud › Google Auth Platform › Clients (a Desktop app client). Stored in your Keychain.")
+            Text("From Google Cloud › Google Auth Platform › Clients (a Desktop app client). For Drive, also enable the Google Drive, Drive MCP, Google Docs and Google Sheets APIs there. Stored in your Keychain.")
                 .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).textSelection(.enabled)
             HStack(spacing: 8) {
                 Button("Save") { Task { await m.saveClient() } }

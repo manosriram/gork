@@ -27,7 +27,7 @@ import org.json.JSONObject
 private val SKILLS = listOf(
     "People" to listOf("email" to "Email", "calendar" to "Calendar", "phone" to "Phone", "reminders" to "Reminders"),
     "Web and money" to listOf("browser" to "Browser", "payments" to "Payments"),
-    "Home" to listOf("machines" to "Machines", "files" to "Files", "photos" to "Photos"),
+    "Home" to listOf("machines" to "Machines", "files" to "Files", "gdrive" to "Google Drive", "photos" to "Photos"),
     "Everyday" to listOf("tools" to "Tools", "swiggy" to "Swiggy"),
 )
 private val AUTONOMY = listOf(

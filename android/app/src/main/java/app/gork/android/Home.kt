@@ -273,7 +273,7 @@ fun BotsPage(bots: List<Bot>, waiting: Set<String>, working: Set<String>, new: (
     }
 }
 
-private fun skillName(id: String) = if (id == "machines") "Shell" else id.replaceFirstChar { it.uppercase() }
+private fun skillName(id: String) = when (id) { "machines" -> "Shell"; "gdrive" -> "Google Drive"; else -> id.replaceFirstChar { it.uppercase() } }
 
 /** The bot's job in a few words: the first sentence of its description, past any "You are X." The same rule as the Mac. */
 val Bot.role: String get() {

@@ -9,6 +9,7 @@ import { AUTONOMY, GORK_BLOCK, openDb, SKILLS, validateBot, type BotInput, type 
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
 import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn } from "./swiggy";
+import { driveStorage } from "./gdrive";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
@@ -51,7 +52,7 @@ const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words
 
 const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
-Pick only skills the idea needs. Don't invent tools or accounts.`;
+Pick only skills the idea needs (files is the home file server, gdrive is Google Drive, Docs and Sheets). Don't invent tools or accounts.`;
 
 /** The first JSON object in a model's answer (it may wrap it in a code fence or a sentence), or null. */
 export function firstJson(text: string): Record<string, unknown> | null {
@@ -544,7 +545,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       "/api/google": {
         GET: async () => {
           const c = await googleClient().catch(() => null);
-          return json({ client_id: c?.id ?? null, accounts: googleAccounts(db) });
+          const storage = new Map<string, string | undefined>();
+          // Storage is a nicety on the account's row: a slow or failing Google doesn't hold up the page.
+          await Promise.all(googleAccounts(db).filter((a) => a.drive && !a.needs_reconnect).map(async (a) => storage.set(a.email, (await driveStorage(db, a.email, 5_000).catch(() => null))?.summary)));
+          return json({ client_id: c?.id ?? null, accounts: googleAccounts(db).map((a) => ({ ...a, storage: storage.get(a.email) })) });
         },
       },
 
