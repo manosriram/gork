@@ -276,6 +276,7 @@ test("Google Workspace is its own skill: a bot with only Files doesn't get it, a
     tools[who] ??= (t ?? []).map((x) => x.function.name);
     yield { text: "ok" };
   };
+  process.env.GORK_API_KEY = "test"; // CI has no keychain key
   const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat });
   try {
     const api = (path: string, body: unknown) => fetch(`${srv.url.href}api${path}`, { method: "POST", body: JSON.stringify(body) });
@@ -293,6 +294,7 @@ test("Google Workspace is its own skill: a bot with only Files doesn't get it, a
     expect(tools.Filer).not.toContain("gdrive_search");
     expect(tools.Gork).not.toContain("gdrive_search");
   } finally {
+    delete process.env.GORK_API_KEY;
     srv.stop(true);
   }
 });
