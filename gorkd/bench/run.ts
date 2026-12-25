@@ -40,7 +40,7 @@ const { events } = await import("../src/tasks");
 const db = openDb(dbPath, { starters: true });
 if (model) db.setSetting("model", model);
 log(`model: ${db.getSetting("model") ?? "(provider default)"}`);
-const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
+const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, titles: false });
 warmUp(db); // what gorkd does at startup
 await Bun.sleep(1500);
 events.on((e: any) => e.type === "approval" && approvals.answer(e.approval.id, false));

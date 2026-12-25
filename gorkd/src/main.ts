@@ -47,6 +47,8 @@ const TASK_PROMPT = `You write what a personal assistant bot is told each time a
 
 const REMINDER_PROMPT = `You write the text of a reminder sent to the user, from its title and its current text (which may be rough or empty). One short, friendly sentence. Keep every concrete detail (names, times, places). Plain text only: no quotes.`;
 
+const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words, the most telling word first ("Keyboards under ₹10k", "Backup and rain"). Don't answer the message. Reply with the name only, no quotes or full stop.`;
+
 const DRAFT_PROMPT = `You design a personal assistant bot from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
 Pick only skills the idea needs. Don't invent tools or accounts.`;
@@ -76,11 +78,10 @@ function guardRoutes<T extends Record<string, any>>(guard: Guard | undefined, ro
   return out as T;
 }
 
-/** Erases an incognito chat and everything it left: replies still going, its hand-offs, attached and fetched
- *  files, and its browser tabs. False when there's no such incognito chat. */
-export function eraseIncognito(db: Db, id: number) {
-  running.get(id)?.abort();
-  const gone = db.eraseIncognito(id);
+/** Erases a chat and everything it left: replies still going, its hand-offs, attached and fetched files, and its
+ *  browser tabs. False when there's no such chat; an ordinary one only goes with `ordinary`. */
+export function eraseChat(db: Db, id: number, ordinary = false) {
+  const gone = db.eraseChat(id, ordinary);
   if (!gone) return false;
   for (const url of gone.files) {
     const f = fileAt(url);
@@ -90,7 +91,7 @@ export function eraseIncognito(db: Db, id: number) {
   return true;
 }
 
-export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard }) {
+export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard; titles?: boolean /* short chat titles; off by default with a test's own chat */ }) {
   const chat = opts.chat ?? streamChat;
   const tasks = taskStore(db);
   const scheduler = createScheduler(db, async (bot, conversationId) => {
@@ -108,6 +109,16 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     }
   });
   if (opts.scheduler !== false) scheduler.start();
+  /** Swaps a new chat's title (the start of its first message) for a short one, so the lists can be told apart. */
+  async function shortTitle(id: number, ask: string, first: string) {
+    let text = "";
+    const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+    for await (const e of chat(cfg, [{ role: "system", content: TITLE_PROMPT }, { role: "user", content: ask.slice(0, 2000) }], undefined, AbortSignal.timeout(30_000))) if ("text" in e) text += e.text;
+    const title = text.trim().split("\n")[0].replace(/^["'“*]+|["'”*.]+$/g, "").slice(0, 40).trim();
+    if (!title || db.conversation(id)?.title !== first) return; // renamed or deleted meanwhile
+    db.setTitle(id, title);
+    events.emit({ type: "chats_changed" });
+  }
   const taskOr404 = (id: string) => tasks.task(Number(id));
 
   return Bun.serve({
@@ -254,7 +265,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           // saved facts about the user still go with it.
           if (body?.fresh === true) { const last = db.messagePage(id, 1)[0]; if (last) db.setSummary(id, "", last.id); }
           const userMsg = db.addMessage(id, "user", content, { files: refs });
-          if (convo.title === "New chat" && db.messages(id).length === 1) db.setTitle(id, (content || refs.map((f) => f.name).join(", ")).slice(0, 60));
+          if (convo.title === "New chat" && db.messages(id).length === 1) {
+            const first = (content || refs.map((f) => f.name).join(", ")).slice(0, 60);
+            db.setTitle(id, first);
+            // Best effort: without it the chat keeps the start of its message.
+            if ((opts.titles ?? !opts.chat) && !convo.incognito && first.length > 24) shortTitle(id, content || first, first).catch(() => {});
+          }
 
           const enc = new TextEncoder();
           // The turn is not tied to the request: if the app disconnects, the bot keeps going and saves its reply.
@@ -308,10 +324,23 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       "/api/conversations/:id": {
-        // Closing an incognito chat erases it, with its files and browser tabs. Ordinary chats aren't deleted here.
-        DELETE: (req) => {
+        PATCH: async (req) => {
           const id = Number(req.params.id);
-          return eraseIncognito(db, id) ? json({ ok: true }) : bad("No incognito chat with that id", 404);
+          if (!db.conversation(id)) return bad("Unknown conversation", 404);
+          const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
+          const title = typeof body?.title === "string" ? body.title.trim().slice(0, 60) : "";
+          if (!title) return bad("A chat needs a name");
+          db.setTitle(id, title);
+          events.emit({ type: "chats_changed" });
+          return json({ ok: true });
+        },
+        // Closing an incognito chat erases it, with its files and browser tabs. An ordinary chat needs ?ordinary=1,
+        // so a mistaken incognito clean-up can't delete one.
+        DELETE: (req) => {
+          const id = Number(req.params.id), ordinary = new URL(req.url).searchParams.get("ordinary") === "1";
+          if (!eraseChat(db, id, ordinary)) return bad(ordinary ? "Unknown conversation" : "No incognito chat with that id", 404);
+          if (ordinary) events.emit({ type: "chats_changed" });
+          return json({ ok: true });
         },
       },
 
@@ -465,7 +494,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: async () => {
           const p = provider(db.getSetting("provider"));
           const key = !!(await getApiKey());
-          const brain = { id: "brain", name: "AI model", status: key ? "connected" : "attention", detail: key ? `${p.name} · ${db.getSetting("model") ?? p.defaultModel}` : `${p.name}: no API key` };
+          const own = db.bots().find((b) => b.is_master)?.model;
+          const brain = { id: "brain", name: "AI model", status: key ? "connected" : "attention", detail: key ? `${p.name} · ${db.getSetting("model") ?? p.defaultModel} by default${own ? `, ${own} for Gork` : ""}` : `${p.name}: no API key` };
           return json([brain, ...(await integrations(db))]);
         },
       },
@@ -770,7 +800,7 @@ if (import.meta.main) {
   console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   warmUp(db);
   // Incognito chats the app couldn't erase (killed, or offline when closed) go once nothing's been said for half an hour.
-  const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) eraseIncognito(db, id); };
+  const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) eraseChat(db, id); };
   sweep();
   setInterval(sweep, 5 * 60_000);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.

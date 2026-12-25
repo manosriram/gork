@@ -211,6 +211,7 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("tasks", "until_at", "INTEGER");
   addColumn("tasks", "last_result", "TEXT");
   addColumn("task_runs", "quiet", "INTEGER NOT NULL DEFAULT 0"); // a watch check that found nothing new: no notification
+  addColumn("task_runs", "outcome", "TEXT"); // partly | failed: finished, but by the bot's own word the job isn't done
   addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0"); // off the lists and out of search; erased when closed or left idle
   // The food skill was renamed swiggy (food, Instamart and Dineout in one).
   db.run(`UPDATE bots SET skills = replace(skills, '"food"', '"swiggy"') WHERE skills LIKE '%"food"%'`);
@@ -311,17 +312,19 @@ export function openDb(path: string, { starters = false } = {}) {
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
     createConversation: (botId: string, title = "New chat", incognito = false) =>
       db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,
-    /** Erases an incognito chat and the chats it handed work to, and says which chats went and the files they held
-     *  (for the caller to delete). Ordinary chats are kept: null. */
-    eraseIncognito: (id: number) => {
+    /** Erases a chat and the chats it handed work to, and says which chats went and the files only they held
+     *  (for the caller to delete). Null when there's no such chat, or it's an ordinary one and `ordinary` isn't set. */
+    eraseChat: (id: number, ordinary = false) => {
       const found = [id, ...(db.query("SELECT json_extract(d.value, '$.conversation_id') AS c FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.conversation_id = ?").all(id) as { c: number }[]).map((r) => r.c)];
       const marks = found.map(() => "?").join(",");
-      const ids = (db.query(`SELECT id FROM conversations WHERE incognito = 1 AND id IN (${marks})`).all(...found) as { id: number }[]).map((r) => r.id);
+      const ids = (db.query(`SELECT id FROM conversations WHERE (incognito = 1 OR ?) AND id IN (${marks})`).all(ordinary, ...found) as { id: number }[]).map((r) => r.id);
       if (!ids.includes(id)) return null;
       const files = (db.query(`SELECT json_extract(f.value, '$.url') AS u FROM messages m, json_each(m.meta, '$.files') f WHERE m.conversation_id IN (${ids.map(() => "?").join(",")})`).all(...ids) as { u: string | null }[]).flatMap((r) => (r.u ? [r.u] : []));
       db.run(`DELETE FROM conversations WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
       db.run("PRAGMA wal_checkpoint(TRUNCATE)"); // the WAL keeps old copies of the pages too
-      return { ids, files };
+      // A file can be in other chats too (sent again, or linked in a reply): those keep it.
+      const used = db.query("SELECT 1 FROM messages WHERE instr(content, ?1) OR instr(coalesce(meta, ''), ?1) LIMIT 1");
+      return { ids, files: files.filter((u) => !used.get(u)) };
     },
     /** Incognito chats with nothing said for `ms`: the app was closed without erasing them. */
     idleIncognito: (ms: number) =>
