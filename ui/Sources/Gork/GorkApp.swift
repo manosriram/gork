@@ -20,6 +20,19 @@ struct GorkApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Chat") { root.newChat() }.keyboardShortcut("n")
+                Button("New Incognito Chat") { root.newChat(incognito: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Quick Bar") { QuickBar.shared.toggle() }.keyboardShortcut("k")
+            }
+            CommandGroup(before: .toolbar) {
+                Button("Switch Light or Dark") {
+                    appearance = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "light" : "dark"
+                }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
+        }
         // The Mac's own Settings window, on ⌘, and the sidebar's last row.
         Settings {
             SettingsWindow().environmentObject(root)
@@ -85,8 +98,57 @@ final class RootModel: ObservableObject {
     let helpers = HelperStore()
     var helperLive: [Int: HelperLive] {
         get { helpers.live }
-        set { helpers.live = newValue }
+        set {
+            helpers.live = newValue
+            let ids = Set(newValue.keys)
+            if ids != helperChats { helperChats = ids }
+        }
     }
+    @Published private var helperChats: Set<Int> = []
+    /// Replies in progress in the app's own chats (incognito ones aside), for Today's Running list: changes per step, not per word.
+    @Published var chatRuns: [Int: HelperLive] = [:]
+    /// A bot is at work in this chat, whoever asked.
+    func running(_ chat: Int) -> Bool { chatRuns[chat] != nil || helperChats.contains(chat) }
+    /// Names of the chats the sidebar has seen, so a chat's header has its name before the chat loads.
+    @Published var titles: [Int: String] = [:]
+
+    /// A chat got its answer: say so if you aren't looking at it.
+    func answered(_ bot: Bot, _ chat: Int, _ asked: String, _ text: String) {
+        if NSApp.isActive, route == .chat(bot.id), openChat == chat { return }
+        Notifier.shared.post(notice: "\(bot.name) · \(titles[chat] ?? asked)", body: String(text.prefix(240)), urgent: false, bot: bot.id, conversation: chat)
+    }
+
+    /// A new chat with Gork or, from a bot's chat, with that bot.
+    func newChat(incognito: Bool = false) {
+        var to = master
+        if case .chat(let id) = route { to = bot(id) }
+        guard let to else { return }
+        let m = chat(for: to)
+        if incognito { if m.replying { return }; m.toggleIncognito() } else { m.newChat() }
+        route(to: to)
+        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+    }
+
+    func rename(_ chat: Int, _ title: String) async {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        do {
+            let _: [String: Bool] = try await API.send("PATCH", "api/conversations/\(chat)", body: ["title": title])
+            chatsTick += 1
+        } catch { chatError = error.localizedDescription }
+    }
+
+    func delete(chat c: Conversation) async {
+        do {
+            let _: [String: Bool] = try await API.send("DELETE", "api/conversations/\(c.id)?ordinary=1")
+            for h in c.helpers ?? [] { chats[h.bot_id]?.forget(h.id) }
+            chats[c.bot_id]?.forget(c.id)
+            titles[c.id] = nil
+            chatsTick += 1
+        } catch { chatError = error.localizedDescription }
+    }
+    /// What went wrong renaming or deleting a chat, shown above Recent chats.
+    @Published var chatError: String?
     /// An id for a reply's row in a chat, before it has a message id (those are positive).
     nonisolated static func newRow() -> Int { -Int.random(in: 1...Int.max) }
     /// bot: who is doing it, for Today's Running list. quick: a Quick Bar ask, which its chat can stop; handoffs: what it handed on.
@@ -231,6 +293,7 @@ final class RootModel: ObservableObject {
             Notifier.shared.post(notice: title, body: e.body ?? "", urgent: e.urgent == true, bot: e.bot_id ?? "gork", conversation: e.conversation_id ?? -1)
             return
         }
+        if e.type == "chats_changed" { chatsTick += 1; return }
         if e.type == "bots_changed" { Task { await load() }; return }
         if e.type == "approval_done", let id = e.id {
             approvals.removeAll { $0.id == id }
@@ -301,7 +364,6 @@ struct Shell: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.colorScheme) private var scheme
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
-    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
         let t = Theme(dark: scheme == .dark)
@@ -313,11 +375,6 @@ struct Shell: View {
                 .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(t.bg)
-        }
-        .background {
-            // ⌘K: the quick bar from anywhere in the window. ⇧⌘L: light or dark.
-            Button("", action: QuickBar.shared.toggle).keyboardShortcut("k").hidden()
-            Button("") { appearance = scheme == .dark ? "light" : "dark" }.keyboardShortcut("l", modifiers: [.command, .shift]).hidden()
         }
         .animation(.easeOut(duration: 0.15), value: root.route)
         // gork://chat/<bot>?conversation=<id> in a reply (search_chats) opens that chat here.

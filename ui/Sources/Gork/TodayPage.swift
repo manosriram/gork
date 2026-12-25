@@ -11,7 +11,7 @@ struct TodayPage: View {
 
     var body: some View {
         let asks = root.approvals.sorted { $0.created_at < $1.created_at }
-        let running = helpers.live.filter { $0.value.bot.flatMap(root.bot) != nil }.sorted { $0.key < $1.key }
+        let running = helpers.live.merging(root.chatRuns) { _, own in own }.filter { $0.value.bot.flatMap(root.bot) != nil }.sorted { $0.key < $1.key }
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -39,7 +39,7 @@ struct TodayPage: View {
                     section("Done today", gap: 2) {
                         ForEach(today?.done ?? []) { run in
                             if let bot = run.bot_id.flatMap(root.bot) {
-                                line(bot, run.title ?? "", ok: run.status == "ok", when: date(run.finished_at ?? run.started_at).formatted(date: .omitted, time: .shortened)) {
+                                line(bot, run.title ?? "", state: run.state, note: run.action == "run" ? MarkdownBlock.plain(run.summary) : "", when: date(run.finished_at ?? run.started_at).formatted(date: .omitted, time: .shortened)) {
                                     if let c = run.conversation_id { root.open(bot: bot.id, conversation: c, message: run.message_id) }
                                 }
                             }
@@ -80,23 +80,29 @@ struct TodayPage: View {
         Text(text).font(.ui(size: 15)).foregroundStyle(t.muted).frame(height: 38)
     }
 
-    /// One 38pt line of Coming up or Done today: face, title, how it went (Done only), when.
-    private func line(_ bot: Bot, _ title: String, ok: Bool? = nil, when: String, open: @escaping () -> Void) -> some View {
+    /// One line of Coming up or Done today: face, title, how it went and what came of it (Done only), when.
+    private func line(_ bot: Bot, _ title: String, state: String? = nil, note: String = "", when: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
                 Face(bot: bot, size: 44, height: 24, dot: false)
                 Text(title).foregroundStyle(t.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if let ok {
-                    Circle().fill(ok ? Theme.ok : Theme.danger).frame(width: 9, height: 9).accessibilityLabel(ok ? "Done" : "Failed")
+                if let state {
+                    Circle().fill(statusColor(state)).frame(width: 9, height: 9).accessibilityLabel(statusWord(state))
                 }
                 Text(when).foregroundStyle(t.muted).monospacedDigit()
             }
             .font(.ui(size: 15))
             .frame(height: 38)
+                if !note.isEmpty {
+                    Text(note).font(.ui(size: TextSize.body)).foregroundStyle(t.muted).lineLimit(3).multilineTextAlignment(.leading)
+                        .padding(.leading, 55).padding(.bottom, 8)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pointerCursor()
-        .help(title)
+        .help(note.isEmpty ? title : "\(title)\n\n\(note)")
     }
 }
 
@@ -192,20 +198,16 @@ private struct AskBox: View {
         if let r = text.range(of: "@", options: .backwards) { text.replaceSubrange(r.lowerBound..., with: "@\(bot.name) ") }
     }
 
-    /// A new chat with the bot, sent and opened. If that bot is mid-reply, the text waits in its chat's box instead.
+    /// A new chat with the bot, sent and opened.
     private func send() {
         let (bot, rest) = target
         let ask = rest.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ask.isEmpty, let to = bot ?? root.master else { return }
         let chat = root.chat(for: to)
         text = ""
-        if chat.sending {
-            chat.input = chat.input.isEmpty ? ask : chat.input + "\n" + ask
-        } else {
-            chat.newChat()
-            chat.input = ask
-            chat.send()
-        }
+        chat.newChat()
+        chat.input = ask
+        chat.send()
         root.route(to: to)
     }
 }
@@ -272,6 +274,8 @@ private struct RunningRow: View {
             if root.liveRuns.contains(where: { $0.id == conversation }) {
                 Button("Stop") { Task { let _: [String: Bool]? = try? await API.send("POST", "api/conversations/\(conversation)/stop") } }
                     .buttonStyle(SecondaryButton(height: 30))
+            } else if let bot, root.chatRuns[conversation] != nil {
+                Button("Stop") { root.chat(for: bot).stop(conversation) }.buttonStyle(SecondaryButton(height: 30))
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)

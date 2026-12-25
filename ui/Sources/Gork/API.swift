@@ -112,6 +112,13 @@ struct Message: Codable, Identifiable, Hashable {
     var plan: [PlanStep]? = nil
     var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
 
+    /// A scheduled run's instructions, when this message is them (gorkd's runPrompt writes both lines matched here).
+    var runPrompt: String? {
+        guard role == "user", content.hasPrefix("Scheduled task \"") || content.hasPrefix("Watch task \""),
+              let end = content.range(of: "\n\nNo one is watching this run") else { return nil }
+        return String(content[..<end.lowerBound])
+    }
+
     /// When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise.
     var time: String? {
         guard let s = created_at else { return nil }
@@ -201,10 +208,13 @@ struct TaskRun: Codable, Hashable, Identifiable {
     let started_at: Double
     let finished_at: Double?
     let status: String // running | ok | error
+    var outcome: String? = nil // partly | failed: it finished, but its bot says the job isn't (all) done
     let summary: String
     let conversation_id: Int?
     var message_id: Int? = nil // where the run starts in its chat
     var quiet: Int? = nil // 1: a watch check that found nothing new, so no notification
+    /// For its dot: ok, partial (finished, job not done), error or running.
+    var state: String { status == "ok" && outcome != nil ? "partial" : status }
     // Present in /api/today's "done" list.
     var title: String? = nil
     var bot_id: String? = nil

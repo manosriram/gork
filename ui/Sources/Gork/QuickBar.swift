@@ -245,14 +245,17 @@ final class QuickModel: ObservableObject {
                     if into == nil { conversation = nil; target = nil }
                 }
             }
-            if let id = conversation { await refreshApp(bot, id) }
+            if let id = conversation {
+                await refreshApp(bot, id)
+                root.chat(for: bot).sendQueued(id) // a follow-up typed in the app while this one ran
+            }
         }
     }
 
     /// The app's chat for a bot only hears what it sent itself: show it what the bar asked and got back.
     private func refreshApp(_ bot: Bot, _ id: Int) async {
         let m = root.chat(for: bot)
-        guard !m.sending else { return } // mid-reply of its own: it reloads its list when that's done
+        guard !m.isReplying(id) else { return } // mid-reply of its own
         if let list: [Conversation] = try? await API.get("api/bots/\(bot.id)/conversations") { m.conversations = list }
         if m.current == id { await m.open(id) }
     }
