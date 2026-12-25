@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the camera app may write to: only the folder for shots on their way to a chat. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>
