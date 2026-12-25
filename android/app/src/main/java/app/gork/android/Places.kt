@@ -146,7 +146,7 @@ object Places {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Place reminders", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(id.hashCode(), Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentTitle(if (r.optString("on") == "leave") "Leaving ${r.getString("place")}" else "Near ${r.getString("place")}")
-            .setContentText(r.getString("text")).setStyle(Notification.BigTextStyle().bigText(r.getString("text")))
+            .setContentText(plain(r.getString("text"))).setStyle(Notification.BigTextStyle().bigText(plain(r.getString("text"))))
             .setCategory(Notification.CATEGORY_REMINDER).setContentIntent(open).setAutoCancel(true).build())
     }
 }
