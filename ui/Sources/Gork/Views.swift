@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - Chat
 
@@ -566,7 +565,6 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         }
-        .dropFiles(attach: model.attach)
         // Which chat is on screen, for Recent chats in the sidebar.
         .onChange(of: model.current, initial: true) { root.openChat = model.current }
         .task {
@@ -1054,7 +1052,7 @@ private struct Composer: View {
                     .foregroundStyle(t.muted)
             }
             .buttonStyle(.plain).pointerCursor()
-            .help("Attach files (or drop them here)")
+            .help("Attach files (or drop them anywhere in the window)")
             .accessibilityLabel("Attach files")
             TextField("", text: text, prompt: Text(placeholder).foregroundStyle(t.muted), axis: .vertical)
                 .textFieldStyle(.plain)
@@ -1786,50 +1784,6 @@ private struct ScrollWheel: NSViewRepresentable {
 
 private extension View {
     func onScrollWheel(_ f: @escaping (CGFloat) -> Void) -> some View { overlay(ScrollWheel(onScroll: f)) }
-}
-
-/// Files or pictures dropped anywhere on the view are attached, with a dashed outline while they're over it.
-/// Pictures dragged from a browser or Photos come as data, not files: they're saved to a temporary file first.
-private struct DropFiles: ViewModifier {
-    @Environment(\.theme) private var t
-    let attach: ([URL]) -> Void
-    @State private var over = false
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                if over {
-                    RoundedRectangle(cornerRadius: Radius.card)
-                        .strokeBorder(t.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                        .background(t.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.card))
-                        .overlay(Text("Drop to attach").font(.headline).foregroundStyle(t.link))
-                        .padding(8)
-                        .allowsHitTesting(false)
-                }
-            }
-            .onDrop(of: [.fileURL, .image], isTargeted: $over) { providers in
-                for p in providers {
-                    if p.canLoadObject(ofClass: URL.self) {
-                        _ = p.loadObject(ofClass: URL.self) { url, _ in
-                            if let url, url.isFileURL { DispatchQueue.main.async { attach([url]) } }
-                        }
-                    } else {
-                        p.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-                            // The file is gone once this returns, so keep a copy.
-                            guard let url else { return }
-                            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
-                            guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
-                            DispatchQueue.main.async { attach([copy]) }
-                        }
-                    }
-                }
-                return true
-            }
-    }
-}
-
-extension View {
-    func dropFiles(attach: @escaping ([URL]) -> Void) -> some View { modifier(DropFiles(attach: attach)) }
 }
 
 /// A QR code for a link (a UPI payment), drawn by Core Image.
