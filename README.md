@@ -4,7 +4,9 @@
 <h1 align="center">Gork</h1>
 <p align="center">A personal assistant with skills you can teach it. Runs on your own machines, over your tailnet.</p>
 
-https://github.com/user-attachments/assets/c4fc6421-8fd1-40ed-87d1-6a5d4ca6adbf
+<p align="center">
+  <img src="assets/demo.gif" width="800" alt="Gork plans a Tokyo trip with two skills, learns a new packing skill, then switches through its light and dark themes">
+</p>
 
 ---
 
