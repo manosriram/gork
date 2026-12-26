@@ -6,7 +6,7 @@ APP := ui/build/Gork.app
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: all run daemon ui app install test evals build apk phone s25 deploy clean release
+.PHONY: all run daemon ui app install test evals build apk phone s25 s25-via-lab deploy clean release
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -88,6 +88,20 @@ TAILSCALE ?= /opt/homebrew/bin/tailscale
 S25 ?= manos-s25-ultra
 s25: apk
 	$(TAILSCALE) file cp android/build/gork.apk $(S25):
+	@echo "Sent gork.apk to $(S25)"
+
+# Same, but built on the homelab and Taildropped from there, so this Mac needs no JDK or Android SDK.
+# The first run installs both there. The signing key stays in ~/.gork here: it's on the homelab only while the build runs.
+s25-via-lab: $(KEYPROPS)
+	ssh $(HOST) 'set -e; command -v javac >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-21-jdk-headless unzip >/dev/null); \
+	  [ -d /opt/android-sdk/licenses ] || (cd $$(mktemp -d) && curl -fsSLo t.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip && unzip -q t.zip && \
+	  cmdline-tools/bin/sdkmanager --sdk_root=/opt/android-sdk platforms/android-37.2 build-tools/36.0.0 >/dev/null 2>&1 </dev/null; rm -rf "$$PWD")'
+	rsync -a --no-o --no-g --delete --exclude /android/build --exclude /android/app/build --exclude .gradle --exclude .kotlin --exclude local.properties .git android VERSION $(HOST):gork-android/
+	tar --no-xattrs --no-mac-metadata -C $(HOME)/.gork -cf - android-release.jks android-release.properties | ssh $(HOST) 'set -e; \
+	  trap "rm -f ~/.gork/android-release.jks ~/.gork/android-release.properties" EXIT; \
+	  umask 077; mkdir -p ~/.gork; tar -C ~/.gork --no-same-owner -xf -; sed -i "s|^storeFile=.*|storeFile=$$HOME/.gork/android-release.jks|" ~/.gork/android-release.properties; \
+	  cd gork-android/android; ANDROID_HOME=/opt/android-sdk ./gradlew -q --no-daemon assembleRelease; \
+	  cp app/build/outputs/apk/release/app-release.apk gork.apk; tailscale file cp gork.apk $(S25):'
 	@echo "Sent gork.apk to $(S25)"
 
 # gorkd on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
