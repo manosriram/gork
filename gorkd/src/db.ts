@@ -6,7 +6,7 @@ export const SHAPES = ["circle", "squircle", "blob", "flower", "pebble", "bean",
 export const MOODS = ["happy", "dots", "wink", "cool", "smile", "starry", "content", "shy", "surprised", "sleepy", "blush"] as const;
 /** Aura avatars (an earlier style), still accepted from older apps. */
 export const AURA_SHAPES = ["aura_blob", "aura_squircle", "aura_bean", "aura_drop", "aura_pill", "aura_cloud", "aura_flower", "aura_heart", "aura_egg", "aura_star"] as const;
-/** Block characters (the current style): cubes drawn by the apps, in their order (assets/cubes.py). Gork wears block_screen, which no other bot can. */
+/** Block characters (the current style): cubes drawn by the apps, in their order. Gork wears block_screen, which no other bot can. */
 export const BLOCKS = ["block_cube", "block_obsidian", "block_dozy", "block_sunny", "block_cat", "block_beacon", "block_pilot",
   "block_screen", "block_cyclops", "block_specs", "block_serious", "block_wink", "block_moustache", "block_bunny",
   "block_tophat", "block_cap", "block_sprout", "block_headset", "block_robot", "block_slit", "block_wow", "block_grin",

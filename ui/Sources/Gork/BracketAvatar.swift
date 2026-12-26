@@ -7,21 +7,10 @@ import SwiftUI
 /// The bot's colour tints it, its shape picks the brackets (its signature) and its face picks the eyes.
 /// Gork wears light blue and its own wide-eyed [O_O]. Same spec as Android's BracketAvatar.kt; keep the two in step.
 enum BracketFace {
-    /// The brackets for each shape. Four are offered; bots saved with an older shape wear the nearest (Clay.shape).
+    /// The brackets for each shape. Four are offered.
     static let brackets: [String: (Character, Character)] = [
         "gork": ("[", "]"), "circle": ("[", "]"), "pebble": ("(", ")"), "squircle": ("{", "}"), "capsule": ("<", ">"),
     ]
-
-    /// What each pair of brackets is called in the editor.
-    static func bracketName(_ shape: String) -> String {
-        ["circle": "Square", "pebble": "Round", "squircle": "Curly", "capsule": "Pointy"][shape] ?? "Square"
-    }
-
-    /// The brackets round a mouth, for the dial's chips: `[_]`.
-    static func bracketText(_ shape: String) -> String {
-        let (l, r) = brackets[shape] ?? brackets["circle"]!
-        return "\(l)_\(r)"
-    }
 
     /// The eyes for each face. Gork's attentive face has the big round ones.
     static func eyes(_ mood: String) -> (Character, Character) {

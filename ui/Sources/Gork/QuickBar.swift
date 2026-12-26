@@ -200,9 +200,8 @@ final class QuickModel: ObservableObject {
         asked = text; reply = ""; live = []; error = nil; target = bot
         conversation = into // not the last ask's chat, which may be another bot's
         sending = true; openWhenReady = false
-        root.setWorking(bot.id, "quick", true)
         Task {
-            defer { sending = false; root.setWorking(bot.id, "quick", false) }
+            defer { sending = false }
             do {
                 let id: Int
                 // A new ask goes to the Quick chat with a fresh context; a follow-up or a picked chat keeps its own.

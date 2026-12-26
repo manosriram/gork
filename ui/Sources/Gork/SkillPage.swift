@@ -78,7 +78,7 @@ final class SkillModel: ObservableObject {
             if let original {
                 let _: Bot = try await API.send("PUT", "api/bots/\(original.id)", body: body)
             } else {
-                let s = Blocks.nameSeed(draft.name) // its face in the Android app
+                let s = draft.name.lowercased().unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0x7FFFFFFF }
                 body.shape = Clay.shapes[s % Clay.shapes.count].0
                 body.mood = Clay.faces[(s / 3) % Clay.faces.count].0
                 body.tone = Clay.tones[(s / 33) % Clay.tones.count].hex

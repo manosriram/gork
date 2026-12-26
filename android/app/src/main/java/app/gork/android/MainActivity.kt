@@ -14,8 +14,6 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,8 +21,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
@@ -54,10 +49,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -465,14 +457,13 @@ private fun IncognitoNote() = Row(Modifier.fillMaxWidth().padding(horizontal = 1
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
 }
 
-/** One row in the app's bottom sheets: clay-tinted when selected. */
+/** One row in the app's bottom sheets. */
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun SheetRow(text: String, onClick: () -> Unit, selected: Boolean = false, sub: String? = null, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, leading: @Composable () -> Unit) {
+private fun SheetRow(text: String, onClick: () -> Unit, sub: String? = null, leading: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(if (selected) cs.primaryContainer else Color.Transparent)
-            .combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
@@ -480,7 +471,6 @@ private fun SheetRow(text: String, onClick: () -> Unit, selected: Boolean = fals
             Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
-        trailing()
     }
 }
 
@@ -718,7 +708,7 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
             itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (d in m.delegations) HandoffCard(bots.firstOrNull { it.id == d.bot }, d, null) { open(d.bot, d.conversation, d.task.take(40)) }
-                    Bubble(bot, m)
+                    Bubble(m)
                 }
             }
             items(s.handoffs.toList(), key = { "handoff-" + it.d.id }) { h ->
@@ -738,7 +728,7 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
 }
 
 @Composable
-private fun Bubble(bot: Bot, m: Msg) {
+private fun Bubble(m: Msg) {
     val mine = m.role == "user"
     val cs = MaterialTheme.colorScheme
     if (mine && m.files.isNotEmpty()) {

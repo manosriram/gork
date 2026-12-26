@@ -71,16 +71,6 @@ final class RootModel: ObservableObject {
     @Published var error: String?
     /// Conversation to show once the target bot's chat appears (e.g. after clicking a handoff card).
     @Published var pendingConversation: Int?
-    /// What each bot is busy with (a chat reply, a handoff, a task run), so one finishing can't clear another.
-    @Published private var busy: [String: Set<String>] = [:]
-    /// Bots currently busy, so their avatars animate everywhere.
-    var working: Set<String> { Set(busy.keys) }
-    func setWorking(_ bot: String, _ source: String, _ on: Bool) {
-        if on { busy[bot, default: []].insert(source) } else {
-            busy[bot]?.remove(source)
-            if busy[bot]?.isEmpty == true { busy[bot] = nil }
-        }
-    }
     /// Bumped whenever tasks change or run, so the Tasks page reloads.
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
@@ -186,7 +176,6 @@ final class RootModel: ObservableObject {
     func follow(_ e: StreamEvent, _ live: [LiveDelegation]) -> Bool {
         if let d = e.delegate {
             let working = d.status == "working"
-            setWorking(d.bot, "handoff:\(d.id)", working)
             if !working { helperLive[d.conversation_id] = nil }
             else if helperLive[d.conversation_id] == nil { helperLive[d.conversation_id] = .init(task: d.task, startedAt: Date()) } // the start time brings the "Thinking" line
         }
@@ -199,7 +188,7 @@ final class RootModel: ObservableObject {
 
     /// The reply is over: so are its handoffs.
     func unfollow(_ live: [LiveDelegation]) {
-        for d in live { setWorking(d.bot, "handoff:\(d.id)", false); helperLive[d.conversation_id] = nil }
+        for d in live { helperLive[d.conversation_id] = nil }
     }
     /// Task runs in progress, shown in Gork's chat as handoff cards with a Watch link.
     @Published var liveRuns: [LiveRun] = []
@@ -308,7 +297,6 @@ final class RootModel: ObservableObject {
                 // gorkd replays the task runs still going (with their progress) on connect: drop ours, which may have finished meanwhile.
                 for r in liveRuns { helperLive[r.id] = nil }
                 liveRuns = []
-                busy = busy.compactMapValues { s in let k = s.filter { !$0.hasPrefix("run:") }; return k.isEmpty ? nil : k }
                 for try await e in stream {
                     delay = 1
                     handle(e)
@@ -350,13 +338,11 @@ final class RootModel: ObservableObject {
         taskTick += 1
         guard e.type == "task_run", let task = e.task, let run = e.run else { return }
         if run.status == "running" {
-            if task.action == "run" { setWorking(task.bot_id, "run:\(run.id)", true) }
             if task.action == "run", let c = run.conversation_id {
                 if helperLive[c] == nil { helperLive[c] = .init(task: task.title, bot: task.bot_id, startedAt: date(run.started_at)) }
                 if !liveRuns.contains(where: { $0.id == c }) { liveRuns.append(.init(id: c, bot: task.bot_id, title: task.title)) }
             }
         } else {
-            setWorking(task.bot_id, "run:\(run.id)", false)
             if let c = run.conversation_id { helperLive[c] = nil; liveRuns.removeAll { $0.id == c } }
             Notifier.shared.post(task: task, run: run)
         }

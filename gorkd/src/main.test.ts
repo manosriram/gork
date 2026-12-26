@@ -4,7 +4,6 @@ import { openDb } from "./db";
 import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
 import { createServer, firstJson } from "./main";
 import { runBotsTool, runSettingsTool } from "./bots";
-import { taskStore } from "./tasks";
 import { clearModelCache } from "./providers";
 
 // Nothing listens here: without it, chat tests fetch the real model list and the settings test sees those models.

@@ -279,7 +279,6 @@ final class ChatModel: ObservableObject {
         let mine = visit, secret = incognito && key == self.key // a waiting message goes out whatever is on screen
         let name = String((d.text.isEmpty ? d.files.map(\.name).joined(separator: ", ") : d.text).prefix(60))
         var delivered = false, answer: Message?, failed: String?
-        root?.setWorking(bot.id, "chat:\(key)", true)
         Task {
             var chat = key
             defer {
@@ -288,7 +287,6 @@ final class ChatModel: ObservableObject {
                 replies[chat] = nil
                 root?.unfollow(live)
                 root?.chatRuns[chat] = nil
-                root?.setWorking(bot.id, "chat:\(key)", false)
                 if let answer, answer.stopped != true, !secret { root?.answered(bot, chat, name, answer.content) }
                 else if delivered, let failed, !secret { root?.answered(bot, chat, name, failed) }
                 sendQueued(chat)

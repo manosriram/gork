@@ -38,7 +38,7 @@ struct CurrentTheme: DynamicProperty {
 /// The colours the app draws with. Skills bring their own (SkillLook); in every theme yellow means "needs you"
 /// and teal-green "on, running or done".
 struct Theme {
-    let bg, sidebar, line, card, soft, panel, ink, muted, accent, warn, selected, bubble: Color
+    let bg, sidebar, line, card, soft, ink, muted, accent, warn, selected, bubble: Color
     /// The accent as text. In dark mode it's a lighter shade: the button colour is too dim on a dark card.
     let link: Color
     let isDark: Bool
@@ -46,7 +46,7 @@ struct Theme {
     init(_ p: Palette) {
         isDark = p.dark
         bg = Color(hex: p.bg); sidebar = Color(hex: p.sidebar); line = Color(hex: p.line); card = Color(hex: p.card)
-        soft = Color(hex: p.soft); panel = Color(hex: p.panel); ink = Color(hex: p.ink); muted = Color(hex: p.muted)
+        soft = Color(hex: p.soft); ink = Color(hex: p.ink); muted = Color(hex: p.muted)
         accent = Color(hex: p.accent); selected = Color(hex: p.selected); bubble = Color(hex: p.bubble); link = Color(hex: p.link)
         warn = Color(hex: Self.warnHex(p.dark))
     }
@@ -67,7 +67,7 @@ struct Theme {
 
 /// Corner radius scale. Controls use sm/md, panels lg/xl, cards and sheets card/sheet.
 enum Radius {
-    static let sm: CGFloat = 8, md: CGFloat = 10, lg: CGFloat = 12, xl: CGFloat = 14, card: CGFloat = 16, sheet: CGFloat = 18
+    static let sm: CGFloat = 8, md: CGFloat = 10, lg: CGFloat = 12, xl: CGFloat = 14, card: CGFloat = 16
 }
 
 /// Type scale (points), one family (DM Sans) for everything: 24 page titles, 18 dialog and panel titles, 16 the boxes
@@ -80,15 +80,15 @@ enum TextSize {
 
 /// Spacing scale on a 4pt grid, and the standard control heights.
 enum Space {
-    static let xxs: CGFloat = 2, xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 20, xxl: CGFloat = 24, xxxl: CGFloat = 32
+    static let xxs: CGFloat = 2, xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xxl: CGFloat = 24
 }
 enum ControlHeight {
-    static let small: CGFloat = 32, regular: CGFloat = 38, field: CGFloat = 40, large: CGFloat = 44
+    static let small: CGFloat = 32, regular: CGFloat = 38, field: CGFloat = 40
 }
 
-/// Motion: quick ease-outs for hover and press, a soft spring for things that appear.
+/// Motion: quick ease-outs for hover, a soft spring for things that appear.
 enum Motion {
-    static let hover = Animation.easeOut(duration: 0.15), press = Animation.easeOut(duration: 0.12)
+    static let hover = Animation.easeOut(duration: 0.15)
     static let appear = Animation.spring(response: 0.28, dampingFraction: 0.86)
 }
 
@@ -326,13 +326,6 @@ extension View {
                     action: String, destructive: Bool = true, perform: @escaping (T) -> Void) -> some View {
         modifier(Confirm(item: item, title: title, message: message, action: action, destructive: destructive, perform: perform))
     }
-
-    /// The same, for a plain on/off flag.
-    func confirm(_ isPresented: Binding<Bool>, title: String, message: String, action: String,
-                 destructive: Bool = true, perform: @escaping () -> Void) -> some View {
-        confirm(Binding<Bool?>(get: { isPresented.wrappedValue ? true : nil }, set: { isPresented.wrappedValue = $0 ?? false }),
-                title: { _ in title }, message: { _ in message }, action: action, destructive: destructive) { _ in perform() }
-    }
 }
 
 private struct Confirm<T>: ViewModifier {
@@ -529,49 +522,6 @@ struct ThinScrollbar: ViewModifier {
 
 extension View {
     func thinScrollbar() -> some View { modifier(ThinScrollbar()) }
-}
-
-/// An ⓘ that explains something. Its note shows quickly on hover; a system tooltip takes over a second.
-/// A bubble drawn in place, so rows below it need a lower zIndex than the row holding it.
-struct InfoTip: View {
-    @Environment(\.theme) private var t
-    let text: String
-    @State private var hovering = false
-    @State private var shown = false
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Image(systemName: "info.circle")
-            .foregroundStyle(shown ? t.ink : t.muted)
-            .onHover { inside in
-                hovering = inside
-                if inside {
-                    Task { try? await Task.sleep(for: .milliseconds(150)); if hovering { shown = true } }
-                } else {
-                    shown = false
-                }
-            }
-            .overlay(alignment: .top) {
-                if shown {
-                    Text(text)
-                        .font(.ui(size: TextSize.meta, weight: .regular))
-                        .foregroundStyle(t.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 240, alignment: .leading)
-                        .padding(10)
-                        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.line))
-                        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-                        .fixedSize()
-                        .offset(y: 22)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.1), value: shown)
-            .accessibilityLabel(text)
-    }
 }
 
 /// The same faces as Font.ui and Font.code, for AppKit text.
