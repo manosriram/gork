@@ -241,7 +241,7 @@ struct TasksPage: View {
         let on = task.id == m.selected
         let bot = root.bot(task.bot_id)
         return HStack(spacing: 10) {
-            if let bot { Face(bot: bot, height: 24, ground: on ? t.selected : t.bg) }
+            if let bot { SkillIcon(bot: bot) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
                 Text(task.when).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
@@ -287,7 +287,7 @@ struct TasksPage: View {
         let bot = root.bot(task.bot_id)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                if let bot { Face(bot: bot, height: 32, dot: false) }
+                if let bot { SkillIcon(bot: bot, size: 32) }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(task.title).font(.display(size: TextSize.heading)).lineLimit(2).textSelection(.enabled)
                     Text(bot?.name ?? task.bot_id).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)

@@ -63,7 +63,7 @@ struct GoogleSettings: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Google").font(.ui(size: TextSize.subhead, weight: .semibold))
-                    Text("Calendar and Drive for your bots. Inviting people, deleting events and moving files ask you first, unless Auto mode is on. Deleting files and making public links always ask.")
+                    Text("Calendar and Drive for Gork and its skills. Inviting people, deleting events and moving files ask you first, unless Auto mode is on. Deleting files and making public links always ask.")
                         .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)

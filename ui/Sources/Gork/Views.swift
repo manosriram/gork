@@ -15,7 +15,7 @@ enum Reply {
     static let padV: CGFloat = 12
 }
 
-/// Incognito chats: which bots are in one (their avatars wear the black shield) and which chats to erase on the way out.
+/// Incognito chats: which chats are in one (Gork goes grey there) and which chats to erase on the way out.
 @MainActor
 final class Incognito: ObservableObject {
     static let shared = Incognito()
@@ -348,7 +348,7 @@ final class ChatModel: ObservableObject {
                     guard chat == current else { return }
                     await open(chat)
                     if current == chat, messages.last?.role != "assistant" {
-                        errors[chat] = "Lost the connection to gorkd. \(bot.name) keeps working; reopen this chat in a bit to see the reply."
+                        errors[chat] = "Lost the connection to gorkd. Gork keeps working; reopen this chat in a bit to see the reply."
                     }
                 } else {
                     errors[chat] = error.localizedDescription
@@ -412,7 +412,12 @@ struct ChatView: View {
         // Only the last reply can be asked again, and not a task's run: that has Run now.
         let last = model.messages.last
         let asked = last?.role == "assistant" ? model.messages.dropLast().last { $0.role == "user" && $0.runPrompt == nil } : nil
-        var out = model.messages.map { ChatRow(id: model.rowIDs[$0.id] ?? $0.id, bot: bot, message: $0, retry: $0.id == last?.id ? asked : nil) }
+        // What each reply answered, for asking it again with another skill.
+        var question: Message?
+        var out = model.messages.map { m in
+            if m.role == "user" { question = m.runPrompt == nil ? m : nil }
+            return ChatRow(id: model.rowIDs[m.id] ?? m.id, bot: bot, message: m, retry: m.id == last?.id ? asked : nil, asked: bot.isMaster && m.delegations?.isEmpty == false ? question : nil)
+        }
         let waiting = root.waiting(bot.id)
         if let h = helper {
             let at = h.after.flatMap { a in model.messages.firstIndex { $0.id == a } }.map { $0 + 1 } ?? out.count
@@ -430,7 +435,7 @@ struct ChatView: View {
     @State private var viewport: CGFloat = 0
     @State private var placed: Int?
 
-    /// Questions and OKs a bot is stopped on here.
+    /// Questions and OKs Gork is stopped on here.
     private var asks: Int { approvalsHere.count + (model.reply?.shell ?? []).filter { $0.status == "pending" }.count }
 
     /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
@@ -550,7 +555,7 @@ struct ChatView: View {
                 if let w = model.waiting {
                     HStack(spacing: 8) {
                         Image(systemName: "clock").foregroundStyle(t.muted)
-                        Text("Sends when \(bot.name) finishes:").foregroundStyle(t.muted).fixedSize()
+                        Text("Sends when Gork finishes:").foregroundStyle(t.muted).fixedSize()
                         Text(w.text.isEmpty ? w.files.map(\.name).joined(separator: ", ") : w.text).lineLimit(1).help(w.text)
                         Spacer(minLength: 0)
                         Button(action: model.unqueue) { Image(systemName: "pencil") }
@@ -558,7 +563,7 @@ struct ChatView: View {
                     }
                     .font(.ui(size: TextSize.meta)).padding(.horizontal, 12)
                 }
-                Composer(placeholder: "Ask \(bot.name) anything…", text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.replying || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: { model.stop() })
+                Composer(placeholder: bot.isMaster ? "Message Gork, or type @ to choose a skill…" : "Message Gork…", skills: bot.isMaster ? root.skills : [], text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.replying || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: { model.stop() })
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 4)
             .frame(maxWidth: Reply.column + 48)
@@ -619,9 +624,12 @@ struct ChatView: View {
             .buttonStyle(.plain).pointerCursor()
             .help("Back to Today")
             Rectangle().fill(t.line).frame(width: 1, height: 18)
-            Face(bot: bot, dot: false)
             Text(model.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1).help(model.title)
-            Text("with \(bot.name)").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize()
+            // A chat a skill has to itself: a task's run, its part of another chat, or one from when skills were bots.
+            if !bot.isMaster {
+                HStack(spacing: 6) { SkillIcon(bot: bot, size: 20); Text(bot.name).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize() }
+                    .help("This chat uses the \(bot.name) skill")
+            }
             if root.bot(bot.id)?.auto_mode == true {
                 HStack(spacing: 3) {
                     Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
@@ -632,13 +640,13 @@ struct ChatView: View {
                 .background(Theme.attention.opacity(0.12), in: Capsule())
                 .foregroundStyle(t.attentionText)
                 .fixedSize()
-                .help("Auto mode: runs commands without asking. Change it in this bot's settings.")
+                .help("Auto mode: runs commands without asking. Change it on this skill's page.")
             }
             // Empty header drags the window, like a title bar.
             Color.clear.frame(minWidth: 16, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(WindowDragGesture())
             // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
             let chatPage = model.pageChat == model.current ? model.page : nil
-            Button(action: model.newChat) { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
+            Button { root.newChat() } label: { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
                 .buttonStyle(IconButton(size: 28)).help("New chat (⌘N)").accessibilityLabel("New chat")
             Menu {
                 Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.replying)
@@ -660,7 +668,7 @@ struct ChatView: View {
                     Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
                     openWindow(id: "browser")
                 }
-                Button("Edit \(bot.name)") { root.editor = .init(bot: bot) }
+                Button(bot.isMaster ? "Edit Gork" : "Edit the \(bot.name) skill") { root.edit(bot) }
             } label: {
                 Image(systemName: "ellipsis").font(.ui(size: TextSize.body, weight: .semibold))
                     .overlay(alignment: .topTrailing) {
@@ -686,9 +694,9 @@ private struct EmptyChat: View {
     let bot: Bot
     var body: some View {
         VStack(spacing: 14) {
-            AvatarView(bot: bot, size: 112)
-            Text("Hi, I'm \(bot.name).").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
-            Text(bot.isMaster ? "Tell me what you need in plain words. I'll bring in the right helper." : "Tell me what you need in plain words.")
+            AvatarView(size: 112, botId: bot.id)
+            Text("Hi, I'm Gork.").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
+            Text(bot.isMaster ? "Tell me what you need in plain words. I'll pick the right skill." : "Tell me what you need. I'll use the \(bot.name) skill.")
                 .font(.ui(size: TextSize.lead))
                 .foregroundStyle(t.muted)
         }
@@ -708,10 +716,11 @@ private struct ChatRow: View, Equatable, Identifiable {
     var waiting = false
     var startedAt: Date? = nil
     var retry: Message? = nil
+    var asked: Message? = nil
     var body: some View {
         let m = message
         if let p = m.runPrompt { RunPrompt(text: p) } else {
-            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, working: live, waiting: waiting, startedAt: startedAt, time: live ? nil : m.time, retry: retry)
+            MessageRow(bot: bot, role: m.role, text: m.content, files: m.files ?? [], delegations: m.delegations ?? [], tasks: m.tasks ?? [], shell: m.shell ?? [], steps: m.steps ?? [], plan: m.plan ?? [], stopped: m.stopped ?? false, working: live, waiting: waiting, startedAt: startedAt, time: live ? nil : m.time, retry: retry, asked: asked)
         }
     }
 }
@@ -792,6 +801,7 @@ private struct MessageRow: View {
     var startedAt: Date? = nil // set while the reply is live
     var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
     var retry: Message? = nil // the message to send again, on a reply that offers it
+    var asked: Message? = nil // the question behind a reply that used a skill
     @State private var hovered = false
 
     private enum Piece { case text(String), card(ShellCard), done([ShellCard]) }
@@ -835,8 +845,7 @@ private struct MessageRow: View {
                             Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().opacity(0.72)
                         }
                         .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, time == nil ? 7 : 5)
-                            // Grey, not the accent: blue is kept for the things you click.
-                            .background(t.selected, in: RoundedRectangle(cornerRadius: 12))
+                            .background(t.bubble, in: RoundedRectangle(cornerRadius: 12))
                             .foregroundStyle(t.ink)
                     }
                 }
@@ -844,7 +853,7 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(bot: bot, size: Reply.indent - Reply.gap, working: working, waiting: waiting, idle: false).frame(height: 24)
+                AvatarView(size: Reply.indent - Reply.gap, working: working && !waiting, idle: false, botId: bot.id).frame(height: 24)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !plan.isEmpty { PlanView(plan: plan) }
@@ -864,8 +873,9 @@ private struct MessageRow: View {
                             FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
                         }
                         ForEach(delegations) { d in
-                            HandoffCard(botId: d.bot, task: d.task, status: "done", conversation: d.conversation_id)
+                            HandoffCard(botId: d.bot, task: d.task, status: d.result.hasPrefix("Error") ? "error" : "done", conversation: d.conversation_id)
                         }
+                        if startedAt == nil, let asked, let d = delegations.first { UsedSkill(skill: d.bot, asked: asked, chat: bot) }
                         ForEach(tasks) { TaskChip(card: $0) }
                         if let startedAt {
                             ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
@@ -910,8 +920,8 @@ private struct PhotoGrid: View {
     }
 }
 
-/// Gork handing a task to another bot: who has it, what it is, and its latest steps while it works.
-/// Click it to open that bot's side; Stop stops the work.
+/// Gork using a skill: which one, on what, and its latest steps while it works.
+/// Click it to see everything it did; Stop stops the work.
 private struct HandoffCard: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -927,23 +937,25 @@ private struct HandoffCard: View {
         let bot = root.bot(botId), name = bot?.name ?? botId, working = status == "working"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                if let bot { Face(bot: bot) }
+                if let bot { SkillIcon(bot: bot, size: 28) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(heading ?? "Handed to \(name)").font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
+                    Text(heading.map { "\($0) · \(name)" } ?? name).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1)
                     Text(task).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if working, let stop {
                     Button("Stop", action: stop).buttonStyle(SecondaryButton(height: 24)).help("Stop \(name)")
                 } else if !working {
+                    let failed = status == "error"
                     HStack(spacing: 4) {
-                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ok)
-                        Text("Done").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                        Image(systemName: failed ? "exclamationmark" : "checkmark").font(.system(size: 10, weight: .bold))
+                        Text(failed ? "Failed" : "Done").font(.ui(size: TextSize.meta))
                     }
+                    .foregroundStyle(failed ? t.dangerText : t.okText)
                 }
             }
             if working, let h = helpers.live[conversation] {
-                StepList(steps: h.steps, writing: !h.text.isEmpty).padding(.leading, 34)
+                StepList(steps: h.steps, writing: !h.text.isEmpty).padding(.leading, 36)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -953,10 +965,10 @@ private struct HandoffCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture { root.open(bot: botId, conversation: conversation) }
         .pointerCursor()
-        .help("Open \(name)'s side of this")
+        .help("See what the \(name) skill did")
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Open \(name)'s side") { root.open(bot: botId, conversation: conversation) }
+        .accessibilityAction(named: "See what the \(name) skill did") { root.open(bot: botId, conversation: conversation) }
     }
 }
 
@@ -990,10 +1002,102 @@ private struct StepList: View {
     }
 }
 
+/// "Used Mail ▾" under a reply: a wrong pick is put right here, once or for every question like it.
+private struct UsedSkill: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let skill: String
+    let asked: Message
+    let chat: Bot
+    @State private var open = false
+
+    var body: some View {
+        let used = root.bot(skill)
+        Button { open = true } label: {
+            HStack(spacing: 6) {
+                if let used { SkillIcon(bot: used, size: 18) }
+                Text("Used \(used?.name ?? skill)").font(.ui(size: TextSize.meta, weight: .medium))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.muted)
+            }
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).pointerCursor()
+        .help("Use a different skill")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            SkillSwitch(used: used, asked: asked, chat: chat, open: $open).environment(\.theme, t).environmentObject(root)
+        }
+    }
+}
+
+/// The menu under "Used Mail ▾". A view of its own, so each opening starts with nothing picked.
+private struct SkillSwitch: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let used: Bot?
+    let asked: Message
+    let chat: Bot
+    @Binding var open: Bool
+    @State private var picked: Bot?
+    @State private var remember = false
+    @State private var failed: String?
+
+    var body: some View {
+        let others = root.skills.filter { $0.isOn && $0.id != used?.id }
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Use a different skill").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).padding(8)
+            ForEach(others) { b in
+                Button { picked = b } label: {
+                    HStack(spacing: 0) {
+                        SkillLine(skill: b)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).opacity(picked?.id == b.id ? 1 : 0).padding(.trailing, 10)
+                    }
+                    .background(picked?.id == b.id ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).pointerCursor()
+                .accessibilityAddTraits(picked?.id == b.id ? .isSelected : [])
+            }
+            if others.isEmpty { Text("No other skill is turned on.").font(.ui(size: TextSize.label)).padding(8) }
+            Rectangle().fill(t.line).frame(height: 1).padding(.vertical, 6)
+            Toggle("Use \(picked?.name ?? "it") for questions like this", isOn: $remember).toggleStyle(.checkbox)
+                .font(.ui(size: TextSize.meta)).disabled(picked == nil).padding(.horizontal, 8)
+            if let failed { Text(failed).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).padding(.horizontal, 8) }
+            HStack {
+                if let used { Button("Edit \(used.name)") { open = false; root.edit(used) }.buttonStyle(SecondaryButton(height: 28)) }
+                Spacer()
+                Button("Ask again\(picked.map { " with \($0.name)" } ?? "")", action: again).buttonStyle(PrimaryButton(height: 28)).disabled(picked == nil)
+            }
+            .padding(8)
+        }
+        .padding(8).frame(width: 420)
+        .foregroundStyle(t.ink).background(t.card)
+    }
+
+    private func again() {
+        guard let to = picked else { return }
+        Task {
+            if remember {
+                // Kept with the other things Gork remembers, so it's listed and can be forgotten like any of them.
+                let like = Mention.swap(asked.content, to: to, of: root.skills).dropFirst(to.name.count + 2).prefix(200)
+                do { let _: Remembered = try await API.send("POST", "api/memory", body: ["text": "For questions like “\(like)”, use the \(to.name) skill."]) }
+                catch { failed = "Couldn't remember that: \(error.localizedDescription)"; return }
+            }
+            open = false
+            root.chat(for: chat).retry(Message(id: asked.id, role: "user", content: Mention.swap(asked.content, to: to, of: root.skills), files: asked.files))
+        }
+    }
+    private struct Remembered: Decodable { let id: Int }
+}
+
 private struct Composer: View {
     @Environment(\.theme) private var t
     @FocusState private var focused: Bool
     let placeholder: String
+    /// What an "@" offers; none in a chat that belongs to one skill.
+    let skills: [Bot]
     let text: Binding<String>
     let files: Binding<[FileRef]>
     let uploading: Int
@@ -1022,7 +1126,17 @@ private struct Composer: View {
         if panel.runModal() == .OK { attach(panel.urls) }
     }
 
+    private var suggestions: [Bot] { Mention.matches(text.wrappedValue, skills) }
+    private func pick(_ b: Bot) { text.wrappedValue = Mention.complete(text.wrappedValue, b) }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !suggestions.isEmpty { SkillPicker(skills: suggestions, pick: pick) }
+            box
+        }
+    }
+
+    private var box: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !files.wrappedValue.isEmpty || uploading > 0 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1062,7 +1176,8 @@ private struct Composer: View {
                 .focused($focused)
                 .fieldScrollbar(focused)
                 .padding(.vertical, 6)
-                .onSubmit { recalled = nil; send() }
+                .onSubmit { if let b = suggestions.first { pick(b) } else { recalled = nil; send() } }
+                .onKeyPress(.tab) { guard let b = suggestions.first else { return .ignored }; pick(b); return .handled }
                 .onKeyPress(.upArrow) { recall(-1) }
                 .onKeyPress(.downArrow) { recall(1) }
                 .onAppear { focused = true }
@@ -1203,7 +1318,7 @@ private struct AskCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if let b = root.bot(ask.bot_id) { Face(bot: b, dot: false) }
+                if let b = root.bot(ask.bot_id) { SkillIcon(bot: b) }
                 Text(ask.kind == nil ? "\(ask.bot_name) wants to run a command" : ask.kind == "question" ? "\(ask.bot_name) asks" : "\(ask.bot_name) wants your OK")
                     .font(.ui(size: TextSize.label, weight: .semibold))
             }
@@ -1215,7 +1330,7 @@ private struct AskCard: View {
                 .lineSpacing(2).lineLimit(ask.kind == nil ? 6 : 14).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
+                .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 6)) // amber on the amber card, whatever the theme
             if ask.kind == "question" {
                 ApprovalButtons(id: ask.id, kind: ask.kind, options: ask.options, allowOther: ask.allow_other == true)
             } else {
@@ -1224,8 +1339,8 @@ private struct AskCard: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: Reply.compact, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1.5))
+        .background(t.warn, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1))
     }
 }
 
@@ -1252,7 +1367,7 @@ struct ShellCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: Reply.gap) {
-                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone", "bots": "person.2", "files": "folder"][card.kind ?? ""] ?? "terminal")
+                Image(systemName: ["calendar": "calendar", "email": "envelope", "browser": "globe", "handoff": "hand.raised", "payment": "creditcard", "phone": "iphone", "bots": "sparkles", "skill": "sparkles", "files": "folder"][card.kind ?? ""] ?? "terminal")
                     .font(.ui(size: TextSize.label, weight: .semibold))
                     .frame(width: Reply.icon, height: Reply.icon)
                     .background(t.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md))
@@ -1270,7 +1385,7 @@ struct ShellCardView: View {
                         .foregroundStyle(t.link)
                 }
             }
-            CommandText(command: card.command, email: email)
+            CommandText(command: card.command, email: email, pending: card.status == "pending")
             if card.status == "running", let url = card.pay_url, let qr = QRCode.image(url) {
                 Image(nsImage: qr).interpolation(.none).resizable().frame(width: 180, height: 180)
                     .padding(10).background(.white, in: RoundedRectangle(cornerRadius: Radius.md))
@@ -1287,12 +1402,12 @@ struct ShellCardView: View {
                 .frame(maxHeight: 260)
                 .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
             }
-            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true) }
+            if card.status == "pending", let id = card.approval { ApprovalButtons(id: id, kind: card.kind, options: card.options, allowOther: card.allow_other == true, draft: card.draft) }
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-        .background(t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
+        .background(card.status == "pending" ? t.warn : t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(card.status == "pending" ? Theme.attention : t.line))
     }
 }
 
@@ -1366,6 +1481,7 @@ struct CommandText: View {
     @Environment(\.theme) private var t
     let command: String
     var email = false
+    var pending = false // on the amber card, whatever the theme
     var body: some View {
         Text(command)
             .font(email ? .ui(size: TextSize.label) : .code(size: TextSize.meta))
@@ -1373,7 +1489,7 @@ struct CommandText: View {
             .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
+            .background(pending ? Theme.attention.opacity(0.12) : t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
     }
 }
 
@@ -1388,6 +1504,8 @@ struct ApprovalButtons: View {
     var kind: String?
     var options: [String]? = nil // a question: one button per choice
     var allowOther = false
+    /// A drafted skill: Edit opens it on its own page instead of saving it as it is.
+    var draft: SkillDraft? = nil
     var height: CGFloat = 32
     /// The one-line form (Today's Needs you): short labels.
     var short = false
@@ -1401,6 +1519,7 @@ struct ApprovalButtons: View {
         case "handoff": return ("I'm done", "Cancel")
         case "payment": return ("Pay", "Don't pay")
         case "email": return ("Send", "Don't send")
+        case "skill": return ("Save skill", "Don't save")
         default: return ("Approve", "Don't")
         }
     }
@@ -1459,7 +1578,11 @@ struct ApprovalButtons: View {
             }
         }.buttonStyle(PrimaryButton(height: height))
         let no = Button(labels.1) { send(false) }.buttonStyle(SecondaryButton(height: height))
-        return HStack(spacing: 8) { no; yes } // the Mac's order: the default action on the right
+        return HStack(spacing: 8) {
+            no
+            if let draft { Button("Edit") { send(false); root.edit(nil, draft: draft) }.buttonStyle(SecondaryButton(height: height)) }
+            yes
+        } // the Mac's order: the default action on the right
         .disabled(answered)
     }
 }
@@ -1625,7 +1748,7 @@ struct BrowserWindow: View {
                 VStack(spacing: 8) {
                     Image(systemName: "globe").font(.system(size: 28)).foregroundStyle(.white.opacity(0.5))
                     Text("The browser is closed").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    Text("It opens when a bot needs it, and closes after 15 minutes unused.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                    Text("It opens when Gork needs it, and closes after 15 minutes unused.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

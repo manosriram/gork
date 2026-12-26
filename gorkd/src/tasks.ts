@@ -477,7 +477,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     // made before the run is announced so the app can open it (and watch it) right away.
     let conversationId: number | null = t.conversation_id && db.conversation(t.conversation_id) ? t.conversation_id : null;
     let messageId: number | null = null;
-    if (t.action === "run" && bot) {
+    if (t.action === "run" && bot?.enabled) {
       conversationId = db.createConversation(bot.id, t.title).id;
       messageId = db.addMessage(conversationId, "user", runPrompt(t)).id;
     }
@@ -489,7 +489,9 @@ export function createScheduler(db: Db, runBot: RunBot) {
     events.emit({ type: "task_run", task: t, run });
     try {
       if (t.action === "run") {
-        if (!bot) throw new Error("Its bot was deleted");
+        if (!bot) throw new Error("Its skill was deleted");
+        if (!bot.enabled) quiet = 1; // the user turned it off, so they know: in the history, but no notification each time
+        if (!bot.enabled) throw new Error(`The ${bot.name} skill is turned off, so this didn't run.`);
         const out = await runBot(bot, conversationId!, t.id);
         summary = out.text || out.error || "Finished without a reply.";
         if (out.error) status = "error";
@@ -526,7 +528,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     run = q
       .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ?, outcome = ? WHERE id = ? RETURNING *")
       .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, outcome, run.id) as TaskRun;
-    if (status === "error" && summary !== "Stopped by you.") scheduleRetry(t);
+    if (status === "error" && summary !== "Stopped by you." && bot?.enabled) scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });
     return run;

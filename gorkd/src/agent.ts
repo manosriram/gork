@@ -42,12 +42,15 @@ Do it yourself when no listed bot's description fits the request (you have the t
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
 When the user asks to change the bots themselves (add, remove, rename, recolour, change skills or model), use manage_bots, not delegate. The default model and pictures are in app_settings.
+To the user there is only you: they know the bots as your skills, and a bot's skills as its tools. In replies say "the Homelab skill", never "bot".
+When a saved fact says which skill to use for questions like this one, use that skill.
 When the whole message went to one bot, its answer goes to the user as your reply.`;
 
 // Every bot but Gork: the description is the job; skills are the means, not a wider remit.
 const ROLE_GUIDE = `Stay strictly within your role as the description above sets it. Your tools serve that role; they don't widen it.
 When asked what you do, describe your role in a sentence or two, without listing tools or other areas.
-If a request is clearly outside your role, don't do it: say in one line that it isn't your area and that Gork can hand it to the right bot.`;
+If a request is clearly outside your role, don't do it: say in one line that it isn't something this skill covers and that they can ask it in a new chat.
+The user sees one assistant, Gork, and knows you as one of its skills: answer as Gork, don't introduce yourself by another name, and don't mention bots.`;
 
 // Package tracking is "find only": what the user's mail and texts say, with links; no tracking sites opened.
 const TRACKING_GUIDE = `Package tracking: to find orders and deliveries, search mail (shipped, dispatched, out for delivery, tracking, AWB) and texts (phone_messages) from the last few weeks.
@@ -74,7 +77,7 @@ const canDo = (b: Bot) => Object.keys(TOOL_SKILLS).filter((k) => TOOL_SKILLS[k](
 
 function delegateTool(bots: Bot[]): Tool {
   const list = bots
-    .map((b) => `- ${b.id} (${b.name}), can use: ${canDo(b).join(", ") || "no tools (only writing, reminders and web reading)"}: ${b.persona.slice(0, 160)}`)
+    .map((b) => `- ${b.id} (${b.name}), can use: ${canDo(b).join(", ") || "no tools (only writing, reminders and web reading)"}: ${b.use_for ? `${b.use_for}. ` : ""}${b.persona.slice(0, 160)}`)
     .join("\n");
   return {
     type: "function",
@@ -324,7 +327,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   const { db, bot } = o;
   const mark = (name: string, extra?: Record<string, unknown>) => o.trace?.mark(name, { bot: bot.id, ...extra });
   const allBots = db.bots();
-  const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master) : [];
+  const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master && b.enabled) : [];
   // Gork routes: a skill that a bot is built around (its only skill) is that bot's job, start to end, so Gork doesn't
   // get its tools. A bot that only has the skill among others (Finance with files) gets just what fits its description.
   const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some((b) => TOOL_SKILLS[k](b) && canDo(b).length === 1);
@@ -334,7 +337,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
   const food = own("swiggy") ? await swiggyTools() : []; // only when Swiggy is connected
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots)];
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots.filter((b) => b.enabled))];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy|instamart|dineout)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -601,10 +604,10 @@ async function runRound(o: TurnOpts, cfg: ModelConfig, history: ChatMessage[], t
   }
 }
 
-/** The bot named first as "@Name" in the message, as a list of one (or none). Later tags are just text. */
+/** The bot named first as "@Name" in the message, as a list of one (or none): the longest name when two fit. Later tags are just text. */
 export function taggedBots(message: string, bots: Bot[]): Bot[] {
   const at = (b: Bot) => message.search(new RegExp(`(^|\\s)@${b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu"));
-  return bots.filter((b) => at(b) >= 0).sort((a, b) => at(a) - at(b)).slice(0, 1);
+  return bots.filter((b) => at(b) >= 0).sort((a, b) => at(a) - at(b) || b.name.length - a.name.length).slice(0, 1);
 }
 
 const taggedGuide = (bots: Bot[]) =>
@@ -636,7 +639,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
   const needs = Array.isArray((args as any).needs) ? ((args as any).needs as unknown[]).map(String).filter((k) => k in TOOL_SKILLS) : [];
   const missing = needs.filter((k) => !TOOL_SKILLS[k](target));
   if (missing.length)
-    return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} skill${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
+    return { result: `Error: ${target.name} can't do this: it doesn't have the ${missing.join(" and ")} tool${missing.length > 1 ? "s" : ""}. ${bots.some((b) => missing.every((k) => TOOL_SKILLS[k](b))) ? "Delegate it to a listed bot that has it." : `Do it yourself, and mention to the user they can turn on ${missing.join(" and ")} for ${target.name} in its settings if they want it to handle these.`}` };
 
   // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
   // This turn's own hand-offs count too (they're saved at its end), so a retry after a failed one goes back to the same chat.
@@ -716,7 +719,7 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${result ? "Looked through" : "Looking through"} your photos${a.people?.length ? ` of ${people(a.people)}` : ""}${a.query ? ` for “${short(a.query, 40)}”` : ""}`);
     case "delegate": {
       const b = bots.find((x) => x.id === String(a.bot ?? "").toLowerCase());
-      return r(`${result ? "Asked" : "Asking"} ${b?.name ?? a.bot ?? "a helper"}`);
+      return r(`${result ? "Used" : "Using"} ${b?.name ?? a.bot ?? "a helper"}`);
     }
     case "shell":
       return r(a.reason ? short(a.reason) : "Running a command", short(a.command, 80));
@@ -863,7 +866,7 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
       return r(`${done ? d : ing} ${a.action === "shares" ? "share links" : a.action === "search" ? `the file server${p ? ` for “${p}”` : ""}` : a.action === "unshare" ? "" : p || "files"}`.trim());
     }
     case "manage_bots":
-      return r({ list: result ? "Looked at your bots" : "Looking at your bots", create: `${result ? "Made" : "Making"} ${short(a.name ?? "a bot", 30)}`, delete: result ? "Deleted bots" : "Deleting bots" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
+      return r({ list: result ? "Looked at your skills" : "Looking at your skills", create: `${result ? "Drafted" : "Drafting"} ${short(a.name ?? "a skill", 30)}`, delete: result ? "Deleted skills" : "Deleting skills" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
     case "app_settings":
       return r(a.action === "set" ? (result ? "Changed the settings" : "Changing the settings") : result ? "Looked at the settings" : "Looking at the settings");
     case "server_health":

@@ -19,14 +19,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    func post(task: GorkTask, run: TaskRun, botName: String) {
+    func post(task: GorkTask, run: TaskRun) {
         guard let center, run.quiet != 1 else { return } // a watch check that found nothing new
         let c = UNMutableNotificationContent()
         if task.action == "remind" {
             c.title = task.title
             c.body = MarkdownBlock.plain(run.summary)
         } else {
-            c.title = run.state == "ok" ? "\(botName) · \(task.title)" : run.outcome == "partly" ? "\(botName) partly finished \(task.title)" : "\(botName) couldn't finish \(task.title)"
+            c.title = run.state == "ok" ? task.title : run.outcome == "partly" ? "Partly finished: \(task.title)" : "Couldn't finish: \(task.title)"
             c.body = String(MarkdownBlock.plain(run.summary).prefix(240))
         }
         c.sound = .default
@@ -50,7 +50,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func post(approval a: Approval) {
         guard let center else { return }
         let c = UNMutableNotificationContent()
-        c.title = "\(a.bot_name) needs your OK"
+        c.title = "Gork needs your OK"
         c.body = a.reason.isEmpty ? a.command : "\(a.reason)\n\(a.command)"
         c.sound = .default
         c.userInfo = ["bot": a.bot_id, "conversation": a.conversation_id]

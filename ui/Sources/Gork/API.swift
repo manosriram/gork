@@ -14,36 +14,64 @@ struct Bot: Codable, Identifiable, Hashable {
     let autonomy: String
     let auto_mode: Bool
     let model: String?
+    // Since 0.14. Missing from an older gorkd.
+    var use_for: String? = nil
+    var enabled: Bool? = nil
+    var color: String? = nil
+    var icon: String? = nil
     let is_master: Int
     var isMaster: Bool { is_master == 1 }
 }
 
-/// Fields sent when creating or updating a bot.
-struct BotDraft: Encodable {
+/// How much a skill asks before acting, by gorkd's autonomy ids.
+let autonomies: [(id: String, label: String, hint: String)] = [
+    ("ask", "Ask me first", "Checks with you before every action."),
+    ("balanced", "Balanced", "Acts on its own, asks before anything big."),
+    ("auto", "Just do it", "Gets it done. Only asks before paying."),
+]
+func beforeActing(_ id: String) -> String { autonomies.first { $0.id == id }?.label ?? id }
+
+/// A skill as Gork drafted it, not saved: from one line, or from a chat.
+struct SkillDraft: Codable, Hashable {
+    let name: String
+    let persona: String
+    var use_for: String? = nil
+    var icon: String? = nil
+    var color: String? = nil
+    var skills: [String]? = nil
+    var autonomy: String? = nil
+}
+
+/// Fields sent when creating or updating a skill (a bot, to gorkd).
+struct BotDraft: Encodable, Equatable {
     var name = ""
     var persona = ""
-    var tone = "#FFD166"
-    var shape = "circle"
-    var mood = "happy"
-    var character = "none"
+    var use_for = ""
+    var enabled = true
+    var color: String? = nil // nil for Gork, which keeps its own look
+    var icon: String? = nil
     var skills: [String] = []
-    var autonomy = "auto"
-    var autoMode = false
+    var autonomy = "balanced"
+    var auto_mode = false
     var model: String? = nil
+    // Only for a new one: its face in the Android app, from its name.
+    var tone: String? = nil, shape: String? = nil, mood: String? = nil
 
     init() {}
     init(_ b: Bot) {
-        name = b.name; persona = b.persona; tone = b.tone; shape = b.shape; mood = b.mood
-        character = b.character; skills = b.skills; autonomy = b.autonomy; autoMode = b.auto_mode; model = b.model
+        name = b.name; persona = b.persona; use_for = b.use_for ?? ""; enabled = b.isOn
+        if !b.isMaster { color = b.color; icon = b.icon }
+        skills = b.skills; autonomy = b.autonomy; auto_mode = b.auto_mode; model = b.model
     }
 
-    enum CodingKeys: String, CodingKey { case name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model }
+    enum CodingKeys: String, CodingKey { case name, persona, use_for, enabled, color, icon, skills, autonomy, auto_mode, model, tone, shape, mood }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(name, forKey: .name); try c.encode(persona, forKey: .persona); try c.encode(tone, forKey: .tone)
-        try c.encode(shape, forKey: .shape); try c.encode(mood, forKey: .mood); try c.encode(character, forKey: .character)
-        try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy); try c.encode(autoMode, forKey: .auto_mode)
-        try c.encode(model, forKey: .model) // explicit null clears a per-bot model override
+        try c.encode(name, forKey: .name); try c.encode(persona, forKey: .persona); try c.encode(use_for, forKey: .use_for)
+        try c.encode(enabled, forKey: .enabled); try c.encodeIfPresent(color, forKey: .color); try c.encodeIfPresent(icon, forKey: .icon)
+        try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy); try c.encode(auto_mode, forKey: .auto_mode)
+        try c.encode(model, forKey: .model) // explicit null clears its own model
+        try c.encodeIfPresent(tone, forKey: .tone); try c.encodeIfPresent(shape, forKey: .shape); try c.encodeIfPresent(mood, forKey: .mood)
     }
 }
 
@@ -174,6 +202,7 @@ struct ShellCard: Codable, Hashable, Identifiable {
     var options: [String]? = nil // question: the choices
     var allow_other: Bool? = nil // question: the user may write their own answer
     var at: Int? = nil // where in the reply's text the call happened (UTF-16 offset); nil = after the text
+    var draft: SkillDraft? = nil // skill: a drafted one, for Edit
     var pay_url: String? = nil // a UPI payment: a upi:// link, shown as a QR while it's waiting
 }
 
@@ -440,4 +469,5 @@ enum API {
 }
 
 /// How a skill id reads in the app. "machines" is the shell tool.
-func skillName(_ id: String) -> String { ["machines": "Shell", "google": "Google Workspace"][id] ?? id.capitalized }
+/// A tool group a skill can use (gorkd calls these a bot's skills).
+func toolName(_ id: String) -> String { ["machines": "Shell", "google": "Google Workspace", "tools": "Utilities"][id] ?? id.capitalized }

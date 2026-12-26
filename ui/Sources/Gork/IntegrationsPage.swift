@@ -166,7 +166,7 @@ struct ImmichSettings: View {
     @State private var note: String?
 
     var body: some View {
-        SettingsSection("Immich", "Lets bots search your photo library.") {
+        SettingsSection("Immich", "Lets Gork search your photo library.") {
             HStack(alignment: .bottom, spacing: 12) {
                 Labeled("Address") { FieldBox { TextField("", text: $url, prompt: Text("http://immich.lan:2283").foregroundStyle(t.muted)) } }
                     .frame(maxWidth: 320)
@@ -196,7 +196,7 @@ struct ImmichSettings: View {
     }
 }
 
-/// Brave Search: the key that turns on web search for every bot.
+/// Brave Search: the key that turns on web search.
 struct WebSearchSettings: View {
     struct Status: Decodable { let has_key: Bool; let from_env: Bool }
     @Environment(\.theme) private var t
@@ -207,7 +207,7 @@ struct WebSearchSettings: View {
     @State private var note: String?
 
     var body: some View {
-        SettingsSection("Web search", "A Brave Search API key lets bots search the web, not only read pages.") {
+        SettingsSection("Web search", "A Brave Search API key lets Gork search the web, not only read pages.") {
             HStack(spacing: 10) {
                 FieldBox { SecureField("", text: $key, prompt: Text(status?.has_key == true ? "Saved — type to replace" : "Paste your Brave Search key").foregroundStyle(t.muted)) }
                     .frame(maxWidth: 420)

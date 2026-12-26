@@ -77,7 +77,7 @@ struct EmailSettings: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Email").font(.ui(size: TextSize.subhead, weight: .semibold))
-                    Text("Accounts your bots can read, draft and send from. Sending always shows you the message first, unless Auto mode is on and you've written to that person before.")
+                    Text("Accounts Gork can read, draft and send from. Sending always shows you the message first, unless Auto mode is on and you've written to that person before.")
                         .font(.ui(size: TextSize.label)).foregroundStyle(t.muted)
                 }
                 .textSelection(.enabled)
@@ -116,7 +116,7 @@ struct EmailSettings: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(t)
         .task { await m.load() }
-        .confirm($m.removing, title: { "Disconnect \($0.email)?" }, message: { _ in "Bots won't be able to use it. Your mail stays on the server." }, action: "Disconnect") { a in
+        .confirm($m.removing, title: { "Disconnect \($0.email)?" }, message: { _ in "Gork won't be able to use it. Your mail stays on the server." }, action: "Disconnect") { a in
             Task { await m.remove(a) }
         }
     }
