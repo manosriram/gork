@@ -43,7 +43,8 @@ struct SettingsWindow: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("lightTheme") private var lightTheme = "sky"
     @AppStorage("darkTheme") private var darkTheme = "sky"
-    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
+    @AppStorage(API.serverKey) private var serverURL = LocalServer.url
+    @AppStorage("otherServer") private var otherServer = "" // the last address that wasn't this Mac
 
     var body: some View {
         TabView {
@@ -65,12 +66,22 @@ struct SettingsWindow: View {
             }
             .tabItem { Label("General", systemImage: "gearshape") }
             Form {
-                LabeledContent("Address") {
-                    TextField("", text: $serverURL, prompt: Text("http://127.0.0.1:7777"))
-                        .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 240)
+                Picker("Gork runs on", selection: place) {
+                    Text("This Mac").tag(false); Text("Another computer").tag(true)
+                }
+                .pickerStyle(.segmented).fixedSize()
+                if place.wrappedValue {
+                    LabeledContent("Address") {
+                        TextField("", text: Binding { serverURL } set: { otherServer = $0; serverURL = $0 },
+                                  prompt: Text("http://100.x.y.z:7777"))
+                            .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 240)
+                    }
+                } else {
+                    Text("Built into this app. It keeps running when you quit Gork. After restarting your Mac, open Gork to start it again.")
+                        .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 LabeledContent("Status") { ServerStatus(url: serverURL) }
-                RemoteAccess()
+                RemoteAccess().id(serverURL)
             }
             .tabItem { Label("Server", systemImage: "server.rack") }
             Form {
@@ -90,6 +101,13 @@ struct SettingsWindow: View {
         .fixedSize(horizontal: false, vertical: true)
         .tint(t.accent)
         .environment(\.theme, t)
+    }
+
+    private var place: Binding<Bool> {
+        Binding { serverURL != LocalServer.url } set: { other in
+            if serverURL != LocalServer.url { otherServer = serverURL }
+            serverURL = other ? otherServer : LocalServer.url // empty until you type an address
+        }
     }
 
     private func shortcut(_ name: String, _ what: String, _ keys: String) -> some View {
@@ -169,9 +187,11 @@ private struct ServerStatus: View {
         .help(health.map { "gorkd \($0.version ?? "?") (build \($0.build ?? "?")). \(mine)" } ?? mine)
         .task(id: url) {
             if checked { try? await Task.sleep(for: .milliseconds(700)) }
-            guard !Task.isCancelled else { return }
-            health = try? await API.get("api/health")
-            checked = true
+            while !Task.isCancelled { // it may still be starting
+                health = try? await API.get("api/health")
+                checked = true
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
     }
 }
@@ -191,10 +211,15 @@ private struct RemoteAccess: View {
             if let info, info.enabled, let url = info.url {
                 Text("Reachable over your tailnet at \(url)").textSelection(.enabled)
             } else {
-                Text(info == nil ? "Checking…" : "Only this computer. Start Tailscale and restart gorkd to reach it from your phone.")
+                Text(info == nil ? "Checking…" : "Only this computer. Start Tailscale to reach it from your phone.")
             }
         }
-        .task { info = try? await API.get("api/remote") }
+        .task {
+            while !Task.isCancelled {
+                info = try? await API.get("api/remote")
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 }
 

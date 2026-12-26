@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Home. Opening Gork usually means "ask something" or "what happened?", so the ask box comes first and largest,
 /// then the board in order of urgency: Needs you (blocks work), Running (may need stopping), then the
-/// day: Done today, then Coming up. One 760pt column, read top to bottom.
+/// day: Done today, then Coming up. Each shows only when it has something; with none, one line says so. One 760pt column.
 struct TodayPage: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -39,20 +39,23 @@ struct TodayPage: View {
                         }
                     }
                 }
-                section("Coming up", gap: 2) {
-                    if let today, !today.upcoming.isEmpty {
+                if let today, !today.upcoming.isEmpty {
+                    section("Coming up", gap: 2) {
                         TimelineView(.everyMinute) { tl in
                             if !today.upcoming.contains(where: { $0.next_run_at.map { Calendar.current.isDate(date($0), inSameDayAs: tl.date) } ?? false }) {
                                 hint(today.done.isEmpty ? "No tasks today" : "No more tasks today")
                             }
                         }
-                    }
-                    ForEach(today?.upcoming ?? []) { task in
-                        if let bot = root.bot(task.bot_id) {
-                            line(bot, task.title, when: task.next_run_at.map { Self.when(date($0)) } ?? "") { root.open(task: task.id) }
+                        ForEach(today.upcoming) { task in
+                            if let bot = root.bot(task.bot_id) {
+                                line(bot, task.title, when: task.next_run_at.map { Self.when(date($0)) } ?? "") { root.open(task: task.id) }
+                            }
                         }
                     }
-                    if today?.upcoming.isEmpty == true { hint("Nothing scheduled this week") }
+                }
+                if let today, today.done.isEmpty, today.upcoming.isEmpty, asks.isEmpty, running.isEmpty {
+                    Text("Nothing going on right now. Ask Gork something, or have it remind you or do a task on a schedule.")
+                        .font(.ui(size: 15)).foregroundStyle(t.muted)
                 }
             }
             .padding(.horizontal, 32).padding(.top, 48).padding(.bottom, 32)

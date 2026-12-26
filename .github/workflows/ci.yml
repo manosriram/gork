@@ -52,15 +52,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the build number is the commit count
+      - uses: oven-sh/setup-bun@v2 # goes into the app, with gorkd
       - run: cd ui && swift test
-      - name: Gork.app
-        run: |
-          make app RELEASE=1
-          ditto -c -k --keepParent ui/build/Gork.app Gork.app.zip
+      - run: make dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: Gork.app
-          path: Gork.app.zip
+          name: Gork.dmg
+          path: ui/build/Gork.dmg
 
   # Push a v* tag (make release) and the release appears.
   release:
@@ -86,8 +84,8 @@ jobs:
           printf 'storeFile=%s\npassword=%s\n' ~/.gork/android-release.jks "$KEY_PASSWORD" > ~/.gork/android-release.properties
           make apk
       - uses: actions/download-artifact@v4
-        with: { name: Gork.app }
+        with: { name: Gork.dmg }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Gork.app.zip android/build/gork.apk --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Gork.dmg android/build/gork.apk --title "$GITHUB_REF_NAME" --generate-notes
