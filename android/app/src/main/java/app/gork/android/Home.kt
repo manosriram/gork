@@ -47,8 +47,8 @@ fun BottomBar(page: Page, needsYou: Boolean, go: (Page) -> Unit, ask: () -> Unit
     Row(Modifier.fillMaxWidth().background(cs.bar).drawBehind { drawRect(cs.outlineVariant, size = Size(size.width, 1.dp.toPx())) }
         .padding(start = 8.dp, end = 8.dp, top = 11.dp, bottom = maxOf(26.dp, navigationBar()))) {
         for ((p, icon) in listOf(Page.Today to Glyph.home, Page.Chats to Glyph.chat, null to null, Page.Bots to Glyph.bot, Page.Tasks to Glyph.clock)) {
-            if (p == null || icon == null) Box(Modifier.padding(horizontal = 6.dp).size(72.dp, 52.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(role = Role.Button, onClick = tick(ask)).semantics { contentDescription = "Ask Gork" }, contentAlignment = Alignment.Center) {
+            if (p == null || icon == null) Box(Modifier.padding(horizontal = 6.dp).size(72.dp, 52.dp)
+                .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = tick(ask)).semantics { contentDescription = "Ask Gork" }, contentAlignment = Alignment.Center) {
                 GorkClayAvatar(52.dp)
             } else {
                 val on = p == page
