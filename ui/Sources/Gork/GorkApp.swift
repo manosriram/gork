@@ -14,7 +14,7 @@ struct GorkApp: App {
                 .environmentObject(root.helpers)
                 // NSApp.appearance, not preferredColorScheme: going back to nil there doesn't restore System.
                 .onAppear(perform: applyAppearance)
-                .onAppear { delegate.root = root; QuickBar.shared.start(root) } // ⌥Space from any app
+                .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
                 .frame(minWidth: 960, minHeight: 600) // the 248pt sidebar, and the Tasks list beside its detail
         }
@@ -25,9 +25,6 @@ struct GorkApp: App {
                 Button("New Chat") { root.newChat() }.keyboardShortcut("n")
                 Button("New Incognito Chat") { root.newChat(incognito: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Quick Bar") { QuickBar.shared.toggle() }.keyboardShortcut("k")
-            }
-            CommandGroup(replacing: .appTermination) {
-                Button("Close to Menu Bar") { delegate.close() }.keyboardShortcut("q")
             }
             CommandGroup(before: .toolbar) {
                 Button("Switch Light or Dark") {
@@ -126,11 +123,8 @@ final class RootModel: ObservableObject {
         let m = chat(for: to)
         if incognito { if m.replying { return }; m.toggleIncognito() } else { m.newChat() }
         route(to: to)
-        AppDelegate.show()
+        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
     }
-
-    /// Erases the incognito chats on screen, when Gork closes to the menu bar.
-    func closeIncognito() { for m in chats.values where m.incognito { m.newChat() } }
 
     /// What's typed in Today's ask box, so dropping a file there takes it along to the chat.
     var asking: String?
@@ -303,7 +297,6 @@ final class RootModel: ObservableObject {
         Notifier.shared.onOpen = { [weak self] bot, conversation in
             guard let self else { return }
             if let bot, let conversation { open(bot: bot, conversation: conversation) } else { route = .tasks }
-            AppDelegate.show()
         }
         var delay = 1.0
         while !Task.isCancelled {
@@ -500,7 +493,6 @@ private struct Unreachable: View {
 
 /// Launched via `swift run` there's no app bundle, so macOS starts us as a background process behind the terminal.
 /// Once launching finishes, become a normal app (Dock icon, menu bar) and bring the window to the front.
-@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `Gork -exportIconset <dir>`: write the app icon PNGs and quit (used by `make app`).
@@ -513,19 +505,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.applicationIconImage = GorkLogo.iconImage()
         NSApp.setActivationPolicy(.regular)
         Notifier.shared.setUp()
-        setUpMenuBar()
-        Self.show()
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first?.makeKeyAndOrderFront(nil)
     }
 
-    /// Set by the menu bar's Quit, the one that stops the server too.
-    private var quitting = false
-
-    /// The menu bar's Quit erases the open incognito chats (a couple of seconds at most; gorkd sweeps any left), then stops the
-    /// app's gorkd. Logging out or shutting down goes ahead. Any other quit (the Dock's) only closes Gork to the menu bar.
+    /// Quitting erases the open incognito chats first (a couple of seconds at most; gorkd sweeps any left).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
-        guard quitting || loggingOut else { close(); return .terminateCancel }
-        guard quitting || Incognito.shared.any else { return .terminateNow }
+        guard Incognito.shared.any else { return .terminateNow }
         Task { @MainActor in
             _ = await withTaskGroup(of: Void.self) { g in
                 g.addTask { await Incognito.shared.eraseAll() }
@@ -533,87 +519,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await g.next()
                 g.cancelAll()
             }
-            if quitting { await LocalServer.shared.stop() }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        hasVisibleWindows || !Self.show() // true lets SwiftUI open a window, a second one if ours is only hidden
-    }
-
-    // MARK: Menu bar
-
-    weak var root: RootModel?
-    private var statusItem: NSStatusItem?
-    private var closing = false
-
-    private func setUpMenuBar() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = GorkLogo.menuBarImage()
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Open Gork", action: #selector(open), keyEquivalent: "").target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Gork", action: #selector(quit), keyEquivalent: "").target = self
-        item.menu = menu
-        statusItem = item
-        // However a window comes back (the menu, a notification, the quick bar), the Dock icon comes with it.
-        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated {
-                guard let w = note.object as? NSWindow, w.canBecomeMain, NSApp.activationPolicy() != .regular else { return }
-                NSApp.setActivationPolicy(.regular)
-            }
-        }
-        NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.closing == true { self?.close() } }
-        }
-    }
-
-    @objc private func open() { Self.show() }
-    @objc private func quit() {
-        Task {
-            let n = await LocalServer.shared.inProgress()
-            // Not from this Task: the alert and terminate both wait inside, and no other main-actor work could run until they return.
-            RunLoop.main.perform { MainActor.assumeIsolated { self.confirmQuit(stopping: n) } }
-        }
-    }
-
-    /// Asks first when replies or tasks are running. An alert of its own, not the app's sheet: the window may be closed.
-    private func confirmQuit(stopping n: Int) {
-        guard NSApp.modalWindow == nil else { return NSApp.activate(ignoringOtherApps: true) } // already asking
-        if n > 0 {
-            let alert = NSAlert()
-            alert.messageText = "Quit Gork while it's working?"
-            alert.informativeText = "\(n == 1 ? "A reply or task is" : "\(n) replies or tasks are") still running and will be stopped. To let Gork finish, close it to the menu bar instead."
-            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
-            alert.addButton(withTitle: "Cancel")
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
-        quitting = true
-        NSApp.terminate(nil)
-    }
-
-    /// Brings the main window to the front, from the menu bar too.
-    @discardableResult
-    static func show() -> Bool {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        // By title: canBecomeMain is false for a window that's off screen.
-        let main = NSApp.windows.first { $0.title == "Gork" && $0.styleMask.contains(.titled) }
-        main?.makeKeyAndOrderFront(nil)
-        return main != nil
-    }
-
-    /// Takes the windows and the Dock icon away; Gork stays in the menu bar, and still notifies and answers ⌥Space.
-    func close() {
-        root?.closeIncognito()
-        let full = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.fullScreen) }
-        closing = !full.isEmpty // a full-screen window has to leave its space first
-        full.forEach { $0.toggleFullScreen(nil) }
-        guard full.isEmpty else { return }
-        for w in NSApp.windows where w.isVisible && w.styleMask.contains(.titled) { w.orderOut(nil) }
-        NSApp.setActivationPolicy(.accessory)
+        if !hasVisibleWindows { sender.windows.first?.makeKeyAndOrderFront(nil) }
+        return true
     }
 }

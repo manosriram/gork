@@ -59,7 +59,7 @@ struct SettingsWindow: View {
                     LabeledContent("Gork") {
                         HStack(spacing: 10) {
                             AvatarView(size: 44, idle: true)
-                            Button("Instructions, model and limits…") { root.edit(gork); AppDelegate.show() }
+                            Button("Instructions, model and limits…") { root.edit(gork); NSApp.windows.first { $0.canBecomeMain && $0.title == "Gork" }?.makeKeyAndOrderFront(nil) }
                         }
                     }
                 }
@@ -77,7 +77,7 @@ struct SettingsWindow: View {
                             .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 240)
                     }
                 } else {
-                    Text("Built into this app. It keeps running when you close Gork, and stops when you quit Gork from the menu bar.")
+                    Text("Built into this app. It keeps running when you quit Gork. After restarting your Mac, open Gork to start it again.")
                         .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
                 LabeledContent("Status") { ServerStatus(url: serverURL) }

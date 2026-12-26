@@ -128,7 +128,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     port: opts.port,
     idleTimeout: 0, // streams can be long
     routes: guardRoutes(opts.guard, {
-      "/api/health": () => json({ ok: true, version: VERSION, build: BUILD, running: running.size }), // replies and task runs in progress
+      "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
 
       "/api/bots": {
         GET: () => json(db.bots()),

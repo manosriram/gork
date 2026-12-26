@@ -1,8 +1,8 @@
 import Foundation
 
-/// The gorkd that ships inside the app (Contents/Resources/gorkd, put there by `make app`), run by launchd so it stays up if the
-/// app crashes or is updated. It's not in LaunchAgents: after a restart of the Mac, opening the app starts it. Quitting from the menu
-/// bar, or picking another computer in Settings, stops it. One already answering here (`make run`, or install.sh's) is used instead.
+/// The gorkd that ships inside the app (Contents/Resources/gorkd, put there by `make app`), run by launchd so it stays up when the
+/// app quits. It's not in LaunchAgents: after a restart of the Mac, opening the app starts it. Picking another computer in Settings
+/// stops it. One already answering here (`make run`, or install.sh's) is used instead.
 @MainActor
 final class LocalServer {
     static let shared = LocalServer()
@@ -19,7 +19,8 @@ final class LocalServer {
     /// Starts or stops it for the server picked in Settings; when starting, waits (up to 10 seconds) until it answers.
     func use(_ server: String) async {
         guard server == Self.url else {
-            await stop()
+            keeper?.cancel(); keeper = nil
+            await Self.launchctl("bootout", "\(Self.domain)/\(Self.label)")
             return
         }
         guard let dir = Bundle.main.resourceURL?.appending(path: "gorkd"), FileManager.default.fileExists(atPath: dir.path) else { return }
@@ -37,19 +38,6 @@ final class LocalServer {
             if await Self.answers() { return }
             try? await Task.sleep(for: .milliseconds(200))
         }
-    }
-
-    /// How many replies and tasks stopping the app's gorkd would cut off, from any device. 0 when it isn't the one running.
-    func inProgress() async -> Int {
-        struct Health: Decodable { let running: Int }
-        guard await Self.launchctl("print", "\(Self.domain)/\(Self.label)"), let data = await Self.health() else { return 0 }
-        return (try? JSONDecoder().decode(Health.self, from: data))?.running ?? 0
-    }
-
-    /// Stops the app's gorkd; one started by `make run` or install.sh stays.
-    func stop() async {
-        keeper?.cancel(); keeper = nil
-        await Self.launchctl("bootout", "\(Self.domain)/\(Self.label)")
     }
 
     /// Hands gorkd to launchd, replacing the one an older or moved copy of the app left running.
@@ -102,12 +90,9 @@ final class LocalServer {
         }
     }
 
-    private static func answers() async -> Bool { await health() != nil }
-
-    private static func health() async -> Data? {
+    private static func answers() async -> Bool {
         var req = URLRequest(url: URL(string: url + "/api/health")!)
         req.timeoutInterval = 2
-        guard let (data, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
+        return ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
     }
 }

@@ -57,26 +57,6 @@ struct GorkLogo: View {
         return r.nsImage
     }
 
-    /// Gork's face in one colour for the menu bar, which tints it. The same drawing as Android's ic_notify.xml.
-    static func menuBarImage() -> NSImage {
-        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            guard let c = NSGraphicsContext.current?.cgContext else { return false }
-            c.scaleBy(x: 18 / 46, y: 18 / 46)
-            c.translateBy(x: -31, y: -31) // the face spans 32...76 of the drawing
-            c.setLineCap(.round); c.setLineWidth(4.2)
-            func line(_ a: CGPoint, _ mid: CGPoint, _ b: CGPoint) { c.move(to: a); c.addQuadCurve(to: b, control: mid); c.strokePath() }
-            line(CGPoint(x: 34, y: 42.5), CGPoint(x: 39.5, y: 39.5), CGPoint(x: 45, y: 41.5))
-            line(CGPoint(x: 63, y: 41.5), CGPoint(x: 68.5, y: 39.5), CGPoint(x: 74, y: 42.5))
-            line(CGPoint(x: 48.5, y: 67.5), CGPoint(x: 54, y: 67.5), CGPoint(x: 59.5, y: 67.5))
-            for x in [35.0, 64.0] { c.addPath(CGPath(roundedRect: CGRect(x: x, y: 47.5, width: 9, height: 15), cornerWidth: 4.5, cornerHeight: 4.5, transform: nil)) }
-            c.fillPath()
-            return true
-        }
-        img.isTemplate = true
-        img.accessibilityDescription = "Gork"
-        return img
-    }
-
     /// Writes the PNG sizes `iconutil` needs into `dir` (an .iconset folder). Used by `make app`.
     @MainActor
     static func exportIconset(to dir: URL) throws {

@@ -86,11 +86,8 @@ test("stop endpoint stops a running reply; 404 when nothing runs", async () => {
     expect((await fetch(u(`/api/conversations/${convo.id}/stop`), { method: "POST" })).status).toBe(404);
     const res = fetch(u(`/api/conversations/${convo.id}/messages`), { method: "POST", body: JSON.stringify({ content: "hi" }) }).then((r) => r.text());
     await begun;
-    const inProgress = async () => ((await (await fetch(u("/api/health"))).json()) as any).running; // the Mac app asks before quitting on it
-    expect(await inProgress()).toBe(1);
     expect((await fetch(u(`/api/conversations/${convo.id}/stop`), { method: "POST" })).status).toBe(200);
     expect(await res).toContain('"stopped":true');
-    expect(await inProgress()).toBe(0);
   } finally {
     delete process.env.GORK_API_KEY;
     srv.stop(true);

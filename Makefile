@@ -12,7 +12,7 @@ STOP_APP_GORKD = @launchctl bootout gui/$$(id -u)/app.gork.server 2>/dev/null ||
 
 .PHONY: all run daemon ui app dmg install test evals build apk phone s25 s25-via-lab deploy clean release
 
-# Build the app, start gorkd in the background, open the app. Quitting the app from the menu bar or pressing Ctrl-C stops gorkd too.
+# Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
 run: app
 	$(STOP_APP_GORKD)
