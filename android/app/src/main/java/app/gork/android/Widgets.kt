@@ -50,7 +50,7 @@ import java.util.Locale
 // ponytail: system font (widgets can't load app fonts) and no picker previews; add previewLayout if the picker looks bare.
 
 data class WidgetSnapshot(val bots: List<Bot>, val approvals: List<Approval>, val tasks: List<TaskItem>, val error: String?) {
-    val gork get() = bots.firstOrNull { it.isMaster } ?: Bot("gork", "Gork", "#FF9F5A", "blob", "happy", "none", true)
+    val gork get() = bots.firstOrNull { it.isMaster } ?: Bot("gork", "Gork", true)
     fun bot(name: String) = bots.firstOrNull { it.name == name || it.id == name }
     val upcoming get() = tasks.filter { it.enabled && it.nextRunAt != null }.sortedBy { it.nextRunAt }
     /** Runs that finished today, newest first: "Mail: archived 23 newsletters". */
@@ -113,15 +113,13 @@ private val primaryBg = GlanceModifier.background(ImageProvider(R.drawable.wi_pr
 private fun card(radius: Dp = 28.dp) = GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(radius)
 
 @Composable
-private fun AvatarImage(bot: Bot, size: Dp) {
-    if (bot.isMaster) {
-        Image(ImageProvider(R.drawable.gork_idle), bot.name, GlanceModifier.size(size))
-        return
-    }
+private fun TileImage(bot: Bot, size: Dp) {
     val night = (androidx.glance.LocalContext.current.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-    BracketFace.load(androidx.glance.LocalContext.current)
-    Image(ImageProvider(avatarBitmap(bot, (size.value * 3).toInt(), night)), bot.name, GlanceModifier.size(size))
+    Image(ImageProvider(tileBitmap(bot, (size.value * 3).toInt(), night)), bot.name, GlanceModifier.size(size))
 }
+
+@Composable
+private fun GorkImage(size: Dp) = Image(ImageProvider(R.drawable.gork_idle), "Gork", GlanceModifier.size(size))
 
 @Composable
 private fun Icon(res: Int, tint: Provider, size: Dp = 18.dp) {
@@ -169,7 +167,7 @@ class AskWidget : GlanceAppWidget() {
         provideContent {
             val s = rememberSnapshot(context, first)
             Row(card(36.dp).padding(start = 14.dp, end = 12.dp).clickable(open(context, "gork://chat/${s.gork.id}?new=1")), verticalAlignment = Alignment.CenterVertically) {
-                AvatarImage(s.gork, 42.dp)
+                GorkImage(42.dp)
                 Spacer(GlanceModifier.width(12.dp))
                 Text("Ask ${s.gork.name}…", style = text(W.muted, 16), maxLines = 1, modifier = GlanceModifier.defaultWeight())
                 RoundButton(R.drawable.wi_bell, W.soft, W.ink, 44.dp, open(context, "gork://chat/${s.gork.id}?new=1&text=${Uri.encode("Remind me to ")}"))
@@ -206,7 +204,7 @@ class NeedsWidget : GlanceAppWidget() {
                 val a = s.approvals.firstOrNull()
                 if (a != null) {
                     Row(GlanceModifier.fillMaxWidth().clickable(open(context, "gork://chat/${s.bot(a.botName)?.id ?: s.gork.id}")), verticalAlignment = Alignment.CenterVertically) {
-                        s.bot(a.botName)?.let { AvatarImage(it, 40.dp); Spacer(GlanceModifier.width(12.dp)) }
+                        s.bot(a.botName)?.let { TileImage(it, 40.dp); Spacer(GlanceModifier.width(12.dp)) }
                         Column(GlanceModifier.defaultWeight()) {
                             Text(a.reason.ifBlank { a.command }, style = text(W.ink, 16, true), maxLines = 1)
                             Text(if (a.reason.isBlank()) a.botName else "${a.botName} · ${a.command}", style = text(W.muted, 13), maxLines = 1)
@@ -266,7 +264,7 @@ class NextWidget : GlanceAppWidget() {
                     if (wide) Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(whenShort(t.nextRunAt!!), style = text(W.muted, 13, true), maxLines = 1, modifier = GlanceModifier.width(84.dp))
                         Text(t.title, style = text(W.ink, 15, true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                        bot?.let { AvatarImage(it, 24.dp) }
+                        bot?.let { TileImage(it, 24.dp) }
                     } else Column(GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
                         Text(whenShort(t.nextRunAt!!), style = text(W.muted, 12, true), maxLines = 1)
                         Text(t.title, style = text(W.ink, 14, true), maxLines = 2)
@@ -293,7 +291,7 @@ class BotsWidget : GlanceAppWidget() {
             val bots = s.bots.take(4)
             val busy = s.tasks.filter { it.running }.map { it.botId }.toSet()
             @Composable fun Cell(b: Bot, m: GlanceModifier) = Column(m.clickable(open(context, "gork://chat/${b.id}")), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                AvatarImage(b, if (row) 38.dp else 46.dp)
+                TileImage(b, if (row) 38.dp else 46.dp)
                 Text(if (b.id in busy) "• ${b.name}" else b.name, style = text(if (b.id in busy) W.accent else W.ink, 12, true), maxLines = 1)
             }
             if (row) Row(card(38.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,13 +320,13 @@ class TodayWidget : GlanceAppWidget() {
                         Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(now), style = text(W.muted, 13, true))
                         Text(SimpleDateFormat("d MMMM", Locale.getDefault()).format(now), style = text(W.ink, 22, true))
                     }
-                    AvatarImage(s.gork, 40.dp)
+                    GorkImage(40.dp)
                 }
                 Spacer(GlanceModifier.height(12.dp))
                 s.approvals.firstOrNull()?.let { a ->
                     Row(GlanceModifier.fillMaxWidth().height(50.dp).background(W.warn).cornerRadius(16.dp).padding(horizontal = 12.dp).clickable(open(context, "gork://approve/${a.id}")),
                         verticalAlignment = Alignment.CenterVertically) {
-                        s.bot(a.botName)?.let { AvatarImage(it, 28.dp); Spacer(GlanceModifier.width(10.dp)) }
+                        s.bot(a.botName)?.let { TileImage(it, 28.dp); Spacer(GlanceModifier.width(10.dp)) }
                         Column(GlanceModifier.defaultWeight()) {
                             Text(a.reason.ifBlank { a.command }, style = text(W.ink, 14, true), maxLines = 1)
                             Text("${a.botName} is waiting on you", style = text(W.warnInk, 12, true), maxLines = 1)

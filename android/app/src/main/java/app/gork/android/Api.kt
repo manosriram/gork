@@ -84,11 +84,11 @@ object Api {
 
 // ---- What the app shows, read from gorkd's JSON ----
 
-data class Bot(val id: String, val name: String, val tone: String, val shape: String, val mood: String, val character: String, val isMaster: Boolean, val skills: List<String> = emptyList(),
-               val persona: String = "", val autonomy: String = "auto") {
+data class Bot(val id: String, val name: String, val isMaster: Boolean, val skills: List<String> = emptyList(),
+               val persona: String = "", val autonomy: String = "auto", val color: String = "", val icon: String = "") {
     companion object {
-        fun of(j: JSONObject) = Bot(j.getString("id"), j.getString("name"), j.getString("tone"), j.getString("shape"), j.getString("mood"), j.optString("character", "none"), j.optInt("is_master") == 1,
-            j.optJSONArray("skills")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), j.optString("persona"), j.optString("autonomy", "auto"))
+        fun of(j: JSONObject) = Bot(j.getString("id"), j.getString("name"), j.optInt("is_master") == 1,
+            j.optJSONArray("skills")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), j.optString("persona"), j.optString("autonomy", "auto"), j.optString("color"), j.optString("icon"))
     }
 }
 

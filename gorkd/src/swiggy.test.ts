@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openDb, type Bot } from "./db";
 import { approvals } from "./shell";
-import { disconnectSwiggy, finishSwiggySignIn, runSwiggyTool, startSwiggySignIn, swiggyHttp, swiggyStatus, swiggyStore, swiggyTools } from "./swiggy";
+import { disconnectSwiggy, finishSwiggySignIn, runSwiggyTool, startSwiggySignIn, swiggyHttp, swiggyProblem, swiggyStatus, swiggyStore, swiggyTools } from "./swiggy";
 
 // A fake Swiggy: the OAuth endpoints and the Food MCP server.
 const real = { ...swiggyHttp }, realStore = { ...swiggyStore };
@@ -208,4 +208,14 @@ test("bots that had the old food skill get the swiggy skill", async () => {
   raw.close();
   expect(openDb(file).bot("gork")!.skills).toEqual(["swiggy", "tools"]);
   require("fs").rmSync(file, { force: true });
+});
+
+test("Swiggy's outage page is reported as an outage, not as disconnected, and clears once it's back", async () => {
+  const up = swiggyHttp.fetch;
+  Object.assign(swiggyHttp, { fetch: async () => new Response("<html>We'll be back shortly</html>", { status: 403, headers: { "content-type": "text/html" } }) });
+  expect(await swiggyTools()).toEqual([]);
+  expect(await swiggyProblem()).toContain("Swiggy is connected, but");
+  Object.assign(swiggyHttp, { fetch: up });
+  expect((await swiggyTools()).length).toBeGreaterThan(0);
+  expect(await swiggyProblem()).toBeUndefined();
 });
