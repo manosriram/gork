@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Home. Opening Gork usually means "ask something" or "what happened?", so the ask box comes first and largest,
 /// then the board in order of urgency: Needs you (blocks work), Running (may need stopping), then the
-/// day as one timeline: Done today, a yellow line at the time it is now, Coming up. One 760pt column, read top to bottom.
+/// day: Done today, then Coming up. One 760pt column, read top to bottom.
 struct TodayPage: View {
     @EnvironmentObject private var root: RootModel
     @EnvironmentObject private var helpers: HelperStore
@@ -39,15 +39,14 @@ struct TodayPage: View {
                         }
                     }
                 }
-                TimelineView(.everyMinute) { tl in
-                    HStack(spacing: 12) {
-                        Text(tl.date.formatted(date: .omitted, time: .shortened)).font(.ui(size: 14, weight: .semibold)).monospacedDigit()
-                            .frame(width: Self.times, alignment: .trailing)
-                        Rectangle().fill(Theme.attention).frame(height: 1.5)
-                    }
-                    .accessibilityElement(children: .combine).accessibilityLabel("Now")
-                }
                 section("Coming up", gap: 2) {
+                    if let today, !today.upcoming.isEmpty {
+                        TimelineView(.everyMinute) { tl in
+                            if !today.upcoming.contains(where: { $0.next_run_at.map { Calendar.current.isDate(date($0), inSameDayAs: tl.date) } ?? false }) {
+                                hint(today.done.isEmpty ? "No tasks today" : "No more tasks today")
+                            }
+                        }
+                    }
                     ForEach(today?.upcoming ?? []) { task in
                         if let bot = root.bot(task.bot_id) {
                             line(bot, task.title, when: task.next_run_at.map { Self.when(date($0)) } ?? "") { root.open(task: task.id) }
@@ -64,7 +63,7 @@ struct TodayPage: View {
         .task(id: root.taskTick) { if let d: Today = try? await API.get("api/today") { today = d } }
     }
 
-    /// The timeline's time column: wide enough for "Tomorrow 12:30 AM" on two lines or "12:30 AM" on one.
+    /// The time column: wide enough for "Tomorrow 12:30 AM" on two lines or "12:30 AM" on one.
     private static let times: CGFloat = 84
 
     private static func greeting(for date: Date) -> String {
@@ -90,7 +89,7 @@ struct TodayPage: View {
         Text(text).font(.ui(size: 15)).foregroundStyle(t.muted).frame(height: 38).padding(.leading, Self.times + 12)
     }
 
-    /// One line of the timeline: when, which skill, the title, how it went and what came of it (Done only).
+    /// One task line: when, which skill, the title, how it went and what came of it (Done only).
     private func line(_ bot: Bot, _ title: String, state: String? = nil, note: String = "", when: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
             HStack(spacing: 12) {

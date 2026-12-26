@@ -964,7 +964,7 @@ enum class Status { Ready, Working, Waiting }
 private fun Stage(bot: Bot, status: Status) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, 112.dp, working = status == Status.Working)
+        Avatar(bot, if (bot.isMaster) 128.dp else 112.dp, working = status == Status.Working, waiting = status == Status.Waiting)
         Words(bot.name, 24, 30, 600)
         Words(bot.role, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
