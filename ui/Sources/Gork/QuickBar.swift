@@ -256,8 +256,7 @@ final class QuickModel: ObservableObject {
     func openInGork() {
         guard let target, let conversation else { openWhenReady = sending; return }
         root.open(bot: target.id, conversation: conversation)
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        AppDelegate.show()
         close()
     }
 }

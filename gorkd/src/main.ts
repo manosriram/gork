@@ -128,7 +128,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     port: opts.port,
     idleTimeout: 0, // streams can be long
     routes: guardRoutes(opts.guard, {
-      "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
+      "/api/health": () => json({ ok: true, version: VERSION, build: BUILD, running: running.size }), // replies and task runs in progress
 
       "/api/bots": {
         GET: () => json(db.bots()),
@@ -845,6 +845,4 @@ if (import.meta.main) {
   // Take the Gork Chrome down with us.
   const quit = () => closeBrowser().finally(() => process.exit(0));
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, quit);
-  // Started by the Mac app: stdin closes when the app quits or crashes.
-  if (process.env.GORK_CHILD === "1") process.stdin.on("end", quit).resume();
 }

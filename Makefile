@@ -7,11 +7,15 @@ GORKD := $(APP)/Contents/Resources/gorkd
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
+# The installed app's gorkd outlives the app: stop it, to free the port or to have the app start the new build's.
+STOP_APP_GORKD = @launchctl bootout gui/$$(id -u)/app.gork.server 2>/dev/null || true
+
 .PHONY: all run daemon ui app dmg install test evals build apk phone s25 s25-via-lab deploy clean release
 
-# Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
+# Build the app, start gorkd in the background, open the app. Quitting the app from the menu bar or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
 run: app
+	$(STOP_APP_GORKD)
 	@(cd gorkd && exec bun src/main.ts) & pid=$$!; \
 	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null' EXIT; \
 	trap 'exit 130' INT TERM HUP; \
@@ -19,9 +23,11 @@ run: app
 	$(APP)/Contents/MacOS/Gork
 
 daemon:
+	$(STOP_APP_GORKD)
 	cd gorkd && bun --watch src/main.ts
 
 ui: app
+	$(STOP_APP_GORKD)
 	$(APP)/Contents/MacOS/Gork
 
 # Gork.app: the bundle gives the app its icon, name and (in M3) notifications. Signed ad hoc, for this Mac only.
@@ -54,6 +60,7 @@ dmg:
 # Release build of Gork.app into /Applications, so it opens from Launchpad, Spotlight and the Dock.
 install:
 	$(MAKE) app RELEASE=1
+	$(STOP_APP_GORKD)
 	rm -rf /Applications/Gork.app && cp -R $(APP) /Applications/
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Gork.app
 	@# Notification Center caches app icons; restart it so notifications show the current one.

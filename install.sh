@@ -87,7 +87,8 @@ mac() {
   if [ -e "$plist" ]; then
     port=$(plutil -extract EnvironmentVariables.GORK_PORT raw "$plist")
   else
-    answers "$port" && die "something already answers on port $port. If it's the Gork app, quit it and run this again; the app will use this gorkd from then on."
+    # The Gork app's own gorkd may have the port: this one takes over from it below.
+    launchctl print "gui/$(id -u)/app.gork.server" >/dev/null 2>&1 || ! answers "$port" || die "something already answers on port $port. Stop it and run this again."
   fi
   mkdir -p "$HOME/.gork" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
   get_bun "$HOME/.gork/bun"
@@ -109,6 +110,7 @@ mac() {
   <key>StandardErrorPath</key><string>$log</string>
 </dict></plist>
 EOF
+  launchctl bootout "gui/$(id -u)/app.gork.server" 2>/dev/null || true # the app starts it no more, now that the plist is there
   launchctl print "gui/$(id -u)/app.gork.gorkd" >/dev/null 2>&1 || launchctl bootstrap "gui/$(id -u)" "$plist"
   launchctl kickstart -k "gui/$(id -u)/app.gork.gorkd"
   sleep 1

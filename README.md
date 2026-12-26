@@ -39,7 +39,7 @@ What bots can do:
 
 ## Install
 
-**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and runs while the app is open. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
+**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and keeps running when you close the app to the menu bar (⌘Q). Quit Gork from its menu bar icon to stop both; after restarting the Mac, open Gork to start it again. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
 
 **Only the server**, always on, on Linux (systemd) or a Mac (launchd):
 
