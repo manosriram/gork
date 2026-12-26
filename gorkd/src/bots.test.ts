@@ -28,6 +28,11 @@ test("manage_bots: create, recolour, refuse Gork's avatar, delete only after app
   await answer(true);
   expect((await made).result).toContain("chef: Chef");
   expect(db.bot("chef")).toMatchObject({ enabled: true, auto_mode: false, autonomy: "balanced", color: "magenta" }); // the first one no starter wears
+  made = run({ action: "create", name: "Bills", persona: "You watch bills.", color: "magenta" }); // Chef's colour
+  await answer(true);
+  await made;
+  expect(db.bot("bills")!.color).not.toBe("magenta");
+  expect(db.bots().filter((b) => b.color === db.bot("bills")!.color)).toHaveLength(1);
   expect((await run({ action: "update", bots: ["mail"], tone: "#FF0000" })).result).toContain("avatar #FF0000");
   expect(db.bot("mail")!.tone).toBe("#FF0000");
   expect((await run({ action: "update", bots: ["mail"], character: "block_screen" })).result).toContain("Gork's own");

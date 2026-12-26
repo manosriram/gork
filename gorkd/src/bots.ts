@@ -66,7 +66,9 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
     case "create": {
       const v = validateBot(fields, false);
       if (typeof v === "string") return { result: `Error: ${v}` };
-      const draft = { icon: iconFor(v.skills ?? []), color: nextColor(others.map((b) => b.color)), skills: [], autonomy: "balanced", ...v };
+      // The model often names a colour itself: one that's already worn is swapped for a free one.
+      const worn = others.map((b) => b.color), color = v.color && !worn.includes(v.color) ? v.color : nextColor(worn);
+      const draft = { icon: iconFor(v.skills ?? []), skills: [], autonomy: "balanced", ...v, color };
       const before = { ask: "Ask me first", balanced: "Ask before anything big", auto: "Just do it" }[draft.autonomy as string];
       const c: ShellCard = {
         id: call.id, kind: "skill", reason: `New skill: ${v.name}`, status: "running", draft,
