@@ -28,13 +28,8 @@ final class SkillTests: XCTestCase {
 
     /// Both ways round: the icon on its tile, in light mode and in dark.
     func testEveryColourPairIsReadable() {
-        func light(_ hex: String) -> Double {
-            let v = UInt64(hex.dropFirst(), radix: 16)!
-            let c = [v >> 16, v >> 8, v].map { x -> Double in let s = Double(x & 255) / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }
-            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-        }
         for c in SkillLook.colors + [SkillLook.gork] {
-            XCTAssertGreaterThan((light(c.pale) + 0.05) / (light(c.dark) + 0.05), 4.5, c.name)
+            XCTAssertGreaterThan(contrast(c.pale, c.dark), 4.5, c.name)
         }
     }
 }

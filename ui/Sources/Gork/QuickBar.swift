@@ -269,12 +269,11 @@ struct QuickBarView: View {
     @ObservedObject var model: QuickModel
     let fit: (CGFloat) -> Void
     @EnvironmentObject private var root: RootModel
-    @Environment(\.colorScheme) private var scheme
+    @CurrentTheme private var t
     @FocusState private var focused: Bool
     @State private var replyHeight: CGFloat = 0
 
     var body: some View {
-        let t = Theme(dark: scheme == .dark)
         VStack(spacing: 0) {
             field(t)
             if !model.suggestions.isEmpty {

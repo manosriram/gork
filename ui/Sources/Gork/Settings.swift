@@ -39,17 +39,21 @@ final class SettingsModel: ObservableObject {
 /// with the label on the left and its control on the right, as System Settings draws them.
 struct SettingsWindow: View {
     @EnvironmentObject private var root: RootModel
-    @Environment(\.colorScheme) private var scheme
+    @CurrentTheme private var t
     @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("lightTheme") private var lightTheme = "sky"
+    @AppStorage("darkTheme") private var darkTheme = "sky"
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
 
     var body: some View {
         TabView {
             Form {
-                Picker("Theme", selection: $appearance) {
+                Picker("Appearance", selection: $appearance) {
                     Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
                 }
                 .pickerStyle(.segmented).fixedSize()
+                ThemePicker(title: "Light theme", dark: false, picked: $lightTheme)
+                ThemePicker(title: "Dark theme", dark: true, picked: $darkTheme)
                 if let gork = root.master {
                     LabeledContent("Gork") {
                         HStack(spacing: 10) {
@@ -74,7 +78,7 @@ struct SettingsWindow: View {
                 shortcut("Quick bar", "The same, while Gork is in front", "⌘ K")
                 shortcut("New chat", "Asks Gork; type @ to choose a skill", "⌘ N")
                 shortcut("New incognito chat", "Not saved, and erased when you close it", "⇧ ⌘ N")
-                shortcut("Light or dark", "Switches the theme", "⇧ ⌘ L")
+                shortcut("Light or dark", "Switches between your two themes", "⇧ ⌘ L")
                 shortcut("Stop", "Stops the reply in the open chat", "Esc")
             }
             .tabItem { Label("Shortcuts", systemImage: "command") }
@@ -84,7 +88,8 @@ struct SettingsWindow: View {
         .scrollDisabled(true)
         .frame(width: 540)
         .fixedSize(horizontal: false, vertical: true)
-        .environment(\.theme, Theme(dark: scheme == .dark))
+        .tint(t.accent)
+        .environment(\.theme, t)
     }
 
     private func shortcut(_ name: String, _ what: String, _ keys: String) -> some View {
@@ -95,6 +100,51 @@ struct SettingsWindow: View {
         } label: {
             Text(name)
             Text(what)
+        }
+    }
+}
+
+/// The themes for one mode as small windows: sidebar, page, a line of text and a button, in each theme's own colours.
+private struct ThemePicker: View {
+    @Environment(\.theme) private var t
+    let title: String
+    let dark: Bool
+    @Binding var picked: String
+
+    var body: some View {
+        let current = Palette.named(picked, dark: dark).id
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+            HStack(spacing: 8) {
+                ForEach(Palette.choices(dark: dark)) { p in
+                    let on = p.id == current
+                    Button { picked = p.id } label: {
+                        VStack(spacing: 5) {
+                            HStack(spacing: 0) {
+                                Color(hex: p.sidebar).frame(width: 16)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Capsule().fill(Color(hex: p.ink)).frame(width: 30, height: 4)
+                                    Capsule().fill(Color(hex: p.muted)).frame(width: 22, height: 3)
+                                    Capsule().fill(Color(hex: p.accent)).frame(width: 20, height: 9)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Color(hex: p.bg))
+                            }
+                            .frame(height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: p.line)))
+                            .padding(3)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? t.link : .clear, lineWidth: 2))
+                            Text(p.name).font(.ui(size: TextSize.meta, weight: on ? .semibold : .regular)).foregroundStyle(on ? t.ink : t.muted).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).pointerCursor()
+                    .accessibilityLabel("\(p.name), \(dark ? "dark" : "light") theme")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
         }
     }
 }

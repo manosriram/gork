@@ -1330,7 +1330,7 @@ private struct AskCard: View {
                 .lineSpacing(2).lineLimit(ask.kind == nil ? 6 : 14).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(t.soft, in: RoundedRectangle(cornerRadius: 6))
+                .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 6)) // amber on the amber card, whatever the theme
             if ask.kind == "question" {
                 ApprovalButtons(id: ask.id, kind: ask.kind, options: ask.options, allowOther: ask.allow_other == true)
             } else {
@@ -1385,7 +1385,7 @@ struct ShellCardView: View {
                         .foregroundStyle(t.link)
                 }
             }
-            CommandText(command: card.command, email: email)
+            CommandText(command: card.command, email: email, pending: card.status == "pending")
             if card.status == "running", let url = card.pay_url, let qr = QRCode.image(url) {
                 Image(nsImage: qr).interpolation(.none).resizable().frame(width: 180, height: 180)
                     .padding(10).background(.white, in: RoundedRectangle(cornerRadius: Radius.md))
@@ -1481,6 +1481,7 @@ struct CommandText: View {
     @Environment(\.theme) private var t
     let command: String
     var email = false
+    var pending = false // on the amber card, whatever the theme
     var body: some View {
         Text(command)
             .font(email ? .ui(size: TextSize.label) : .code(size: TextSize.meta))
@@ -1488,7 +1489,7 @@ struct CommandText: View {
             .lineLimit(email ? 14 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
+            .background(pending ? Theme.attention.opacity(0.12) : t.soft, in: RoundedRectangle(cornerRadius: Radius.sm))
     }
 }
 

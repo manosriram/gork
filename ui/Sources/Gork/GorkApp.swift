@@ -402,11 +402,10 @@ final class RootModel: ObservableObject {
 
 struct Shell: View {
     @EnvironmentObject private var root: RootModel
-    @Environment(\.colorScheme) private var scheme
+    @CurrentTheme private var t
     @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
 
     var body: some View {
-        let t = Theme(dark: scheme == .dark)
         HStack(spacing: 0) {
             Sidebar()
             // Pages cross-fade; they don't slide, so the window stays calm.
