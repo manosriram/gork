@@ -1,6 +1,6 @@
-# gorkd's tests on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only when it changed: GitHub is often
-# short of macOS runners, and cancels a job that waits 15 minutes for one. So a release doesn't need it: its Gork.dmg comes
-# from `make release`.
+# gorkd's tests on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only on pull requests that change it
+# (and manual runs): GitHub is often short of macOS runners, and cancels a job that waits 15 minutes for one. A release's
+# Gork.dmg comes from `make release`.
 name: ci
 on:
   push:
@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name != 'push' # and the mac job, which needs this one, is skipped with it
     runs-on: ubuntu-latest
     outputs:
       ui: ${{ steps.diff.outputs.ui }}
@@ -28,8 +29,8 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        # Manual runs always build the app; so does a base git can't find (a force push).
+          BASE: ${{ github.event.pull_request.base.sha }}
+        # Manual runs always build the app.
         run: |
           ui=true
           if [[ -n "$BASE" ]] && git diff --quiet "$BASE...HEAD" -- ui Makefile .github/workflows/ci.yml; then ui=false; fi
@@ -47,7 +48,7 @@ jobs:
 
   mac:
     needs: changes
-    if: needs.changes.outputs.ui == 'true' && !startsWith(github.ref, 'refs/tags/')
+    if: needs.changes.outputs.ui == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
