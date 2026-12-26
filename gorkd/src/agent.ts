@@ -18,7 +18,7 @@ import { GDRIVE_LABELS, gdriveGuide, gdriveTools, isGdriveTool, runGdriveTool } 
 import { botsTool, runBotsTool, runSettingsTool, settingsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
-import { isSwiggyTool, runSwiggyTool, SWIGGY_GUIDE, swiggyTools } from "./swiggy";
+import { isSwiggyTool, runSwiggyTool, SWIGGY_GUIDE, swiggyProblem, swiggyTools } from "./swiggy";
 import { notifyTool, runNotify, runTaskTool, TASK_TOOL_NAMES, TASKS_GUIDE, taskTools } from "./tasks";
 import type { Trace } from "./trace";
 
@@ -488,7 +488,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, own("google") ? gdriveGuide(db) : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, own("swiggy") ? await swiggyProblem() : undefined, own("google") ? gdriveGuide(db) : undefined, earlier].filter((x): x is string => !!x), own, pictures));
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
     for (const j of jobs.get(o.conversationId) ?? []) if (j !== job) history.push({ role: "system", content: jobGuide(j) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });

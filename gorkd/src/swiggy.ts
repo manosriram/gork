@@ -119,6 +119,8 @@ async function rpc(url: string, method: string, params: object = {}, retried = f
   if (r.status === 419) throw await signedOut((await swiggyStore.get())!);
   if (r.status === 401 && !retried) return (await token(true), rpc(url, method, params, true));
   if (r.status === 429) throw new Error(`Swiggy is busy; try again in ${r.headers.get("retry-after") ?? "a minute"}`);
+  // Swiggy's outage page: HTML, which mcpReply would read as an empty success.
+  if (r.headers.get("content-type")?.includes("text/html")) throw new Error(`Swiggy isn't answering right now (${r.status}, an error page)`);
   const j = await mcpReply(r);
   if (j.error?.code === -32001 && !retried) return (await token(true), rpc(url, method, params, true));
   if (j.error) throw new Error(`Swiggy: ${j.error.message ?? j.error.code}`);
@@ -135,6 +137,7 @@ const call = async (s: Server, name: string, args: object) => (await init(s.url)
 // ---- Tools for bots with the swiggy skill ----
 
 const tools = new Map<string, { at: number; list: Tool[] }>(); // per server
+const down = new Map<string, string>(); // why a server's tools are missing, per server
 const schemas = new Map<string, any>(); // input schema per prefixed tool, to send check_payment_status what it asks for
 
 async function listTools(s: Server): Promise<Tool[]> {
@@ -148,8 +151,11 @@ async function listTools(s: Server): Promise<Tool[]> {
       .map((t: any) => (schemas.set(s.prefix + t.name, t.inputSchema), t))
       .map((t: any) => ({ type: "function", function: { name: s.prefix + t.name, description: String(t.description ?? "").slice(0, 1500), parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
     tools.set(s.prefix, { at: Date.now(), list });
+    down.delete(s.prefix);
     return list;
-  } catch {
+  } catch (e) {
+    down.set(s.prefix, `${s.name}: ${(e as Error).message}`);
+    console.error("swiggy tools:", down.get(s.prefix));
     return []; // one server being down doesn't take the other's tools away
   }
 }
@@ -158,6 +164,14 @@ async function listTools(s: Server): Promise<Tool[]> {
 export async function swiggyTools(): Promise<Tool[]> {
   if ((await swiggyStatus()) !== "connected") return [];
   return (await Promise.all(Object.keys(SERVERS).map((p) => listTools(serverFor(p)!)))).flat();
+}
+
+/** What to tell a bot with the swiggy skill about tools it's missing, so it doesn't say Swiggy was never connected. Call after swiggyTools. */
+export async function swiggyProblem(): Promise<string | undefined> {
+  const status = await swiggyStatus();
+  if (status === "off") return "Swiggy isn't connected. Tell the user to connect it in Integrations on the Mac.";
+  if (status === "attention") return "Swiggy signed Gork out. Tell the user to connect Swiggy again in Integrations on the Mac.";
+  if (down.size) return `Swiggy is connected, but some of its tools couldn't be loaded just now (${[...down.values()].join("; ")}). If the request needs them, say that and suggest trying again later. Don't say Swiggy isn't connected.`;
 }
 
 export const isSwiggyTool = (name: string) => !!serverFor(name);
