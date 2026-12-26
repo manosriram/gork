@@ -884,7 +884,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(44.dp, 24.dp)) { Avatar(bot, 44.dp, working = true, modifier = Modifier.align(Alignment.Center).requiredSize(44.dp)) }
+            Box(Modifier.size(40.dp)) { Avatar(bot, 40.dp, working = true, modifier = Modifier.align(Alignment.Center)) }
             Words("${if (streaming.isEmpty()) "Thinking" else "Writing"}… ${(now - startedAt) / 1000}s", 14, 21, color = cs.onSurfaceVariant)
         }
         if (plan.isNotEmpty()) PlanList(plan)

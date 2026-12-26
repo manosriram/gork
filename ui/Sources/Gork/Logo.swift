@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Gork mark: Gork's bracket face, [O_O], in its Sky blue, the same face in the app and as the app icon.
-/// In the app there's no tile behind it. `appIcon` puts it on a dark rounded tile in the macOS icon grid.
+/// The Gork mark: Gork's soft 3D clay avatar, used in the app and as the macOS app icon.
 /// Android's ic_launcher_mono.xml and ic_notify.xml trace this icon; keep them in step.
 struct GorkLogo: View {
     var size: CGFloat
@@ -10,24 +9,44 @@ struct GorkLogo: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { ctx, canvas in
-            if appIcon {
-                // macOS icon grid: a rounded tile ~80% of the canvas, centred. The dark tile keeps the thin
-                // Sky glyphs readable on any background (Spotlight, light Dock), where bare glyphs vanish.
-                ctx.scaleBy(x: canvas.width / 100, y: canvas.width / 100)
-                ctx.fill(Path(roundedRect: CGRect(x: 10, y: 10, width: 80, height: 80), cornerRadius: 18, style: .continuous),
-                         with: .color(Color(red: 0.08, green: 0.08, blue: 0.09)))
-                ctx.translateBy(x: 12, y: 12)
-                ctx.scaleBy(x: 0.76, y: 0.76)
-                BracketFace.draw(ctx, size: 100, color: BracketFace.color(Clay.gork, dark: false), shape: "gork", mood: "attentive")
-            } else {
-                let dark = scheme == .dark
-                BracketFace.draw(ctx, size: canvas.width, color: BracketFace.color(Clay.gork, dark: dark),
-                         shape: "gork", mood: "attentive")
+        if let img = GorkClayAssets.image(for: .idle) {
+            ZStack {
+                if appIcon {
+                    // macOS icon grid: ~84% of the canvas with a subtle drop shadow so the clay tile sits naturally in the Dock.
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: size * 0.86, height: size * 0.86)
+                        .shadow(color: .black.opacity(0.28), radius: size * 0.04, y: size * 0.025)
+                } else {
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: size, height: size)
+                }
             }
+            .frame(width: size, height: size)
+            .accessibilityLabel("Gork")
+        } else {
+            Canvas { ctx, canvas in
+                if appIcon {
+                    ctx.scaleBy(x: canvas.width / 100, y: canvas.width / 100)
+                    ctx.fill(Path(roundedRect: CGRect(x: 10, y: 10, width: 80, height: 80), cornerRadius: 18, style: .continuous),
+                             with: .color(Color(red: 0.08, green: 0.08, blue: 0.09)))
+                    ctx.translateBy(x: 12, y: 12)
+                    ctx.scaleBy(x: 0.76, y: 0.76)
+                    BracketFace.draw(ctx, size: 100, color: BracketFace.color(Clay.gork, dark: false), shape: "gork", mood: "attentive")
+                } else {
+                    let dark = scheme == .dark
+                    BracketFace.draw(ctx, size: canvas.width, color: BracketFace.color(Clay.gork, dark: dark),
+                             shape: "gork", mood: "attentive")
+                }
+            }
+            .frame(width: size, height: size)
+            .accessibilityLabel("Gork")
         }
-        .frame(width: size, height: size)
-        .accessibilityLabel("Gork")
     }
 
     /// The app icon as an image, for the Dock and app switcher.

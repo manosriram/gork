@@ -694,7 +694,7 @@ private struct EmptyChat: View {
     let bot: Bot
     var body: some View {
         VStack(spacing: 14) {
-            AvatarView(size: 112, botId: bot.id)
+            AvatarView(size: 128, botId: bot.id)
             Text("Hi, I'm Gork.").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
             Text(bot.isMaster ? "Tell me what you need in plain words. I'll pick the right skill." : "Tell me what you need. I'll use the \(bot.name) skill.")
                 .font(.ui(size: TextSize.lead))
@@ -853,7 +853,8 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(size: Reply.indent - Reply.gap, working: working && !waiting, idle: false, botId: bot.id).frame(height: 24)
+                AvatarView(size: 40, working: working && !waiting, waiting: waiting, idle: false, botId: bot.id)
+                    .frame(width: Reply.indent - Reply.gap, height: 40)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !plan.isEmpty { PlanView(plan: plan) }

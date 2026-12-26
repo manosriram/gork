@@ -128,7 +128,7 @@ private struct AskBox: View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                AvatarView(size: 44, idle: false).frame(width: 44, height: 28)
+                AvatarView(size: 40, idle: true)
                 // Wraps: a one-line field clips the cursor at its right edge once the text is longer than the box.
                 TextField("", text: $text, prompt: Text("Ask Gork, or type @ to choose a skill…").foregroundStyle(t.muted), axis: .vertical)
                     .textFieldStyle(.plain).font(.ui(size: 16)).lineLimit(1...8)
