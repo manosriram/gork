@@ -80,7 +80,7 @@ export async function removeMailAccount(db: Db, id: string) {
 // ---- Talking to servers. `mailOps` is swapped for a fake in tests. ----
 
 export type Summary = { account: string; mailbox: string; uid: number; from: string; subject: string; date: string; unread: boolean; preview?: string };
-export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; message_id?: string; references?: string[] };
+export type Full = Summary & { to: string; cc: string; text: string; attachments: string[]; rawAttachments?: Attachment[]; message_id?: string; references?: string[] };
 /** The first ~200 characters of a message's text, from its content headers and the start of its body. */
 export async function preview(raw: Buffer): Promise<string> {
   if (!raw.length) return "";
@@ -158,12 +158,46 @@ async function withImap<T>(a: MailAccount, pass: string, fn: (c: ImapFlow) => Pr
   }
 }
 
+const mailboxCache = new WeakMap<ImapFlow, Promise<any[]>>();
+function listMailboxes(c: ImapFlow): Promise<any[]> {
+  let p = mailboxCache.get(c);
+  if (!p) {
+    p = c.list().catch((e) => {
+      mailboxCache.delete(c);
+      throw e;
+    });
+    mailboxCache.set(c, p);
+  }
+  return p;
+}
+
 async function special(c: ImapFlow, use: string) {
-  return (await c.list()).find((b) => b.specialUse === use)?.path;
+  return (await listMailboxes(c)).find((b) => b.specialUse === use)?.path;
 }
 
 const addr = (v: any) => (v ? (Array.isArray(v) ? v : [v]).map((x) => x.text).join(", ") : "");
 const stripHtml = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
+
+async function parseFull(accountId: string, mailbox: string, uid: number, source: Buffer, flags?: Set<string>): Promise<Full> {
+  const p = await simpleParser(source);
+  const refs = typeof p.references === "string" ? [p.references] : p.references;
+  return {
+    account: accountId,
+    mailbox,
+    uid,
+    from: addr(p.from),
+    to: addr(p.to),
+    cc: addr(p.cc),
+    subject: p.subject ?? "",
+    date: p.date?.toISOString() ?? "",
+    unread: !flags?.has("\\Seen"),
+    text: (p.text || (p.html ? stripHtml(p.html) : "")).trim(),
+    attachments: p.attachments.map((x) => x.filename ?? "attachment"),
+    rawAttachments: p.attachments.map((x) => ({ filename: x.filename ?? "attachment", type: x.contentType, content: x.content })),
+    message_id: p.messageId,
+    references: refs,
+  };
+}
 
 async function compose(a: MailAccount, pass: string, m: Outgoing): Promise<{ raw: Buffer; to: string[] }> {
   let subject = m.subject;
@@ -224,23 +258,7 @@ export const mailOps = {
       try {
         const m = await c.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
         if (!m || !m.source) throw new Error(`no message ${uid} in ${mailbox}`);
-        const p = await simpleParser(m.source);
-        const refs = typeof p.references === "string" ? [p.references] : p.references;
-        return {
-          account: a.id,
-          mailbox,
-          uid,
-          from: addr(p.from),
-          to: addr(p.to),
-          cc: addr(p.cc),
-          subject: p.subject ?? "",
-          date: p.date?.toISOString() ?? "",
-          unread: !m.flags?.has("\\Seen"),
-          text: (p.text || (p.html ? stripHtml(p.html) : "")).trim(),
-          attachments: p.attachments.map((x) => x.filename ?? "attachment"),
-          message_id: p.messageId,
-          references: refs,
-        };
+        return parseFull(a.id, mailbox, uid, m.source, m.flags);
       } finally {
         lock.release();
       }
@@ -268,7 +286,7 @@ export const mailOps = {
   },
   async update(a: MailAccount, pass: string, mailbox: string, uids: number[], action: Action, to?: string) {
     await withImap(a, pass, async (c) => {
-      if (action === "move" && !(await c.list()).some((b) => b.path === to)) throw new Error(`no mailbox "${to}"; email_mailboxes lists them`);
+      if (action === "move" && !(await listMailboxes(c)).some((b) => b.path === to)) throw new Error(`no mailbox "${to}"; email_mailboxes lists them`);
       const target = action === "move" ? to : action === "trash" ? await special(c, "\\Trash") : action === "archive" ? (await special(c, "\\Archive")) ?? (await special(c, "\\All")) : undefined;
       if ((action === "trash" || action === "archive") && !target) throw new Error(`this account has no ${action === "trash" ? "Trash" : "Archive"} folder`);
       const lock = await c.getMailboxLock(mailbox);
@@ -297,35 +315,36 @@ export const mailOps = {
   },
   /** Folders and labels, with what each is for (\\Sent, \\Trash…) when the server says. */
   async mailboxes(a: MailAccount, pass: string): Promise<{ path: string; special?: string }[]> {
-    return withImap(a, pass, async (c) => (await c.list()).filter((b) => !b.flags?.has("\\Noselect")).map((b) => ({ path: b.path, special: b.specialUse || undefined })));
+    return withImap(a, pass, async (c) => (await listMailboxes(c)).filter((b) => !b.flags?.has("\\Noselect")).map((b) => ({ path: b.path, special: b.specialUse || undefined })));
   },
   /** Every message of the thread this one is in, oldest first: found by Message-ID and References, in its mailbox and
-   *  Sent (Gmail: All Mail, which holds both). */
+   *  Sent (Gmail: All Mail, which holds both). Fetches matching UIDs in one pipelined IMAP request per mailbox. */
   async thread(a: MailAccount, pass: string, mailbox: string, uid: number): Promise<Full[]> {
     const first = await mailOps.read(a, pass, mailbox, uid);
     const ids = [...new Set([...(first.references ?? []), ...(first.message_id ? [first.message_id] : [])])].slice(-20);
     if (!ids.length) return [first];
-    const places = await withImap(a, pass, async (c) => {
-      const all = await special(c, "\\All");
-      return all ? [all] : [...new Set([mailbox, (await special(c, "\\Sent")) ?? mailbox])];
-    });
     const found = new Map<string, Full>();
-    for (const box of places) {
-      const uids = await withImap(a, pass, async (c) => {
+    await withImap(a, pass, async (c) => {
+      const all = await special(c, "\\All");
+      const places = all ? [all] : [...new Set([mailbox, (await special(c, "\\Sent")) ?? mailbox])];
+      for (const box of places) {
         const lock = await c.getMailboxLock(box);
+        const rawMsgs: { uid: number; source: Buffer; flags?: Set<string> }[] = [];
         try {
-          // Its own ids, and anything that refers to the thread's first message.
           const q = { or: [...ids.map((id) => ({ header: { "message-id": id } })), { header: { references: ids[0] } }] };
-          return ((await c.search(q, { uid: true })) || []).slice(-30);
+          const uids = ((await c.search(q, { uid: true })) || []).slice(-30);
+          if (uids.length) {
+            for await (const m of c.fetch(uids, { source: true, flags: true }, { uid: true })) {
+              if (m.source) rawMsgs.push({ uid: m.uid, source: m.source, flags: m.flags });
+            }
+          }
         } finally {
           lock.release();
         }
-      });
-      for (const u of uids) {
-        const m = await mailOps.read(a, pass, box, u);
-        found.set(m.message_id ?? `${box}/${u}`, m);
+        const parsed = await Promise.all(rawMsgs.map((m) => parseFull(a.id, box, m.uid, m.source, m.flags)));
+        for (const m of parsed) found.set(m.message_id ?? `${box}/${m.uid}`, m);
       }
-    }
+    });
     if (!found.size) found.set(first.message_id ?? "first", first);
     return [...found.values()].sort((x, y) => x.date.localeCompare(y.date));
   },
@@ -576,7 +595,8 @@ export async function runMailTool(db: Db, bot: Bot, call: ToolCall, conversation
         if (bad) return { result: `Error: ${bad} is not an email address` };
         const p = await pass(acct);
         const orig = await mailOps.read(acct, p, mailbox, Number(a.uid));
-        const files = orig.attachments.length ? (await mailOps.attachments(acct, p, mailbox, Number(a.uid))).map((x) => ({ filename: x.filename, content: x.content })) : [];
+        const rawAtts = orig.attachments.length ? (orig.rawAttachments ?? (await mailOps.attachments(acct, p, mailbox, Number(a.uid)))) : [];
+        const files = rawAtts.map((x) => ({ filename: x.filename, content: x.content }));
         const note = typeof a.note === "string" ? a.note.trim() : "";
         const subject = /^fwd?:/i.test(orig.subject) ? orig.subject : `Fwd: ${orig.subject}`;
         const body = `${note ? note + "\n\n" : ""}---------- Forwarded message ----------\nFrom: ${orig.from}\nDate: ${orig.date}\nSubject: ${orig.subject}\nTo: ${orig.to}\n\n${orig.text}`;

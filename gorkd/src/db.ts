@@ -205,6 +205,7 @@ export function openDb(path: string, { starters = false } = {}) {
     status TEXT NOT NULL CHECK (status IN ('running','ok','error')), summary TEXT NOT NULL DEFAULT '',
     conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, id)");
+  db.run("CREATE INDEX IF NOT EXISTS task_runs_started ON task_runs(started_at)");
   db.run("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)");
   // Payment cards: number, CVC, expiry and name are sealed together (AES-256-GCM, see payments.ts); the rest is for showing.
   db.run(`CREATE TABLE IF NOT EXISTS cards (

@@ -99,7 +99,8 @@ export function parseAt(at: string): number | string {
   return t;
 }
 
-const time = (h: number, m: number) => new Date(2000, 0, 1, h, m).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const TIME_FMT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const time = (h: number, m: number) => TIME_FMT.format(new Date(2000, 0, 1, h, m));
 /** "Sat 19 Dec · 9:00 AM", with the year only when it isn't this year. */
 export const fmtTime = (ms: number) => {
   const d = new Date(ms);
@@ -171,6 +172,28 @@ export function taskStore(db: Db) {
     tasks: () => q.query("SELECT * FROM tasks ORDER BY enabled DESC, COALESCE(next_run_at, 9e15), id").all() as Task[],
     /** Tasks as the app shows them. */
     view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), running: running.has(t.id) }),
+    /** All tasks with their latest run fetched in a single JOIN query (avoids N+1 per-task queries). */
+    views: () => {
+      const rows = q.query(`
+        SELECT t.*,
+               r.id AS r_id, r.started_at AS r_started_at, r.finished_at AS r_finished_at,
+               r.status AS r_status, r.outcome AS r_outcome, r.summary AS r_summary,
+               r.conversation_id AS r_conversation_id, r.message_id AS r_message_id, r.quiet AS r_quiet
+        FROM tasks t
+        LEFT JOIN (SELECT task_id, MAX(id) AS max_id FROM task_runs GROUP BY task_id) latest ON latest.task_id = t.id
+        LEFT JOIN task_runs r ON r.id = latest.max_id
+        ORDER BY t.enabled DESC, COALESCE(t.next_run_at, 9e15), t.id
+      `).all() as any[];
+      return rows.map((row) => {
+        const { r_id, r_started_at, r_finished_at, r_status, r_outcome, r_summary, r_conversation_id, r_message_id, r_quiet, ...t } = row;
+        const last: TaskRun | null = r_id != null ? {
+          id: r_id, task_id: t.id, started_at: r_started_at, finished_at: r_finished_at,
+          status: r_status, outcome: r_outcome, summary: r_summary,
+          conversation_id: r_conversation_id, message_id: r_message_id, quiet: r_quiet,
+        } : null;
+        return { ...(t as Task), when: describe(t), last, running: running.has(t.id) };
+      });
+    },
     create: (t: Omit<Task, "id" | "enabled" | "created_at">) => {
       const row = q
         .query("INSERT INTO tasks (bot_id, title, prompt, action, cron, run_at, next_run_at, created_at, conversation_id, condition, until_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")

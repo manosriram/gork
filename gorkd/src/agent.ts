@@ -310,9 +310,9 @@ export async function runTurn(o: TurnOpts): Promise<{ message: Message | null; e
 }
 
 async function turn(o: TurnOpts): Promise<{ message: Message | null; error?: string }> {
-  const { db, bot } = o;
+  const { bot } = o;
   o.trace?.mark("turn.start", { bot: bot.id });
-  const job: Job = { asked: db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user")?.content ?? "", calls: [], signal: o.signal };
+  const job: Job = { asked: "", calls: [], signal: o.signal };
   const here = jobs.get(o.conversationId) ?? new Set<Job>();
   jobs.set(o.conversationId, here.add(job));
   try {
@@ -406,7 +406,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   let alone = false; // this round is a single call: a hand-off then carries the whole message
   const runCall = async (call: ToolCall, now: Bot, card: (c: ShellCard) => void): Promise<Out> => {
     if (call.name === "delegate") {
-      const d = await delegate(o, call, skillBots, delegations, alone);
+      const d = await delegate(o, call, skillBots, delegations, alone, recent);
       // Photos the helper found show under Gork's reply too, not only in the helper's chat.
       return { result: d.result, saved: false, delegation: d.delegation, files: d.files };
     }
@@ -474,6 +474,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     mark("compact", { recent: recent.length });
     // The time goes with the message it answers, once: saved, so later turns send exactly the same words.
     const asked = recent.findLast((m) => m.role === "user");
+    job.asked = asked?.content ?? "";
     if (asked && !asked.context) db.setContext(asked.id, (asked.context = now()));
     tagged = taggedBots(asked?.content ?? "", skillBots);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
@@ -636,7 +637,7 @@ function directTag(message: string, bots: Bot[]): Bot | null {
 const taggedGuide = (bots: Bot[]) =>
   `The user tagged ${bots[0].name}: delegate to it. Don't do its part yourself, and don't answer before it has.`;
 
-async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = [], alone = false): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
+async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Delegation[] = [], alone = false, recentMsgs?: Message[]): Promise<{ result: string; delegation?: Delegation; files?: FileRef[] }> {
   let args: { bot?: unknown; needs?: unknown };
   try {
     args = JSON.parse(call.arguments || "{}");
@@ -647,7 +648,8 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
   const target = bots.find((b) => b.id === want || b.name.toLowerCase() === want);
   if (!target) return { result: `Error: no bot "${args.bot}". Use one of: ${bots.map((b) => b.id).join(", ")}` };
   // The bot gets the user's own message, word for word (and its files): Gork only picks who handles it.
-  const asked = o.db.messagePage(o.conversationId, 20).findLast((m) => m.role === "user");
+  const recent = recentMsgs ?? o.db.messagePage(o.conversationId, 40);
+  const asked = recent.findLast((m) => m.role === "user");
   const given = typeof (args as any).part === "string" ? (args as any).part.trim().slice(0, 4000) : "";
   // A "part" that is most of the message is the whole message: the bot gets it as written, and its answer is the reply
   // (no extra model call for Gork to reword it).
@@ -666,7 +668,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
 
   // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
   // This turn's own hand-offs count too (they're saved at its end), so a retry after a failed one goes back to the same chat.
-  const earlier = [...o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []), ...thisTurn].findLast((x) => x.bot === target.id);
+  const earlier = [...recent.flatMap((m) => m.delegations ?? []), ...thisTurn].findLast((x) => x.bot === target.id);
   const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60), !!o.db.conversation(o.conversationId)?.incognito, o.conversationId);
   // What a follow-up like "give its logs" refers to, when Gork answered the earlier turns itself and the bot never saw them.
   const context = typeof (args as any).context === "string" ? (args as any).context.trim().slice(0, 1000) : "";

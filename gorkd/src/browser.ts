@@ -304,8 +304,12 @@ export function snapshotDiff(before: string, after: string): string {
 async function capture(conversationId: number, page: Page, live: (b: BrowserLive) => void) {
   try {
     const jpeg = await page.screenshot({ type: "jpeg", quality: 82, timeout: 5_000 });
-    const b: BrowserLive = { conversation_id: conversationId, url: page.url(), title: await page.title().catch(() => ""), v: Date.now() };
-    shots.set(conversationId, { jpeg, live: b });
+    const prev = shots.get(conversationId);
+    const url = page.url();
+    const title = await page.title().catch(() => "");
+    const unchanged = prev && prev.live.url === url && prev.live.title === title && prev.jpeg.equals(jpeg);
+    const b: BrowserLive = { conversation_id: conversationId, url, title, v: unchanged ? prev.live.v : Date.now() };
+    shots.set(conversationId, { jpeg: unchanged ? prev.jpeg : jpeg, live: b });
     live(b);
   } catch {}
 }

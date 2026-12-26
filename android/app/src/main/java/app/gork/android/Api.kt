@@ -28,9 +28,8 @@ object Api {
             c.outputStream.use { it.write(body.toString().toByteArray()) }
         }
         if (c.responseCode >= 400) {
-            val text = c.errorStream?.bufferedReader()?.readText().orEmpty()
+            val text = c.errorStream?.use { it.bufferedReader().readText() }.orEmpty()
             val msg = runCatching { JSONObject(text).getString("error") }.getOrNull()
-            c.disconnect()
             throw ApiError(msg ?: "gorkd answered ${c.responseCode}")
         }
         return c
@@ -38,7 +37,8 @@ object Api {
 
     suspend fun text(path: String, method: String = "GET", body: JSONObject? = null): String = withContext(Dispatchers.IO) {
         val c = open(path, method, body, 20_000)
-        try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+        // Closing inputStream (without c.disconnect()) returns the socket to Android's HTTP keep-alive pool.
+        c.inputStream.use { it.bufferedReader().readText() }
     }
 
     suspend fun obj(path: String, method: String = "GET", body: JSONObject? = null) = JSONObject(text(path, method, body))
@@ -62,10 +62,11 @@ object Api {
             if (!text.isNullOrBlank()) part("Content-Disposition: form-data; name=\"text\"", text.toByteArray())
             o.write("--$boundary--\r\n".toByteArray())
         }
-        try {
-            if (c.responseCode >= 400) throw ApiError(runCatching { JSONObject(c.errorStream.bufferedReader().readText()).getString("error") }.getOrNull() ?: "gorkd answered ${c.responseCode}")
-            FileRef.of(JSONObject(c.inputStream.bufferedReader().readText()))
-        } finally { c.disconnect() }
+        if (c.responseCode >= 400) {
+            val errText = c.errorStream?.use { it.bufferedReader().readText() }.orEmpty()
+            throw ApiError(runCatching { JSONObject(errText).getString("error") }.getOrNull() ?: "gorkd answered ${c.responseCode}")
+        }
+        FileRef.of(JSONObject(c.inputStream.use { it.bufferedReader().readText() }))
     }
 
     /** Reads a server-sent event stream, emitting each `data:` line as JSON. Ends when gorkd closes it. */
@@ -76,7 +77,7 @@ object Api {
                 for (line in lines) if (line.startsWith("data: ")) emit(JSONObject(line.removePrefix("data: ")))
             }
         } finally {
-            c.disconnect()
+            c.disconnect() // long-lived SSE stream: close cleanly on cancellation
         }
     }.flowOn(Dispatchers.IO)
 }

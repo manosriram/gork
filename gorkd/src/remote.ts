@@ -34,6 +34,7 @@ const isLoopback = (ip: string) => ip === "127.0.0.1" || ip === "::1" || ip.star
 
 // ponytail: 1-minute cache per caller IP; a device moved to another user is let in for at most a minute more.
 const seen = new Map<string, { userId: number | null; at: number }>();
+const inflight = new Map<string, Promise<number | null>>();
 
 /** Whether a caller may use gorkd: this machine itself, or a tailnet device owned by the same user. */
 export async function allowed(self: Tailnet | null, rawIp: string | undefined): Promise<boolean> {
@@ -43,11 +44,21 @@ export async function allowed(self: Tailnet | null, rawIp: string | undefined): 
   if (!self) return false;
   const hit = seen.get(ip);
   if (hit && Date.now() - hit.at < 60_000) return hit.userId === self.userId;
-  let userId: number | null = null;
-  try {
-    userId = JSON.parse((await tailscale(["whois", "--json", ip])) ?? "null")?.Node?.User ?? null;
-  } catch {}
-  seen.set(ip, { userId, at: Date.now() });
-  return userId === self.userId;
+  let pending = inflight.get(ip);
+  if (!pending) {
+    pending = (async () => {
+      let userId: number | null = null;
+      try {
+        userId = JSON.parse((await tailscale(["whois", "--json", ip])) ?? "null")?.Node?.User ?? null;
+      } catch {}
+      seen.set(ip, { userId, at: Date.now() });
+      return userId;
+    })().finally(() => inflight.delete(ip));
+    inflight.set(ip, pending);
+  }
+  return (await pending) === self.userId;
 }
-export const clearWhoisCache = () => seen.clear();
+export const clearWhoisCache = () => {
+  seen.clear();
+  inflight.clear();
+};
