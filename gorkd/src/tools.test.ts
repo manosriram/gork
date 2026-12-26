@@ -55,8 +55,8 @@ test("convert_units: units, temperature, mismatches, and currency through the ra
 test("world_time converts a wall time between zones, across a date line", () => {
   const now = Date.UTC(2026, 11, 15, 6, 0); // 15 Dec, 11:30 in Kolkata
   const out = worldTime(["America/New_York", "Asia/Tokyo"], "09:00", "Asia/Kolkata", now);
-  expect(out).toContain("America/New_York: Mon 14 Dec at 22:30 (UTC-05:00)");
-  expect(out).toContain("Asia/Tokyo: Tue 15 Dec at 12:30 (UTC+09:00)");
+  expect(out).toMatch(/America\/New_York: Mon 14 Dec(,| at) 22:30 \(UTC-05:00\)/); // Linux writes the comma, macOS "at";
+  expect(out).toMatch(/Asia\/Tokyo: Tue 15 Dec(,| at) 12:30 \(UTC\+09:00\)/);
   expect(() => worldTime(["Mars/Base"], undefined, "Asia/Kolkata")).toThrow(/unknown zone/);
 });
 
