@@ -1,5 +1,6 @@
-# gorkd's tests on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only when it changed or for a
-# release: GitHub is often short of macOS runners, and cancels a job that waits 15 minutes for one.
+# gorkd's tests on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only when it changed: GitHub is often
+# short of macOS runners, and cancels a job that waits 15 minutes for one. So a release doesn't need it: its Gork.dmg comes
+# from `make release`.
 name: ci
 on:
   push:
@@ -28,10 +29,10 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        # Tags and manual runs always build the app; so does a base git can't find (a force push).
+        # Manual runs always build the app; so does a base git can't find (a force push).
         run: |
           ui=true
-          if [[ "$GITHUB_REF" != refs/tags/* && -n "$BASE" ]] && git diff --quiet "$BASE...HEAD" -- ui Makefile .github/workflows/ci.yml; then ui=false; fi
+          if [[ -n "$BASE" ]] && git diff --quiet "$BASE...HEAD" -- ui Makefile .github/workflows/ci.yml; then ui=false; fi
           echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
 
   gorkd:
@@ -46,7 +47,7 @@ jobs:
 
   mac:
     needs: changes
-    if: needs.changes.outputs.ui == 'true'
+    if: needs.changes.outputs.ui == 'true' && !startsWith(github.ref, 'refs/tags/')
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -60,10 +61,10 @@ jobs:
           name: Gork.dmg
           path: ui/build/Gork.dmg
 
-  # Push a v* tag (make release) and the release appears.
+  # `make release` pushes the v* tag and puts Gork.dmg on a draft release; this adds gork.apk and publishes it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [gorkd, mac]
+    needs: gorkd
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,9 +84,13 @@ jobs:
           echo "$KEYSTORE" | base64 -d > ~/.gork/android-release.jks
           printf 'storeFile=%s\npassword=%s\n' ~/.gork/android-release.jks "$KEY_PASSWORD" > ~/.gork/android-release.properties
           make apk
-      - uses: actions/download-artifact@v4
-        with: { name: Gork.dmg }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Gork.dmg android/build/gork.apk --title "$GITHUB_REF_NAME" --generate-notes
+        # The dmg may still be uploading: give it 10 minutes, and never publish without it.
+        run: |
+          has_dmg() { gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qx Gork.dmg; }
+          for _ in $(seq 60); do has_dmg && break; sleep 10; done
+          has_dmg || { echo "::error::No Gork.dmg on the draft release. Finish make release, then re-run this job."; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" android/build/gork.apk --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

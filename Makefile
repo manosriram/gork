@@ -143,10 +143,19 @@ deploy:
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
 	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'
 
-# Tag HEAD as v<VERSION> and push the tag. Fails if that version is already tagged: bump VERSION first.
+# Release HEAD as v<VERSION>; bump VERSION first. Gork.dmg is built here (GitHub is short of Macs) and goes on a draft release;
+# the tag has CI add gork.apk and publish it. Refuses with uncommitted changes: they'd be in the dmg but not in the tag.
+# If it stops after the tag is pushed, run the last line by hand.
 release:
+	@[ -z "$$(git status --porcelain)" ] || { echo "Commit or stash your changes first:"; git status --short; exit 1; }
+	@git fetch -q --tags origin
+	@! git rev-parse -q --verify refs/tags/v$(VERSION) >/dev/null || { echo "v$(VERSION) is already tagged: bump VERSION first"; exit 1; }
+	@gh auth status >/dev/null || exit 1
+	$(MAKE) test
+	$(MAKE) dmg
 	git tag -a v$(VERSION) -m "Gork $(VERSION)"
 	git push origin v$(VERSION)
+	gh release create v$(VERSION) ui/build/Gork.dmg --draft --verify-tag --title v$(VERSION) --generate-notes
 
 # Ship everywhere: homelab gorkd, the Mac app, and the APK to the S25.
 all: deploy install s25
