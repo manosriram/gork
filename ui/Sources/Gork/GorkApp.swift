@@ -403,7 +403,7 @@ final class RootModel: ObservableObject {
 struct Shell: View {
     @EnvironmentObject private var root: RootModel
     @CurrentTheme private var t
-    @AppStorage(API.serverKey) private var serverURL = "http://127.0.0.1:7777"
+    @AppStorage(API.serverKey) private var serverURL = LocalServer.url
 
     var body: some View {
         HStack(spacing: 0) {
@@ -437,11 +437,12 @@ struct Shell: View {
         }
         // Loads at launch, and again shortly after the server address is edited (each keystroke restarts the wait).
         .task(id: serverURL) {
-            if root.bots.isEmpty && root.error == nil { await root.load(); return }
-            try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { await root.load() }
+            if !root.bots.isEmpty || root.error != nil { try? await Task.sleep(for: .milliseconds(700)) }
+            guard !Task.isCancelled else { return }
+            await LocalServer.shared.use(serverURL)
+            guard !Task.isCancelled else { return }
+            await root.listen() // loads everything, then follows along; restarts on the new server when the address changes
         }
-        .task(id: serverURL) { await root.listen() } // restarts on the new server when the address changes
     }
 
     @ViewBuilder private var content: some View {

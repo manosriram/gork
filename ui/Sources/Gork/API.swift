@@ -350,7 +350,7 @@ struct APIError: LocalizedError {
 enum API {
     static let serverKey = "serverURL"
     static var base: URL {
-        URL(string: UserDefaults.standard.string(forKey: serverKey) ?? "") ?? URL(string: "http://127.0.0.1:7777")!
+        URL(string: UserDefaults.standard.string(forKey: serverKey) ?? "") ?? URL(string: LocalServer.url)!
     }
 
     private static func request(_ method: String, _ path: String, body: Encodable? = nil) throws -> URLRequest {

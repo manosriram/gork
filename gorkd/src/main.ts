@@ -17,7 +17,7 @@ import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, clo
 import { approvals, running } from "./shell";
 import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
-import { allowed, tailnet, type Tailnet } from "./remote";
+import { allowed, tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
 import { namedPeople, photoImage } from "./photos";
@@ -825,18 +825,26 @@ if (import.meta.main) {
   sweep();
   setInterval(sweep, 5 * 60_000);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
-  const self: Tailnet | null = process.env.GORK_REMOTE === "0" ? null : await tailnet();
-  if (self) {
-    try {
-      const r = createServer(db, { hostname: self.ip, port, scheduler: false, guard: (ip) => allowed(self, ip) });
-      remote = { url: r.url.origin, owner: self.login };
-      console.log(`gorkd on your tailnet at ${r.url} (only ${self.login}'s devices)`);
-    } catch (e) {
-      console.log(`Not listening on the tailnet: ${(e as Error).message}`);
-    }
-  } else if (process.env.GORK_REMOTE !== "0") {
-    console.log("Not listening on the tailnet: Tailscale isn't running");
-  }
+  // Tailscale may start after gorkd (a laptop logging in), so keep looking until it's there.
+  let said = "";
+  const say = (line: string) => void (line !== said && console.log((said = line)));
+  const listenOnTailnet = async () => {
+    const self = await tailnet();
+    if (self) {
+      try {
+        const r = createServer(db, { hostname: self.ip, port, scheduler: false, guard: (ip) => allowed(self, ip) });
+        remote = { url: r.url.origin, owner: self.login };
+        return say(`gorkd on your tailnet at ${r.url} (only ${self.login}'s devices)`);
+      } catch (e) {
+        say(`Not listening on the tailnet yet: ${(e as Error).message}`);
+      }
+    } else say("Not listening on the tailnet yet: Tailscale isn't running");
+    setTimeout(listenOnTailnet, 15_000);
+  };
+  if (process.env.GORK_REMOTE !== "0") void listenOnTailnet();
   // Take the Gork Chrome down with us.
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => closeBrowser().finally(() => process.exit(0)));
+  const quit = () => closeBrowser().finally(() => process.exit(0));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, quit);
+  // Started by the Mac app: stdin closes when the app quits or crashes.
+  if (process.env.GORK_CHILD === "1") process.stdin.on("end", quit).resume();
 }

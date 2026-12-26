@@ -37,9 +37,27 @@ What bots can do:
 | `ui/` | macOS app (SwiftUI). |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
-## Run
+## Install
+
+**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and runs while the app is open. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
+
+**Only the server**, always on, on Linux (systemd) or a Mac (launchd):
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sudo sh   # Linux
+curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh        # Mac
+```
+
+Run it again to update. It installs Bun and gorkd, and adds a service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+
+**Android.** Install `gork.apk` from the same release and enter the server's Tailscale address.
+
+## Run from source
+
+Needs [Bun](https://bun.sh), and Xcode for the Mac app.
+
+```sh
+(cd gorkd && bun install)   # once
 make run        # build the Mac app, start gorkd, open the app
 make install    # put Gork.app in /Applications
 make apk        # signed Android APK at android/build/gork.apk

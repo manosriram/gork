@@ -2,11 +2,12 @@ GORK_PORT ?= 7777
 export GORK_PORT
 
 APP := ui/build/Gork.app
+GORKD := $(APP)/Contents/Resources/gorkd
 # One version for gorkd, the Mac app and the Android app; bump VERSION to release. The build number is the commit count.
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-.PHONY: all run daemon ui app install test evals build apk phone s25 s25-via-lab deploy clean release
+.PHONY: all run daemon ui app dmg install test evals build apk phone s25 s25-via-lab deploy clean release
 
 # Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
 # (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
@@ -33,11 +34,22 @@ app:
 	plutil -insert CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
 	plutil -insert CFBundleVersion -string $(BUILD) $(APP)/Contents/Info.plist
 	cp ui/.build/$(if $(RELEASE),release,debug)/Gork $(APP)/Contents/MacOS/
+	@# gorkd rides along, as source with its own Bun: playwright-core can't be compiled into a binary. LocalServer.swift runs it.
+	mkdir -p $(GORKD) && rsync -a --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock VERSION $(GORKD)/ && echo $(BUILD) > $(GORKD)/BUILD
+	cp "$$(realpath "$$(command -v bun)")" $(GORKD)/bun && cd $(GORKD) && ./bun install --silent --production --frozen-lockfile
 	rm -rf ui/build/Gork.iconset && $(APP)/Contents/MacOS/Gork -exportIconset ui/build/Gork.iconset
 	iconutil -c icns ui/build/Gork.iconset -o $(APP)/Contents/Resources/Gork.icns
 	codesign --force --sign - $(APP)
 	@# Register the bundle with Launch Services so Finder, the Dock and the app switcher know its icon.
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $(APP)
+
+# ui/build/Gork.dmg for the releases page: the app next to an Applications shortcut to drag it onto.
+dmg:
+	$(MAKE) app RELEASE=1
+	rm -rf ui/build/dmg ui/build/Gork.dmg && mkdir -p ui/build/dmg
+	cp -R $(APP) ui/build/dmg/ && ln -s /Applications ui/build/dmg/Applications
+	hdiutil create -quiet -volname Gork -srcfolder ui/build/dmg -format UDZO ui/build/Gork.dmg
+	rm -rf ui/build/dmg
 
 # Release build of Gork.app into /Applications, so it opens from Launchpad, Spotlight and the Dock.
 install:
