@@ -94,6 +94,7 @@ struct Sidebar: View {
                     .padding(.horizontal, 10)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+                .thinScrollbar()
             }
 
             status

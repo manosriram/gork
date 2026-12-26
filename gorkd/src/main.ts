@@ -8,7 +8,8 @@ import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
-import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn } from "./swiggy";
+import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn, swiggyTools } from "./swiggy";
+import { hasDrive } from "./drive";
 import { driveStorage } from "./gdrive";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
@@ -19,7 +20,7 @@ import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type G
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
-import { photoImage } from "./photos";
+import { namedPeople, photoImage } from "./photos";
 import { integrations, setImmich } from "./integrations";
 
 const SECRET = "model-api-key";
@@ -801,6 +802,9 @@ export function warmUp(db: Db) {
   void getApiKey();
   void webSecrets.get();
   void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
+  void namedPeople().catch(() => {});
+  void hasDrive().catch(() => {});
+  void swiggyTools().catch(() => {});
   warmMail(db);
 }
 

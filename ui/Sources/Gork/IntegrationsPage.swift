@@ -74,7 +74,7 @@ struct IntegrationsPage: View {
                 }
                 .padding(2)
             }
-            .scrollIndicators(.never)
+            .thinScrollbar()
             Button("Done") { editing = nil }
                 .buttonStyle(PrimaryButton(height: 36))
                 .keyboardShortcut(.defaultAction)

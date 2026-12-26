@@ -15,7 +15,9 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.greeting).font(.display(size: TextSize.title))
+                    TimelineView(.everyMinute) { tl in
+                        Text(Self.greeting(for: tl.date)).font(.display(size: TextSize.title))
+                    }
                     AskBox()
                 }
                 if !asks.isEmpty {
@@ -65,8 +67,8 @@ struct TodayPage: View {
     /// The timeline's time column: wide enough for "Tomorrow 12:30 AM" on two lines or "12:30 AM" on one.
     private static let times: CGFloat = 84
 
-    private static var greeting: String {
-        let h = Calendar.current.component(.hour, from: Date())
+    private static func greeting(for date: Date) -> String {
+        let h = Calendar.current.component(.hour, from: date)
         return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"
     }
 

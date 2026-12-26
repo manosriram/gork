@@ -121,13 +121,10 @@ final class QuickModel: ObservableObject {
             input = ""; tag = nil; asked = nil; reply = ""; live = []; error = nil; target = nil; conversation = nil
         }
         Task {
-            let bots = root.bots
-            let lists = await withTaskGroup(of: [Conversation]?.self) { g in
-                for b in bots { g.addTask { try? await API.get("api/bots/\(b.id)/conversations") } }
-                return await g.reduce(into: [[Conversation]?]()) { $0.append($1) }
+            if let list: [Conversation] = try? await API.get("api/conversations?limit=100") {
+                threads = list
+                threadsLoaded = true
             }
-            threads = lists.compactMap { $0 }.flatMap { $0 }.sorted { $0.id > $1.id }
-            threadsLoaded = !lists.contains { $0 == nil }
         }
     }
 

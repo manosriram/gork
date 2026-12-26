@@ -7,35 +7,54 @@ import { secrets } from "./secrets";
 
 /** Immich's address and API key: env first (local runs), else the secrets store ("immich-url", "immich-key"). */
 export async function immich(): Promise<{ url: string; key: string } | null> {
-  const url = (process.env.GORK_IMMICH_URL ?? (await secrets.get("immich-url")) ?? "").replace(/\/+$/, "");
-  const key = process.env.GORK_IMMICH_KEY ?? (await secrets.get("immich-key"));
+  const [rawUrl, key] = await Promise.all([
+    process.env.GORK_IMMICH_URL ?? secrets.get("immich-url").catch(() => null),
+    process.env.GORK_IMMICH_KEY ?? secrets.get("immich-key").catch(() => null),
+  ]);
+  const url = (rawUrl ?? "").replace(/\/+$/, "");
   return url && key ? { url, key } : null;
 }
 
-async function api(cfg: { url: string; key: string }, path: string, body?: unknown): Promise<any> {
+async function api(cfg: { url: string; key: string }, path: string, body?: unknown, timeout = 20_000): Promise<any> {
   const r = await fetch(cfg.url + "/api" + path, {
     method: body ? "POST" : "GET",
     headers: { "x-api-key": cfg.key, ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!r.ok) throw new Error(`Immich answered ${r.status}${r.status === 401 || r.status === 403 ? " (check the API key and its permissions)" : ""}`);
   return r.json();
 }
 
 // Named people in Immich, so the model fills `people` instead of putting a name in `query` (where it's a picture search).
+// Refreshed stale-while-revalidate in the background after 5 min so a turn never stalls behind an Immich fetch.
 let peopleCache: { at: number; list: { id: string; name: string }[] } | undefined;
+let peopleInflight: Promise<{ id: string; name: string }[]> | undefined;
+function refreshPeople(cfg: { url: string; key: string }): Promise<{ id: string; name: string }[]> {
+  if (peopleInflight) return peopleInflight;
+  peopleInflight = api(cfg, "/people?size=1000&withHidden=false", undefined, 5_000)
+    .then((r) => {
+      const list = (r.people ?? []).filter((p: any) => p.name).map((p: any) => ({ id: p.id, name: p.name }));
+      peopleCache = { at: Date.now(), list };
+      return list;
+    })
+    .catch(() => {
+      peopleCache = { at: Date.now() - 4 * 60_000, list: peopleCache?.list ?? [] }; // retry in a minute
+      return peopleCache.list;
+    })
+    .finally(() => {
+      peopleInflight = undefined;
+    });
+  return peopleInflight;
+}
 export async function namedPeople(): Promise<{ id: string; name: string }[]> {
   const cfg = await immich();
   if (!cfg) return [];
-  if (peopleCache && Date.now() - peopleCache.at < 5 * 60_000) return peopleCache.list;
-  try {
-    const r = await api(cfg, "/people?size=1000&withHidden=false");
-    peopleCache = { at: Date.now(), list: (r.people ?? []).filter((p: any) => p.name).map((p: any) => ({ id: p.id, name: p.name })) };
-  } catch {
-    peopleCache = { at: Date.now() - 4 * 60_000, list: peopleCache?.list ?? [] }; // retry in a minute
+  if (peopleCache) {
+    if (Date.now() - peopleCache.at >= 5 * 60_000) void refreshPeople(cfg);
+    return peopleCache.list;
   }
-  return peopleCache.list;
+  return refreshPeople(cfg);
 }
 
 export function photosTool(names: string[]): Tool {

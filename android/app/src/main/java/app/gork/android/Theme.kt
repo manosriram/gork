@@ -17,28 +17,28 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Graphite: near-black (or cool off-white) grounds, hairline outlines, and one blue accent for what you
-// tap (primary). Colour otherwise comes from the bots' faces. primaryContainer is the soft fill.
+// Sky palette: aligned with the macOS app's Sky light & dark themes (verified >=4.5:1 contrast pairs).
+// primaryContainer is the soft selected fill; tertiary is the teal-green ok/running accent.
 private val Light = lightColorScheme(
-    primary = Color(0xFF0A6CDB), onPrimary = Color.White, secondary = Color(0xFF2A2A2F), onSecondary = Color.White,
-    primaryContainer = Color(0xFFF0F0F2), onPrimaryContainer = Color(0xFF141416),
-    background = Color(0xFFF7F7F8), onBackground = Color(0xFF141416),
-    surface = Color.White, onSurface = Color(0xFF141416), surfaceVariant = Color(0xFFF0F0F2), onSurfaceVariant = Color(0xFF65656D),
-    surfaceContainer = Color(0xFFF0F0F2), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFFAFAFB),
-    outline = Color(0xFFD4D4DA), outlineVariant = Color(0xFFE1E1E5), inverseSurface = Color(0xFF141416), inverseOnSurface = Color.White,
-    error = Color(0xFFC92A2A), errorContainer = Color(0xFFFDECEC), onErrorContainer = Color(0xFF7A1010),
-    tertiary = Color(0xFF2F9E44), scrim = Color.Black,
+    primary = Color(0xFF1F5FA8), onPrimary = Color.White, secondary = Color(0xFF122033), onSecondary = Color.White,
+    primaryContainer = Color(0xFFD9E8F9), onPrimaryContainer = Color(0xFF122033),
+    background = Color(0xFFF6FAFF), onBackground = Color(0xFF122033),
+    surface = Color.White, onSurface = Color(0xFF122033), surfaceVariant = Color(0xFFEBF3FC), onSurfaceVariant = Color(0xFF4E6078),
+    surfaceContainer = Color(0xFFEBF3FC), surfaceContainerHigh = Color.White, surfaceContainerLow = Color(0xFFEFF6FE),
+    outline = Color(0xFFB8CFE8), outlineVariant = Color(0xFFCFDFF0), inverseSurface = Color(0xFF122033), inverseOnSurface = Color.White,
+    error = Color(0xFFC02626), errorContainer = Color(0xFFFDECEC), onErrorContainer = Color(0xFF7A1010),
+    tertiary = Color(0xFF0E9384), scrim = Color.Black,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF0A6CDB), onPrimary = Color.White, secondary = Color(0xFFD4D4D8), onSecondary = Color(0xFF111113),
-    primaryContainer = Color(0xFF202024), onPrimaryContainer = Color(0xFFF4F4F5),
-    background = Color(0xFF111113), onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF18181B), onSurface = Color(0xFFF4F4F5), surfaceVariant = Color(0xFF202024), onSurfaceVariant = Color(0xFF9C9CA4),
-    surfaceContainer = Color(0xFF1A1A1D), surfaceContainerHigh = Color(0xFF202024), surfaceContainerLow = Color(0xFF151517),
-    outline = Color(0xFF3A3A40), outlineVariant = Color(0xFF26262B), inverseSurface = Color(0xFFF4F4F5), inverseOnSurface = Color(0xFF111113),
-    error = Color(0xFFFF7A7E), errorContainer = Color(0xFF5C1717), onErrorContainer = Color(0xFFFFE3E3),
-    tertiary = Color(0xFF5DD37E), scrim = Color.Black,
+    primary = Color(0xFF2A6FC2), onPrimary = Color.White, secondary = Color(0xFFC6DFFA), onSecondary = Color(0xFF10151C),
+    primaryContainer = Color(0xFF243347), onPrimaryContainer = Color(0xFFF0F5FB),
+    background = Color(0xFF10151C), onBackground = Color(0xFFF0F5FB),
+    surface = Color(0xFF17202B), onSurface = Color(0xFFF0F5FB), surfaceVariant = Color(0xFF1E2937), onSurfaceVariant = Color(0xFF9AA9BC),
+    surfaceContainer = Color(0xFF1E2937), surfaceContainerHigh = Color(0xFF243347), surfaceContainerLow = Color(0xFF131A23),
+    outline = Color(0xFF334458), outlineVariant = Color(0xFF253140), inverseSurface = Color(0xFFF0F5FB), inverseOnSurface = Color(0xFF10151C),
+    error = Color(0xFFFF7A7A), errorContainer = Color(0xFF5C1717), onErrorContainer = Color(0xFFFFE3E3),
+    tertiary = Color(0xFF3CC9B8), scrim = Color.Black,
 )
 
 // DM Sans for everything, IBM Plex Mono for code (SIL OFL, res/font; DM Sans is a variable file, drawn at its 14pt optical size like the design).

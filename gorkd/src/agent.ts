@@ -329,15 +329,18 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   const allBots = db.bots();
   const skillBots = bot.is_master ? allBots.filter((b) => !b.is_master && b.enabled) : [];
   // Gork routes: a skill that a bot is built around (its only skill) is that bot's job, start to end, so Gork doesn't
-  // get its tools. A bot that only has the skill among others (Finance with files) gets just what fits its description.
-  const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some((b) => TOOL_SKILLS[k](b) && canDo(b).length === 1);
-  const searchKey = !!(await webSecrets.get());
-  const photos = own("photos") && (await immich()) ? (await namedPeople()).map((p) => p.name).slice(0, 100) : null;
+  // get its tools. Phone is also always the phone bot's job when one exists.
+  const own = (k: string) => TOOL_SKILLS[k](bot) && !skillBots.some((b) => TOOL_SKILLS[k](b) && (canDo(b).length === 1 || k === "phone"));
+  const [searchKey, photos, food, driveReady] = await Promise.all([
+    webSecrets.get().then(Boolean),
+    own("photos") ? immich().then((i) => (i ? namedPeople().then((list) => list.map((p) => p.name).slice(0, 100)) : null)) : Promise.resolve(null),
+    own("swiggy") ? swiggyTools() : Promise.resolve([]),
+    own("files") ? hasDrive() : Promise.resolve(false),
+  ]);
   // Server health is the machines bot's job when there is one: with both, Gork checked and also handed off.
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
-  const food = own("swiggy") ? await swiggyTools() : []; // only when Swiggy is connected
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(own("files") && (await hasDrive()) ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots.filter((b) => b.enabled))];
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(driveReady ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots.filter((b) => b.enabled))];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy|instamart|dineout)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -488,12 +491,20 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
     for (const j of jobs.get(o.conversationId) ?? []) if (j !== job) history.push({ role: "system", content: jobGuide(j) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
+    const direct = directTag(asked?.content ?? "", skillBots);
+    const canFastPath = !!direct && (recent.length <= 1 || recent.some((m) => (m.delegations ?? []).some((d) => d.bot === direct.id)));
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
       if (wrapUp) history.push({ role: "user", content: WRAP_UP });
-      let { text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text);
-      text += roundText;
+      let roundText = "", calls: ToolCall[] = [];
+      if (round === 0 && canFastPath && direct) {
+        // Explicit leading @Skill with no other skill tagged: hand off straight away and skip Gork's router LLM call.
+        calls = [{ id: "direct_0", name: "delegate", arguments: JSON.stringify({ bot: direct.id, needs: [] }) }];
+      } else {
+        ({ text: roundText, calls } = await runRound(o, cfg, history, wrapUp ? undefined : tools, text));
+        text += roundText;
+      }
       const owed = calls.length || forced || wrapUp ? [] : tagged.filter((b) => !delegations.some((d) => d.bot === b.id));
       if (owed.length) {
         // It answered without a bot the user tagged: take that answer back and hand the message to the bot instead.
@@ -610,6 +621,18 @@ export function taggedBots(message: string, bots: Bot[]): Bot[] {
   return bots.filter((b) => at(b) >= 0).sort((a, b) => at(a) - at(b) || b.name.length - a.name.length).slice(0, 1);
 }
 
+/** An unambiguous leading "@Name" tag (no other skill tagged later in the message): safe to delegate directly without a router LLM call. */
+function directTag(message: string, bots: Bot[]): Bot | null {
+  const trimmed = message.trimStart();
+  if (!trimmed.startsWith("@")) return null;
+  const first = taggedBots(trimmed, bots)[0];
+  if (!first) return null;
+  const lead = new RegExp(`^@${first.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
+  if (!lead.test(trimmed)) return null;
+  const rest = trimmed.replace(lead, "");
+  return taggedBots(rest, bots).length ? null : first;
+}
+
 const taggedGuide = (bots: Bot[]) =>
   `The user tagged ${bots[0].name}: delegate to it. Don't do its part yourself, and don't answer before it has.`;
 
@@ -644,7 +667,7 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
   // A follow-up ("the 877 one") only makes sense to the bot that asked: continue its chat from this conversation, if any.
   // This turn's own hand-offs count too (they're saved at its end), so a retry after a failed one goes back to the same chat.
   const earlier = [...o.db.messagePage(o.conversationId, 40).flatMap((m) => m.delegations ?? []), ...thisTurn].findLast((x) => x.bot === target.id);
-  const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60), !!o.db.conversation(o.conversationId)?.incognito);
+  const convo = (earlier && o.db.conversation(earlier.conversation_id)) || o.db.createConversation(target.id, task.slice(0, 60), !!o.db.conversation(o.conversationId)?.incognito, o.conversationId);
   // What a follow-up like "give its logs" refers to, when Gork answered the earlier turns itself and the bot never saw them.
   const context = typeof (args as any).context === "string" ? (args as any).context.trim().slice(0, 1000) : "";
   const ask = context ? `${task}\n\n(Context from the chat with Gork: ${context})` : task;

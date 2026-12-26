@@ -17,8 +17,11 @@ export const driveHttp = { fetch: (url: string, init?: RequestInit) => fetch(url
 const MAX_GET = 50 * 1024 * 1024;
 
 async function drive(): Promise<{ url: string; pw: string } | null> {
-  const url = (process.env.GORK_COPYPARTY_URL ?? (await secrets.get("copyparty-url").catch(() => null)) ?? "").replace(/\/+$/, "");
-  const pw = process.env.GORK_COPYPARTY_PASS ?? (await secrets.get("copyparty-pass").catch(() => null));
+  const [rawUrl, pw] = await Promise.all([
+    process.env.GORK_COPYPARTY_URL ?? secrets.get("copyparty-url").catch(() => null),
+    process.env.GORK_COPYPARTY_PASS ?? secrets.get("copyparty-pass").catch(() => null),
+  ]);
+  const url = (rawUrl ?? "").replace(/\/+$/, "");
   return url && pw ? { url, pw } : null;
 }
 export const hasDrive = async () => !!(await drive());
