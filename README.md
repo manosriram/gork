@@ -5,7 +5,7 @@
 <p align="center">A personal assistant with skills you can teach it. Runs on your own machines, over your tailnet.</p>
 
 <p align="center">
-  <img src="assets/demo.gif" width="800" alt="Gork plans a Tokyo trip with two skills, learns a new packing skill, then switches through its light and dark themes">
+  <img src="assets/demo.gif" width="800" alt="Gork plans a live weather-aware Tokyo trip, drafts and saves a new Packing skill with approval, opens Incognito mode, and toggles light and dark themes">
 </p>
 
 ---

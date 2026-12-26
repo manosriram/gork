@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon: Gork's face, [O_O], placed as in ic_launcher_fg, measured from the Mac's rendered icon. -->
+<!-- Themed (monochrome) icon: Gork's clay face (small curved eyebrows, pill eyes, horizontal mouth) in the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-        <path android:fillColor="#FFFFFF" android:pathData="M26.93,45.14 H33.86 V47.88 H30.31 V61.57 H33.86 V64.31 H26.93 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M81.07,45.14 H74.14 V47.88 H77.69 V61.57 H74.14 V64.31 H81.07 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M48.68,62.38 H58.83 V65.44 H48.68 Z" />
-        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.54" android:pathData="M37.72,54.4 a4.11,5.88 0 1,0 8.22,0 a4.11,5.88 0 1,0 -8.22,0 Z" />
-        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.54" android:pathData="M61.41,54.4 a4.11,5.88 0 1,0 8.22,0 a4.11,5.88 0 1,0 -8.22,0 Z" />
+    <!-- Left & right small curved eyebrows -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M34,42.5 Q39.5,39.5 45,41.5" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M63,41.5 Q68.5,39.5 74,42.5" />
+    <!-- Left & right vertical pill eyes -->
+    <path android:fillColor="#FFFFFF" android:pathData="M39.5,47.5 A4.5,4.5 0 0,1 44,52 V58 A4.5,4.5 0 0,1 35,58 V52 A4.5,4.5 0 0,1 39.5,47.5 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M68.5,47.5 A4.5,4.5 0 0,1 73,52 V58 A4.5,4.5 0 0,1 64,58 V52 A4.5,4.5 0 0,1 68.5,47.5 Z" />
+    <!-- Small horizontal pill mouth -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.0" android:strokeLineCap="round" android:pathData="M48.5,67.5 H59.5" />
 </vector>
