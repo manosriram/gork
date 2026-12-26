@@ -41,14 +41,21 @@ What bots can do:
 
 **Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and keeps running when you quit the app; after restarting the Mac, open Gork to start it again. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
 
-**Only the server**, always on, on Linux (systemd) or a Mac (launchd):
+**Only the server**, always on. Run the same command again to update.
+
+On a Mac (a launchd service, for your user):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sudo sh   # Linux
-curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh        # Mac
+curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 ```
 
-Run it again to update. It installs Bun and gorkd, and adds a service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+On Linux (a systemd service, so it needs root):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sudo sh
+```
+
+It installs Bun and gorkd, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
 
 **Android.** Install `gork.apk` from the same release and enter the server's Tailscale address.
 
