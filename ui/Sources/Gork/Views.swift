@@ -694,7 +694,7 @@ private struct EmptyChat: View {
     let bot: Bot
     var body: some View {
         VStack(spacing: 14) {
-            AvatarView(size: 112, botId: bot.id)
+            AvatarView(size: 128, botId: bot.id)
             Text("Hi, I'm Gork.").font(.ui(size: TextSize.display, weight: .bold)).tracking(-0.5)
             Text(bot.isMaster ? "Tell me what you need in plain words. I'll pick the right skill." : "Tell me what you need. I'll use the \(bot.name) skill.")
                 .font(.ui(size: TextSize.lead))
@@ -853,7 +853,8 @@ private struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(size: Reply.indent - Reply.gap, working: working && !waiting, idle: false, botId: bot.id).frame(height: 24)
+                AvatarView(size: 40, working: working && !waiting, waiting: waiting, idle: false, botId: bot.id)
+                    .frame(width: Reply.indent - Reply.gap, height: 40)
                 TextAndTime(leading: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !plan.isEmpty { PlanView(plan: plan) }
@@ -1728,9 +1729,12 @@ final class BrowserViewer: ObservableObject {
 struct BrowserWindow: View {
     @EnvironmentObject private var v: BrowserViewer
     @Environment(\.dismissWindow) private var dismiss
+    @Environment(\.appearsActive) private var appearsActive
     @State private var hover = false
     @State private var scroll: CGFloat = 0
     @State private var scrolling: Task<Void, Never>?
+    @State private var etag: String?
+    @State private var stillTicks = 0
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -1804,17 +1808,21 @@ struct BrowserWindow: View {
                 if dy != 0 { input(.init(type: "scroll", dy: dy)) }
             }
         }
-        // Live while open, working or idle: a fresh picture every 0.7 s, the tab list every few seconds.
-        .task {
+        // Live while open: 0.7 s while changing, backing off to 2 s when still and 4 s when in the background.
+        .task(id: v.page?.conversation_id) {
+            etag = nil
+            stillTicks = 0
             var n = 0
             while !Task.isCancelled {
                 if n % 4 == 0 { await v.loadTabs() }
-                await refresh()
+                let changed = await refresh()
+                stillTicks = changed ? 0 : min(stillTicks + 1, 60)
                 n += 1
-                try? await Task.sleep(for: .milliseconds(700))
+                let delayMs = stillTicks < 3 ? 700 : (appearsActive ? 2_000 : 4_000)
+                try? await Task.sleep(for: .milliseconds(delayMs))
             }
         }
-        .onDisappear { v.image = nil } // closed: don't hold the last picture (the next open fetches a fresh one)
+        .onDisappear { v.image = nil; etag = nil } // closed: don't hold the last picture (the next open fetches a fresh one)
     }
 
     /// Text, not a control or function key (those are U+0000–001F, U+007F and Apple's private U+F700–F8FF).
@@ -1860,17 +1868,29 @@ struct BrowserWindow: View {
     @State private var sending: Task<Void, Never>?
     private func input(_ body: Input) {
         guard let id = v.page?.conversation_id else { return }
+        stillTicks = 0
         let before = sending
         sending = Task {
             await before?.value
             let _: [String: Bool]? = try? await API.send("POST", "api/browser/\(id)/input", body: body)
-            Task { await refresh() } // not in the queue: the next key shouldn't wait for a screenshot
+            Task { _ = await refresh() } // not in the queue: the next key shouldn't wait for a screenshot
         }
     }
 
-    private func refresh() async {
-        guard let id = v.page?.conversation_id, let data = try? await API.data("api/browser/\(id)?fresh=1"), let img = NSImage(data: data), v.page?.conversation_id == id else { return }
-        v.image = img
+    @discardableResult
+    private func refresh() async -> Bool {
+        guard let id = v.page?.conversation_id,
+              let res = try? await API.dataIfModified("api/browser/\(id)?fresh=1", etag: etag),
+              v.page?.conversation_id == id else { return false }
+        switch res {
+        case .notModified:
+            return false
+        case .modified(let data, let newTag):
+            guard let img = NSImage(data: data) else { return false }
+            etag = newTag
+            v.image = img
+            return true
+        }
     }
 }
 

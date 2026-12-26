@@ -102,8 +102,16 @@ val FaceFont = FontFamily(Font(R.font.roboto_mono_face, FontWeight.Bold))
  *  [ground] is what it sits on, for the ring round the dot. */
 @Composable
 fun Face(bot: Bot, width: Dp = 44.dp, dot: Color? = null, ground: Color = MaterialTheme.colorScheme.surface) {
-    Box(Modifier.size(width, if (width > 48.dp) 32.dp else if (width > 44.dp) 26.dp else 24.dp)) {
-        Avatar(bot, width, modifier = Modifier.align(Alignment.Center).requiredSize(width), idle = dot == OK)
+    val boxHeight = if (bot.isMaster) width else if (width > 48.dp) 32.dp else if (width > 44.dp) 26.dp else 24.dp
+    Box(Modifier.size(width, boxHeight)) {
+        Avatar(
+            bot,
+            width,
+            working = bot.isMaster && dot == OK,
+            waiting = bot.isMaster && dot == ATTENTION,
+            modifier = Modifier.align(Alignment.Center).requiredSize(width),
+            idle = dot == OK,
+        )
         if (dot != null) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(12.dp).background(ground, CircleShape).padding(2.dp).background(dot, CircleShape)
             .semantics { contentDescription = if (dot == OK) "Working" else "Needs you" })
     }

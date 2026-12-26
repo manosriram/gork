@@ -220,6 +220,22 @@ test("the bot the user tagged gets the message even when Gork answers itself", a
   expect(events.some((e) => e.rewind === "")).toBe(true); // its own answer was taken back
 });
 
+test("an unambiguous leading @-tag delegates directly without a Gork router LLM call", async () => {
+  const db = openDb(":memory:", { starters: true });
+  let calls = 0;
+  const chat: ChatFn = async function* (_c, messages, tools) {
+    calls++;
+    expect(JSON.stringify(tools ?? [])).not.toContain('"delegate"'); // Gork's router is never called
+    yield { text: `homelab handled: ${messages.at(-1)!.content}` };
+  };
+  const convo = db.createConversation("gork");
+  db.addMessage(convo.id, "user", "@Homelab check disk space");
+  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  expect(calls).toBe(1);
+  expect(message!.delegations!.map((d) => d.bot)).toEqual(["homelab"]);
+  expect(message!.content).toBe("homelab handled: @Homelab check disk space");
+});
+
 test("a message sent while a reply is still being worked on is told about that work, so it isn't started again", async () => {
   const db = openDb(":memory:", { starters: true });
   const convo = db.createConversation("homelab");

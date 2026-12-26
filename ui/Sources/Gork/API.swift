@@ -376,6 +376,17 @@ enum API {
         return data
     }
 
+    /// Fetches binary data with ETag conditional request; returns `.notModified` on HTTP 304 so callers skip decoding.
+    enum ConditionalData { case modified(Data, String?), notModified }
+    static func dataIfModified(_ path: String, etag: String?) async throws -> ConditionalData {
+        var req = try request("GET", path)
+        if let etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode == 304 { return .notModified }
+        try check(data, resp)
+        return .modified(data, (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+    }
+
     static func get<T: Decodable>(_ path: String) async throws -> T {
         let (data, resp) = try await URLSession.shared.data(for: request("GET", path))
         try check(data, resp)

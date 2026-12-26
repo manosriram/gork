@@ -649,12 +649,22 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
         val before = s.messages.lastOrNull()?.id ?: 0
         var delivered = false
         scope.launch {
+            val pendingDelta = StringBuilder()
+            var flushJob: kotlinx.coroutines.Job? = null
+            fun flushNow() {
+                flushJob?.cancel(); flushJob = null
+                if (pendingDelta.isNotEmpty()) { s.streaming += pendingDelta.toString(); pendingDelta.setLength(0) }
+            }
+            fun queueDelta(chunk: String) {
+                pendingDelta.append(chunk)
+                if (flushJob == null) flushJob = launch { delay(60); flushJob = null; flushNow() }
+            }
             try {
                 val id = s.conversation ?: Api.obj("api/bots/${bot.id}/conversations", "POST", JSONObject().put("incognito", s.incognito)).getInt("id").also { if (s.incognito) Incognito.opened(it); s.conversation = it; s.title = text.ifEmpty { files.joinToString { f -> f.name } }.take(40) }
                 Api.stream("api/conversations/$id/messages", JSONObject().put("content", text).put("attachments", org.json.JSONArray(files.map { it.json() }))).collect { e ->
                     e.optJSONObject("user")?.let { delivered = true; s.messages.add(Msg.of(it)) }
-                    if (e.has("delta")) s.streaming += e.getString("delta")
-                    if (e.has("rewind")) s.streaming = e.getString("rewind")
+                    if (e.has("delta")) queueDelta(e.getString("delta"))
+                    if (e.has("rewind")) { pendingDelta.setLength(0); flushJob?.cancel(); flushJob = null; s.streaming = e.getString("rewind") }
                     e.optJSONObject("delegate")?.let { j ->
                         val d = Delegation.of(j)
                         (s.handoffs.firstOrNull { it.d.id == d.id } ?: LiveHandoff(d).also { s.handoffs.add(it) }).working = j.optString("status") == "working"
@@ -670,12 +680,13 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
                         list.indexOfFirst { it.id == own.id }.let { i -> if (i >= 0) list[i] = own else list.add(own) }
                     }
                     e.optJSONArray("plan")?.let { a -> s.plan.clear(); s.plan.addAll(a.list(PlanStep::of)) }
-                    e.optJSONObject("done")?.let { s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear() }
-                    if (e.has("error")) s.error = e.getString("error")
+                    e.optJSONObject("done")?.let { pendingDelta.setLength(0); flushJob?.cancel(); flushJob = null; s.messages.add(Msg.of(it)); s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear() }
+                    if (e.has("error")) { flushNow(); s.error = e.getString("error") }
                 }
             } catch (e: CancellationException) {
                 throw e // the app was closed
             } catch (e: Exception) {
+                flushNow()
                 // gorkd keeps working if the phone drops off; show what it saved.
                 s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
                 if (!delivered && s.messages.none { it.role == "user" && it.id > before }) {
@@ -685,6 +696,7 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
                     s.error = "Couldn't send: ${e.message}"
                 } else if (s.messages.lastOrNull()?.role != "assistant") s.error = "Lost the connection. ${bot.name} keeps working; check back in a bit. (${e.message})"
             } finally {
+                flushJob?.cancel()
                 s.busy = false; s.streaming = ""; s.steps.clear(); s.plan.clear(); s.handoffs.clear()
             }
         }
@@ -872,7 +884,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(44.dp, 24.dp)) { Avatar(bot, 44.dp, working = true, modifier = Modifier.align(Alignment.Center).requiredSize(44.dp)) }
+            Box(Modifier.size(40.dp)) { Avatar(bot, 40.dp, working = true, modifier = Modifier.align(Alignment.Center)) }
             Words("${if (streaming.isEmpty()) "Thinking" else "Writing"}… ${(now - startedAt) / 1000}s", 14, 21, color = cs.onSurfaceVariant)
         }
         if (plan.isNotEmpty()) PlanList(plan)
@@ -952,7 +964,7 @@ enum class Status { Ready, Working, Waiting }
 private fun Stage(bot: Bot, status: Status) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, 112.dp, working = status == Status.Working)
+        Avatar(bot, if (bot.isMaster) 128.dp else 112.dp, working = status == Status.Working, waiting = status == Status.Waiting)
         Words(bot.name, 24, 30, 600)
         Words(bot.role, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }

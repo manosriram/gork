@@ -19,20 +19,42 @@ const write = (o: Record<string, string>) => {
   chmodSync(file(), 0o600);
 };
 
+const cache = new Map<string, Promise<string | null>>();
+const cacheKey = (name: string) => `${useFile ? file() : "keychain"}:${name}`;
+
 export const secrets = {
   async get(name: string): Promise<string | null> {
-    return useFile ? (read()[name] ?? null) : Bun.secrets.get({ service: "gork", name });
+    const k = cacheKey(name);
+    const hit = cache.get(k);
+    if (hit) return hit;
+    const p = (useFile ? Promise.resolve(read()[name] ?? null) : Bun.secrets.get({ service: "gork", name })).catch((e) => {
+      cache.delete(k);
+      throw e;
+    });
+    cache.set(k, p);
+    return p;
   },
   async set(name: string, value: string): Promise<void> {
-    if (!useFile) return Bun.secrets.set({ service: "gork", name, value });
-    write({ ...read(), [name]: value });
+    const k = cacheKey(name);
+    if (!useFile) await Bun.secrets.set({ service: "gork", name, value });
+    else write({ ...read(), [name]: value });
+    cache.set(k, Promise.resolve(value));
   },
   async delete(name: string): Promise<boolean> {
-    if (!useFile) return Bun.secrets.delete({ service: "gork", name });
+    const k = cacheKey(name);
+    if (!useFile) {
+      const ok = await Bun.secrets.delete({ service: "gork", name });
+      cache.set(k, Promise.resolve(null));
+      return ok;
+    }
     const o = read();
-    if (!(name in o)) return false;
+    if (!(name in o)) {
+      cache.set(k, Promise.resolve(null));
+      return false;
+    }
     delete o[name];
     write(o);
+    cache.set(k, Promise.resolve(null));
     return true;
   },
 };

@@ -258,19 +258,23 @@ struct NumberStepper: View {
 }
 
 /// Indeterminate spinner: a muted arc turning, in place of ProgressView.
+/// Uses a GPU-composited rotation animation rather than TimelineView(.animation), avoiding 60–120Hz SwiftUI body redraws.
 struct Spinner: View {
     @Environment(\.theme) private var t
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 14
+    @State private var spinning = false
 
     var body: some View {
-        TimelineView(.animation) { tl in
-            Circle()
-                .trim(from: 0, to: 0.72)
-                .stroke(t.muted, style: StrokeStyle(lineWidth: max(1.5, size / 9), lineCap: .round))
-                .rotationEffect(.degrees(tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360))
-        }
-        .frame(width: size, height: size)
-        .accessibilityLabel("Loading")
+        Circle()
+            .trim(from: 0, to: 0.72)
+            .stroke(t.muted, style: StrokeStyle(lineWidth: max(1.5, size / 9), lineCap: .round))
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 0.9).repeatForever(autoreverses: false), value: spinning)
+            .onAppear { if !reduceMotion { spinning = true } }
+            .onDisappear { spinning = false }
+            .frame(width: size, height: size)
+            .accessibilityLabel("Loading")
     }
 }
 
@@ -590,36 +594,52 @@ extension View {
 }
 
 /// SwiftUI's TextField scrolls past its line limit but shows no bar, and in a ScrollView the cursor isn't followed.
-/// So this reads the scroll position from the AppKit editor behind the focused field.
+/// So this reads the scroll position from the AppKit editor behind the focused field, attaching observers only while focused.
 // shortcut: shows the position only, it can't be dragged; wrap an NSTextView in an NSScrollView if that's wanted.
 private struct FieldScrollbar: ViewModifier {
     @Environment(\.theme) private var t
     let focused: Bool
     @State private var bar: Bar? // nil: everything fits
-    private struct Bar: Equatable { var top: CGFloat, size: CGFloat } // fractions of the text's height
+    struct Bar: Equatable { var top: CGFloat, size: CGFloat } // fractions of the text's height
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .trailing) {
-                if focused, let bar {
-                    GeometryReader { g in
-                        Capsule().fill(t.muted.opacity(0.6))
-                            .frame(width: 4, height: g.size.height * bar.size)
-                            .offset(y: g.size.height * bar.top)
-                    }
-                    .frame(width: 4).offset(x: 5) // in the gap before the button
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                if focused {
+                    FieldScrollbarOverlay(bar: $bar)
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification)) { update($0) }
-            .onReceive(NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification)) { update($0) }
+            .onChange(of: focused) { if !focused { bar = nil } }
+    }
+}
+
+private struct FieldScrollbarOverlay: View {
+    @Environment(\.theme) private var t
+    @Binding var bar: FieldScrollbar.Bar?
+
+    var body: some View {
+        Group {
+            if let bar {
+                GeometryReader { g in
+                    Capsule().fill(t.muted.opacity(0.6))
+                        .frame(width: 4, height: g.size.height * bar.size)
+                        .offset(y: g.size.height * bar.top)
+                }
+                .frame(width: 4).offset(x: 5) // in the gap before the button
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .onReceive(NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification)) { update($0) }
+        .onReceive(NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification)) { update($0) }
     }
 
     private func update(_ n: Notification) {
-        guard focused, let v = n.object as? NSView, let clip = v as? NSClipView ?? v.superview as? NSClipView,
+        guard let v = n.object as? NSView, let clip = v as? NSClipView ?? v.superview as? NSClipView,
               let editor = clip.documentView as? NSTextView, editor.isFieldEditor, editor.window?.firstResponder === editor else { return }
         let all = editor.frame.height, seen = clip.documentVisibleRect.intersection(editor.frame)
-        let new = all > seen.height + 1 ? Bar(top: (seen.minY - editor.frame.minY) / all, size: seen.height / all) : nil
+        let new = all > seen.height + 1 ? FieldScrollbar.Bar(top: (seen.minY - editor.frame.minY) / all, size: seen.height / all) : nil
         // Later: this arrives during layout, when state can't change.
         if new != bar { DispatchQueue.main.async { bar = new } }
     }

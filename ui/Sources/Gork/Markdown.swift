@@ -10,7 +10,7 @@ struct MarkdownText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(Self.runs(MarkdownBlock.parse(text)).enumerated()), id: \.offset) { _, run in
+            ForEach(Array(Self.runs(MarkdownBlock.cachedParse(text)).enumerated()), id: \.offset) { _, run in
                 if case .table(let header, let rows) = run[0] {
                     table(header, rows).textSelection(.enabled)
                 } else {
@@ -203,6 +203,31 @@ enum MarkdownBlock: Equatable {
             }
         } else if tail.hasSuffix("*"), !tail.hasSuffix("**") { tail.removeLast() }
         return (lines + [tail]).joined(separator: "\n")
+    }
+
+    private final class BlockBox { let value: [MarkdownBlock]; init(_ v: [MarkdownBlock]) { value = v } }
+    private static let blockCache: NSCache<NSString, BlockBox> = { let c = NSCache<NSString, BlockBox>(); c.countLimit = 512; return c }()
+
+    /// Memoized block parser: full messages hit `blockCache` in O(1), and streaming replies reuse cached prefix blocks before the last blank line.
+    static func cachedParse(_ text: String) -> [MarkdownBlock] {
+        if let hit = blockCache.object(forKey: text as NSString) { return hit.value }
+        let norm = text.replacingOccurrences(of: "\r\n", with: "\n")
+        if norm.count > 512, let split = norm.range(of: "\n\n", options: .backwards) {
+            let prefix = String(norm[..<split.lowerBound])
+            let fences = prefix.split(separator: "\n", omittingEmptySubsequences: false).filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }.count
+            if fences % 2 == 0 {
+                let head = blockCache.object(forKey: prefix as NSString)?.value ?? {
+                    let p = parse(prefix)
+                    blockCache.setObject(BlockBox(p), forKey: prefix as NSString)
+                    return p
+                }()
+                let tail = parse(String(norm[split.upperBound...]))
+                return head + tail
+            }
+        }
+        let parsed = parse(norm)
+        blockCache.setObject(BlockBox(parsed), forKey: text as NSString)
+        return parsed
     }
 
     static func parse(_ text: String) -> [MarkdownBlock] {

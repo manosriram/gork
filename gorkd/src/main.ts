@@ -8,7 +8,8 @@ import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
 import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
-import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn } from "./swiggy";
+import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn, swiggyTools } from "./swiggy";
+import { hasDrive } from "./drive";
 import { driveStorage } from "./gdrive";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
@@ -19,7 +20,7 @@ import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type G
 import { allowed, tailnet, type Tailnet } from "./remote";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
-import { photoImage } from "./photos";
+import { namedPeople, photoImage } from "./photos";
 import { integrations, setImmich } from "./integrations";
 
 const SECRET = "model-api-key";
@@ -269,7 +270,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           // saved facts about the user still go with it.
           if (body?.fresh === true) { const last = db.messagePage(id, 1)[0]; if (last) db.setSummary(id, "", last.id); }
           const userMsg = db.addMessage(id, "user", content, { files: refs });
-          if (convo.title === "New chat" && db.messages(id).length === 1) {
+          if (convo.title === "New chat" && db.messagePage(id, 2).length === 1) {
             const first = (content || refs.map((f) => f.name).join(", ")).slice(0, 60);
             db.setTitle(id, first);
             // Best effort: without it the chat keeps the start of its message.
@@ -363,11 +364,16 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/browser/:id": {
         // The latest screenshot of this conversation's browser tab, for the live view.
-        // ?fresh=1 takes a new one first: the expanded view polls it while open, so the user sees the page move.
+        // ?fresh=1 takes a new one first; ETag avoids resending identical Retina JPEGs when the page is still.
         GET: async (req) => {
           const id = Number(req.params.id);
           const s = new URL(req.url).searchParams.get("fresh") ? await browserFresh(id) : browserShot(id);
-          return s ? new Response(new Uint8Array(s.jpeg), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-page-url": s.live.url } }) : bad("No browser for this conversation", 404);
+          if (!s) return bad("No browser for this conversation", 404);
+          const etag = `"${s.live.v}"`;
+          if (req.headers.get("if-none-match") === etag) {
+            return new Response(null, { status: 304, headers: { etag, "cache-control": "no-store", "x-page-url": s.live.url } });
+          }
+          return new Response(new Uint8Array(s.jpeg), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", etag, "x-page-url": s.live.url } });
         },
       },
 
@@ -416,7 +422,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       },
 
       "/api/tasks": {
-        GET: () => json(tasks.tasks().map(tasks.view)),
+        GET: () => json(tasks.views()),
       },
 
       // The task page's wand: a task's prompt, written from its title and what's there now. Not saved here.
@@ -492,10 +498,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const midnight = new Date();
           midnight.setHours(0, 0, 0, 0);
           const upcoming = tasks
-            .tasks()
+            .views()
             .filter((t) => t.enabled && t.next_run_at && t.next_run_at < Date.now() + 7 * 86_400_000)
-            .slice(0, 6)
-            .map(tasks.view);
+            .slice(0, 6);
           return json({ upcoming, done: tasks.runsSince(midnight.getTime()).filter((r: any) => r.status !== "running") });
         },
       },
@@ -801,6 +806,9 @@ export function warmUp(db: Db) {
   void getApiKey();
   void webSecrets.get();
   void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
+  void namedPeople().catch(() => {});
+  void hasDrive().catch(() => {});
+  void swiggyTools().catch(() => {});
   warmMail(db);
 }
 

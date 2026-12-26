@@ -205,6 +205,7 @@ export function openDb(path: string, { starters = false } = {}) {
     status TEXT NOT NULL CHECK (status IN ('running','ok','error')), summary TEXT NOT NULL DEFAULT '',
     conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS task_runs_task ON task_runs(task_id, id)");
+  db.run("CREATE INDEX IF NOT EXISTS task_runs_started ON task_runs(started_at)");
   db.run("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)");
   // Payment cards: number, CVC, expiry and name are sealed together (AES-256-GCM, see payments.ts); the rest is for showing.
   db.run(`CREATE TABLE IF NOT EXISTS cards (
@@ -248,6 +249,17 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("task_runs", "quiet", "INTEGER NOT NULL DEFAULT 0"); // a watch check that found nothing new: no notification
   addColumn("task_runs", "outcome", "TEXT"); // partly | failed: finished, but by the bot's own word the job isn't done
   addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0"); // off the lists and out of search; erased when closed or left idle
+  addColumn("conversations", "parent_id", "INTEGER"); // set on helper chats delegated from another chat
+  db.run("CREATE INDEX IF NOT EXISTS conversations_parent ON conversations(parent_id)");
+  // Backfill parent_id once for delegated helper chats created before this column existed.
+  db.run(`UPDATE conversations SET parent_id = (
+    SELECT m.conversation_id FROM messages m, json_each(m.meta, '$.delegations') d
+    WHERE m.meta IS NOT NULL AND json_extract(d.value, '$.conversation_id') = conversations.id
+    LIMIT 1
+  ) WHERE parent_id IS NULL AND id IN (
+    SELECT json_extract(d.value, '$.conversation_id') FROM messages m, json_each(m.meta, '$.delegations') d
+    WHERE m.meta IS NOT NULL AND json_extract(d.value, '$.delegations') IS NOT NULL AND json_extract(d.value, '$.conversation_id') IS NOT NULL
+  )`);
   // The food skill was renamed swiggy (food, Instamart and Dineout in one).
   db.run(`UPDATE bots SET skills = replace(skills, '"food"', '"swiggy"') WHERE skills LIKE '%"food"%'`);
   // ponytail: databases from before keep unused "rules" and "next_note" columns; drop them if it ever matters.
@@ -330,33 +342,38 @@ export function openDb(path: string, { starters = false } = {}) {
     /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
      *  A chat Gork handed work to is left out: it shows as one of its parent's helpers instead (bot, chat and title).
      *  q keeps chats whose title or messages hold it; bot keeps that bot's chats and the ones it helped with. */
-    // ponytail: scans every message's handoffs and text per call, a parent_id column and FTS if the list gets slow.
     recentConversations: (limit: number, filter: { q?: string; bot?: string } = {}) => {
-      const handoffs = "SELECT json_extract(d.value, '$.conversation_id') FROM messages m, json_each(m.meta, '$.delegations') d WHERE m.meta IS NOT NULL AND json_extract(d.value, '$.conversation_id') IS NOT NULL";
-      const where = [`c.incognito = 0`, `c.id NOT IN (${handoffs})`];
+      const where = [`c.incognito = 0`, `c.parent_id IS NULL`];
       const args: (string | number)[] = [];
       if (filter.q) {
         const like = `%${filter.q.replace(/[\\%_]/g, (x) => "\\" + x)}%`;
-        where.push("(c.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages WHERE conversation_id = c.id AND content LIKE ? ESCAPE '\\'))");
-        args.push(like, like);
+        const words = /^[\p{L}\p{N}\s]+$/u.test(filter.q) ? (filter.q.match(/[\p{L}\p{N}]+/gu) ?? []) : [];
+        if (words.length) {
+          const match = words.map((w) => `"${w}"*`).join(" AND ");
+          where.push("(c.title LIKE ? ESCAPE '\\' OR c.id IN (SELECT m.conversation_id FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid WHERE messages_fts MATCH ?))");
+          args.push(like, match);
+        } else {
+          where.push("(c.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages WHERE conversation_id = c.id AND content LIKE ? ESCAPE '\\'))");
+          args.push(like, like);
+        }
       }
       if (filter.bot) {
-        where.push(`(c.bot_id = ? OR EXISTS (${handoffs} AND m.conversation_id = c.id AND json_extract(d.value, '$.bot') = ?))`);
+        where.push(`(c.bot_id = ? OR EXISTS (SELECT 1 FROM conversations h WHERE h.parent_id = c.id AND h.bot_id = ?))`);
         args.push(filter.bot, filter.bot);
       }
       const rows = db.query(
         `SELECT c.id, c.bot_id, c.title, c.created_at,
            coalesce((SELECT created_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1), c.created_at) AS last_at,
            (SELECT json_group_array(json_object('id', h.id, 'bot_id', h.bot_id, 'title', h.title)) FROM conversations h
-              WHERE h.id IN (${handoffs} AND m.conversation_id = c.id)) AS helpers
+              WHERE h.parent_id = c.id) AS helpers
          FROM conversations c WHERE ${where.join(" AND ")}
          ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, c.id DESC LIMIT ?`,
       ).all(...args, limit) as (Pick<Conversation, "id" | "bot_id" | "title" | "created_at"> & { last_at: string; helpers: string })[];
       return rows.map((r) => ({ ...r, helpers: JSON.parse(r.helpers) as { id: number; bot_id: string; title: string }[] }));
     },
     conversation: (id: number) => db.query("SELECT * FROM conversations WHERE id = ?").get(id) as Conversation | null,
-    createConversation: (botId: string, title = "New chat", incognito = false) =>
-      db.query("INSERT INTO conversations (bot_id, title, incognito) VALUES (?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0) as Conversation,
+    createConversation: (botId: string, title = "New chat", incognito = false, parentId: number | null = null) =>
+      db.query("INSERT INTO conversations (bot_id, title, incognito, parent_id) VALUES (?, ?, ?, ?) RETURNING *").get(botId, title, incognito ? 1 : 0, parentId) as Conversation,
     /** Erases a chat and the chats it handed work to, and says which chats went and the files only they held
      *  (for the caller to delete). Null when there's no such chat, or it's an ordinary one and `ordinary` isn't set. */
     eraseChat: (id: number, ordinary = false) => {
@@ -396,6 +413,11 @@ export function openDb(path: string, { starters = false } = {}) {
     addMessage: (conversationId: number, role: Message["role"], content: string, meta?: MessageMeta) => {
       // Only non-empty lists and strings (and true flags) are stored.
       const kept = Object.fromEntries(Object.entries(meta ?? {}).filter(([, v]) => v === true || (Array.isArray(v) && v.length) || (typeof v === "string" && v)));
+      if (meta?.delegations?.length) {
+        for (const d of meta.delegations) {
+          if (d.conversation_id) db.run("UPDATE conversations SET parent_id = ? WHERE id = ? AND parent_id IS NULL", [conversationId, d.conversation_id]);
+        }
+      }
       return toMessage(
         db
           .query("INSERT INTO messages (conversation_id, role, content, meta) VALUES (?, ?, ?, ?) RETURNING *")

@@ -57,7 +57,7 @@ struct SettingsWindow: View {
                 if let gork = root.master {
                     LabeledContent("Gork") {
                         HStack(spacing: 10) {
-                            AvatarView(size: 44, idle: false).frame(width: 44, height: 28)
+                            AvatarView(size: 44, idle: true)
                             Button("Instructions, model and limits…") { root.edit(gork); NSApp.windows.first { $0.canBecomeMain && $0.title == "Gork" }?.makeKeyAndOrderFront(nil) }
                         }
                     }

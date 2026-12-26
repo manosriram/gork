@@ -137,15 +137,23 @@ fun Markdown(text: String, color: Color, modifier: Modifier = Modifier) {
         parsed.forEachIndexed { i, b ->
           if (i > 0) Spacer(Modifier.height(if (b is Item && parsed[i - 1] is Item) 8.dp else 10.dp))
           when (b) {
-            is Para -> Text(inline(b.text, link, codeBg), style = body)
-            is Heading -> Text(inline(b.text, link, codeBg), style = body.copy(fontWeight = FontWeight.Bold, fontSize = if (b.level <= 2) 18.sp else 16.sp))
+            is Para -> {
+                val styled = remember(b.text, link, codeBg) { inline(b.text, link, codeBg) }
+                Text(styled, style = body)
+            }
+            is Heading -> {
+                val styled = remember(b.text, link, codeBg) { inline(b.text, link, codeBg) }
+                Text(styled, style = body.copy(fontWeight = FontWeight.Bold, fontSize = if (b.level <= 2) 18.sp else 16.sp))
+            }
             is Item -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
+                val styled = remember(b.text, link, codeBg) { inline(b.text, link, codeBg) }
                 Text(b.marker, style = body, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 22.dp).padding(end = if (b.marker == "•") 8.dp else 4.dp))
-                Text(inline(b.text, link, codeBg), style = body)
+                Text(styled, style = body)
             }
             is Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+                val styled = remember(b.text, link, codeBg) { inline(b.text, link, codeBg) }
                 Box(Modifier.width(3.dp).fillMaxHeight().background(color.copy(alpha = 0.25f), RoundedCornerShape(2.dp)))
-                Text(inline(b.text, link, codeBg), style = body.copy(color = color.copy(alpha = 0.8f)), modifier = Modifier.padding(start = 10.dp))
+                Text(styled, style = body.copy(color = color.copy(alpha = 0.8f)), modifier = Modifier.padding(start = 10.dp))
             }
             is Code -> Text(b.text, style = body.copy(fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp),
                 softWrap = false, modifier = Modifier.fillMaxWidth().background(codeBg, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(12.dp))

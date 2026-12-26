@@ -157,6 +157,20 @@ export function fileForModel(f: FileRef): string {
 
 export const isPicture = (name: string) => /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/i.test(name);
 const PICTURE_EDGE = 1568; // the long edge models see best at; bigger only costs more
+const HAS_VIPS = !!Bun.which("vips");
+const HAS_SIPS = !!Bun.which("sips");
+const pictureCache = new Map<string, { mtimeMs: number; url: string }>();
+const MAX_PIC_CACHE = 24;
+
+function cachePicture(key: string, mtimeMs: number, url: string): string {
+  if (pictureCache.has(key)) pictureCache.delete(key);
+  else if (pictureCache.size >= MAX_PIC_CACHE) {
+    const oldest = pictureCache.keys().next().value;
+    if (oldest !== undefined) pictureCache.delete(oldest);
+  }
+  pictureCache.set(key, { mtimeMs, url });
+  return url;
+}
 
 /** A picture for a model that takes images: a JPEG at most 1568 px on its long edge, as a data: URL. Kept next to the
  *  file (.gork.jpg), so a chat sends the same bytes every turn. Null when it can't be read. */
@@ -164,20 +178,29 @@ export async function pictureForModel(path: string): Promise<string | null> {
   const small = path + ".gork.jpg";
   if (!existsSync(small)) {
     const tries = [
-      ["vips", "thumbnail", path, `${small}[Q=80]`, String(PICTURE_EDGE), "--size", "down"],
-      ["sips", "-Z", String(PICTURE_EDGE), "-s", "format", "jpeg", path, "--out", small],
-    ].filter((argv) => Bun.which(argv[0]));
+      ...(HAS_VIPS ? [["vips", "thumbnail", path, `${small}[Q=80]`, String(PICTURE_EDGE), "--size", "down"]] : []),
+      ...(HAS_SIPS ? [["sips", "-Z", String(PICTURE_EDGE), "-s", "format", "jpeg", path, "--out", small]] : []),
+    ];
     for (const argv of tries) {
       const p = Bun.spawn(argv, { stdout: "ignore", stderr: "ignore", timeout: 30_000 });
       if ((await p.exited) === 0 && existsSync(small)) break;
     }
     // Neither tool: a small JPEG or PNG can go as it is.
     if (!existsSync(small)) {
-      if (!/\.(jpe?g|png)$/i.test(path) || statSync(path).size > 4 * 1024 * 1024) return null;
-      return `data:image/${/png$/i.test(path) ? "png" : "jpeg"};base64,${readFileSync(path).toString("base64")}`;
+      if (!/\.(jpe?g|png)$/i.test(path)) return null;
+      const st = statSync(path);
+      if (st.size > 4 * 1024 * 1024) return null;
+      const hit = pictureCache.get(path);
+      if (hit && hit.mtimeMs === st.mtimeMs) return hit.url;
+      const bytes = await Bun.file(path).arrayBuffer();
+      return cachePicture(path, st.mtimeMs, `data:image/${/png$/i.test(path) ? "png" : "jpeg"};base64,${Buffer.from(bytes).toString("base64")}`);
     }
   }
-  return `data:image/jpeg;base64,${readFileSync(small).toString("base64")}`;
+  const st = statSync(small);
+  const hit = pictureCache.get(small);
+  if (hit && hit.mtimeMs === st.mtimeMs) return hit.url;
+  const bytes = await Bun.file(small).arrayBuffer();
+  return cachePicture(small, st.mtimeMs, `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`);
 }
 
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

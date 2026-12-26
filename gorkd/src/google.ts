@@ -107,30 +107,36 @@ export async function removeGoogleAccount(db: Db, email: string) {
   return true;
 }
 
-// Access tokens last an hour; refreshed on demand.
+// Access tokens last an hour; refreshed on demand with in-flight deduplication for parallel read tools.
 const tokens = new Map<string, { token: string; until: number }>();
+const refreshing = new Map<string, Promise<string>>();
 export async function accessToken(db: Db, email: string): Promise<string> {
   const c = tokens.get(email);
   if (c && c.until > Date.now()) return c.token;
-  const client = await googleClient();
-  const refresh = await gsecrets.get(`google:${email}`);
-  if (!client || !refresh) throw new Error(`${email} isn't connected; connect it in Integrations › Google on the Mac`);
-  const res = await ghttp.fetch(TOKEN, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: client.id, client_secret: client.secret, refresh_token: refresh, grant_type: "refresh_token" }),
-  });
-  const t = (await res.json()) as any;
-  if (!res.ok) {
-    if (t.error === "invalid_grant") {
-      saveAccounts(db, googleAccounts(db).map((a) => (a.email === email ? { ...a, needs_reconnect: true } : a)));
-      events.emit({ type: "google_changed" });
-      throw new Error(`Google signed ${email} out; the user needs to reconnect it in Integrations › Google on the Mac`);
+  const pending = refreshing.get(email);
+  if (pending) return pending;
+  const job = (async () => {
+    const [client, refresh] = await Promise.all([googleClient(), gsecrets.get(`google:${email}`)]);
+    if (!client || !refresh) throw new Error(`${email} isn't connected; connect it in Integrations › Google on the Mac`);
+    const res = await ghttp.fetch(TOKEN, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: client.id, client_secret: client.secret, refresh_token: refresh, grant_type: "refresh_token" }),
+    });
+    const t = (await res.json()) as any;
+    if (!res.ok) {
+      if (t.error === "invalid_grant") {
+        saveAccounts(db, googleAccounts(db).map((a) => (a.email === email ? { ...a, needs_reconnect: true } : a)));
+        events.emit({ type: "google_changed" });
+        throw new Error(`Google signed ${email} out; the user needs to reconnect it in Integrations › Google on the Mac`);
+      }
+      throw new Error(t.error_description ?? t.error ?? `Google said ${res.status}`);
     }
-    throw new Error(t.error_description ?? t.error ?? `Google said ${res.status}`);
-  }
-  tokens.set(email, { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 });
-  return t.access_token;
+    tokens.set(email, { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 });
+    return t.access_token as string;
+  })().finally(() => refreshing.delete(email));
+  refreshing.set(email, job);
+  return job;
 }
 
 /** Google said this account's sign-in doesn't cover Drive; Calendar keeps working. */
