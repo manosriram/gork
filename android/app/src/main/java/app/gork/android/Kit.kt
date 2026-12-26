@@ -36,8 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,28 +91,6 @@ object Glyph {
     val trash = stroke("M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7", 2.2f)
     val down = stroke("M6 9l6 6 6-6", 2.4f)
     val search = stroke("M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-3.5-3.5", 1.8f)
-}
-
-/** Gork's face as text, for the ask button. */
-val FaceFont = FontFamily(Font(R.font.roboto_mono_face, FontWeight.Bold))
-
-/** A bot's face as the lists draw it: [width] wide in a box as tall as its line, with a dot while it works (green) or waits on you (amber).
- *  [ground] is what it sits on, for the ring round the dot. */
-@Composable
-fun Face(bot: Bot, width: Dp = 44.dp, dot: Color? = null, ground: Color = MaterialTheme.colorScheme.surface) {
-    val boxHeight = if (bot.isMaster) width else if (width > 48.dp) 32.dp else if (width > 44.dp) 26.dp else 24.dp
-    Box(Modifier.size(width, boxHeight)) {
-        Avatar(
-            bot,
-            width,
-            working = bot.isMaster && dot == OK,
-            waiting = bot.isMaster && dot == ATTENTION,
-            modifier = Modifier.align(Alignment.Center).requiredSize(width),
-            idle = dot == OK,
-        )
-        if (dot != null) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(12.dp).background(ground, CircleShape).padding(2.dp).background(dot, CircleShape)
-            .semantics { contentDescription = if (dot == OK) "Working" else "Needs you" })
-    }
 }
 
 /** Which dot a bot (or a chat) wears. */

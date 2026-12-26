@@ -17,9 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -29,11 +27,6 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 fun hex(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(if (s.startsWith("#")) s else "#$s")) }.getOrDefault(Color(0xFF888888))
-
-/** The look a bot wears: its colour, shape and face. Gork always wears its light blue, its square brackets ("gork") and the attentive face: [O_O]. */
-fun Bot.clayTone() = Clay.tone(tone, isMaster)
-fun Bot.clayShape() = if (isMaster) "gork" else Clay.shape(shape)
-fun Bot.clayMood() = if (isMaster) "attentive" else Clay.mood(mood)
 
 /** Bots whose open chat is incognito: their avatars wash out to grey. */
 val LocalIncognito = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
@@ -94,26 +87,11 @@ fun GorkClayAvatar(
     )
 }
 
-/** A bot's avatar. Gork wears its soft 3D clay states; helper skills wear BracketAvatar.
- *  idle = false for avatars repeated down a list: they only move while working. */
+/** Who's talking, large or beside a reply: Gork's face, or a skill's tile. Everywhere else (lists, tasks, asks) use SkillIcon, for Gork too. */
 @Composable
-fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, modifier: Modifier = Modifier, waiting: Boolean = false, idle: Boolean = true) {
-    val isIncognito = bot.id in LocalIncognito.current
-    if (bot.isMaster) {
-        GorkClayAvatar(size = size, working = working, waiting = waiting, idle = idle || working, modifier = modifier, incognito = isIncognito)
-    } else {
-        BracketAvatar(bot.clayTone(), bot.clayShape(), bot.clayMood(), size, working && !waiting, idle || working, modifier, incognito = isIncognito)
-    }
-}
-
-/** The avatar as a bitmap, for home-screen widgets (they can't run Compose drawing). */
-fun avatarBitmap(bot: Bot, px: Int, dark: Boolean = false): android.graphics.Bitmap {
-    val img = androidx.compose.ui.graphics.ImageBitmap(px, px)
-    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
-        androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
-        androidx.compose.ui.graphics.Canvas(img), Size(px.toFloat(), px.toFloat()),
-    ) { with(BracketFace) { drawFace(BracketFace.color(bot.clayTone(), dark), bot.clayShape(), bot.clayMood()) } }
-    return img.asAndroidBitmap()
+fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, waiting: Boolean = false) {
+    if (bot.isMaster) GorkClayAvatar(size, working, waiting, incognito = bot.id in LocalIncognito.current)
+    else SkillIcon(bot, size)
 }
 
 /** The Gork mark: Gork's soft 3D clay avatar, as on the Mac. */

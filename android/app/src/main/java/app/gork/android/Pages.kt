@@ -98,7 +98,7 @@ private fun TaskRow(t: TaskItem, bot: Bot?, open: Boolean, first: Boolean, tap: 
     val cs = MaterialTheme.colorScheme
     val head: @Composable (String) -> Unit = { detail ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            if (bot != null) Face(bot, dot = dot(false, t.running), ground = if (open) cs.surface else cs.background)
+            if (bot != null) SkillIcon(bot, dot = dot(false, t.running), ground = if (open) cs.surface else cs.background)
             TwoLines(t.title, detail)
             if (!t.finished) Box(Modifier.semantics { contentDescription = t.title }) { ClaySwitch(t.enabled, toggle) }
         }

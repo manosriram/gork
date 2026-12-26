@@ -34,12 +34,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 // ---- Bottom bar ----
 
@@ -50,9 +47,9 @@ fun BottomBar(page: Page, needsYou: Boolean, go: (Page) -> Unit, ask: () -> Unit
     Row(Modifier.fillMaxWidth().background(cs.bar).drawBehind { drawRect(cs.outlineVariant, size = Size(size.width, 1.dp.toPx())) }
         .padding(start = 8.dp, end = 8.dp, top = 11.dp, bottom = maxOf(26.dp, navigationBar()))) {
         for ((p, icon) in listOf(Page.Today to Glyph.home, Page.Chats to Glyph.chat, null to null, Page.Bots to Glyph.bot, Page.Tasks to Glyph.clock)) {
-            if (p == null || icon == null) Box(Modifier.padding(horizontal = 6.dp).size(72.dp, 52.dp).clip(RoundedCornerShape(16.dp)).background(cs.primary)
+            if (p == null || icon == null) Box(Modifier.padding(horizontal = 6.dp).size(72.dp, 52.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(role = Role.Button, onClick = tick(ask)).semantics { contentDescription = "Ask Gork" }, contentAlignment = Alignment.Center) {
-                Text("[O_O]", style = TextStyle(fontFamily = FaceFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 24.sp), color = cs.onPrimary)
+                GorkClayAvatar(52.dp)
             } else {
                 val on = p == page
                 val ink = if (on) cs.onBackground else cs.onSurfaceVariant
@@ -98,7 +95,7 @@ fun TodayPage(bots: List<Bot>, approvals: List<Approval>, runs: Map<Int, LiveRun
                     val step = r.steps.lastOrNull { it.status == "running" }?.label ?: if (r.text.isEmpty()) "Thinking…" else "Writing…"
                     Card(onClick = { open(r.botId, c, r.title) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (b != null) Face(b, dot = dot(approvals.any { it.conversationId == c }, true))
+                            if (b != null) SkillIcon(b, dot = dot(approvals.any { it.conversationId == c }, true))
                             Spacer(Modifier.width(11.dp))
                             TwoLines(r.title, "${b?.name ?: r.botId} · $step")
                             Spacer(Modifier.width(11.dp))
@@ -124,11 +121,11 @@ fun TodayPage(bots: List<Bot>, approvals: List<Approval>, runs: Map<Int, LiveRun
 @Composable
 private fun Hint(text: String) = Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) { Words(text, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
-/** One line of Coming up or Done today: face, title, how it went (Done only), when. */
+/** One line of Coming up or Done today: tile, title, how it went (Done only), when. */
 @Composable
 private fun Line(bot: Bot, title: String, time: String, ok: Boolean? = null, open: () -> Unit) =
     Row(Modifier.fillMaxWidth().height(48.dp).clickable(interactionSource = null, indication = null, onClick = tick(open)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        Face(bot)
+        SkillIcon(bot)
         Words(title, modifier = Modifier.weight(1f))
         if (ok != null) StatusDot(ok)
         Words(time, 14, 21, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -146,7 +143,7 @@ private fun NeedsYou(a: Approval, bot: Bot?, open: () -> Unit, answer: (Boolean)
     val (yes, no) = when (a.kind) { null -> "Run it" to "Don't"; "handoff" -> "I'm done" to "Cancel"; "payment" -> "Pay" to "Don't pay"; "email" -> "Send" to "Don't send"; else -> "Approve" to "Don't" }
     Card(needsYou = true, onClick = open) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (bot != null) { Face(bot); Spacer(Modifier.width(11.dp)) }
+            if (bot != null) { SkillIcon(bot); Spacer(Modifier.width(11.dp)) }
             TwoLines(title, detail)
             Spacer(Modifier.width(8.dp))
             if (a.kind == "question") ClayButton("Answer", open, height = 44.dp)
@@ -162,7 +159,7 @@ private fun NeedsYou(a: Approval, bot: Bot?, open: () -> Unit, answer: (Boolean)
 // ---- Chats ----
 
 /** Every bot's chats, the one talked in last first, 30 more each time you reach the end.
- *  Search and the bot chips narrow it on gorkd; a chat Gork handed work to shows as small faces on Gork's row. */
+ *  Search and the bot chips narrow it on gorkd; a chat Gork handed work to shows as small tiles on Gork's row. */
 @Composable
 fun ChatsPage(bots: List<Bot>, waiting: Set<Int>, working: Set<Int>, tick: Int, open: (bot: String, conversation: Int, title: String) -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -218,10 +215,10 @@ fun ChatsPage(bots: List<Bot>, waiting: Set<Int>, working: Set<Int>, tick: Int, 
                 Row(Modifier.fillMaxWidth().height(60.dp).clickable(interactionSource = null, indication = null, onClick = tick { open(c.botId, c.id, c.title) }),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     Box {
-                        Face(b, dot = dot(c.id in waiting, c.id in working), ground = cs.background)
-                        // Who helped: small faces on Gork's, newest handoff last. The detail line says it in words.
+                        SkillIcon(b, dot = dot(c.id in waiting, c.id in working), ground = cs.background)
+                        // Who helped: small tiles on Gork's, newest handoff last. The detail line says it in words.
                         if (helpers.isNotEmpty()) Row(Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                            for (h in helpers.take(3)) Avatar(h, 18.dp, modifier = Modifier.background(cs.background, CircleShape).padding(1.dp))
+                            for (h in helpers.take(3)) SkillIcon(h, 18.dp, modifier = Modifier.background(cs.background, RoundedCornerShape(5.dp)).padding(1.dp))
                         }
                     }
                     TwoLines(c.title, detail, 500)
@@ -260,7 +257,7 @@ fun BotsPage(bots: List<Bot>, waiting: Set<String>, working: Set<String>, new: (
                 val shape = RoundedCornerShape(10.dp)
                 Column(Modifier.weight(1f).fillMaxHeight().clip(shape).background(cs.surface).border(1.dp, cs.outlineVariant, shape).clickable(onClick = tick { open(b) }).padding(15.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Face(b, 60.dp, dot(b.id in waiting, b.id in working))
+                    SkillIcon(b, 40.dp, dot(b.id in waiting, b.id in working))
                     Row { TwoLines(b.name, if (b.id in waiting) "Needs your OK" else b.role) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val tags = if (b.isMaster) listOf("Everything") else if (b.skills.isEmpty()) listOf("Chat") else b.skills.take(2).map(::skillName) + listOfNotNull((b.skills.size - 2).takeIf { it > 0 }?.let { "+$it" })
@@ -320,14 +317,14 @@ fun AskSheet(bots: List<Bot>, text: String, onText: (String) -> Unit, close: () 
                 for (b in offered) Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp)).background(if (b == offered.last()) cs.surfaceVariant else Color.Transparent)
                     .clickable(onClick = tick { val t = value.text.substringBeforeLast('@') + "@${b.name} "; set(TextFieldValue(t, TextRange(t.length))) }).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Face(b)
+                    SkillIcon(b)
                     Words(b.name, weight = 600)
                     Words(b.role, 14, 21, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
                 }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).drawBehind { val r = 3.dp.toPx(); drawRoundRect(cs.primary.copy(alpha = 0.22f), Offset(-r, -r), Size(size.width + 2 * r, size.height + 2 * r), CornerRadius(17.dp.toPx())) }
                 .background(cs.surface, RoundedCornerShape(14.dp)).border(1.dp, cs.primary, RoundedCornerShape(14.dp)).padding(start = 13.dp, end = 9.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Face(to)
+                SkillIcon(to)
                 BasicTextField(value, ::set, Modifier.weight(1f).focusRequester(field), textStyle = type(16, 22).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), maxLines = 8,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) { inner ->
                     Box { if (value.text.isEmpty()) Words("Ask Gork, or @ a bot…", 16, 22, color = cs.onSurfaceVariant); inner() }

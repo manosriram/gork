@@ -87,7 +87,6 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        BracketFace.load(this)
         if (savedInstanceState == null) link.value = intent?.data
         val prefs = getSharedPreferences("gork", Context.MODE_PRIVATE)
         locked.value = savedInstanceState?.getBoolean("locked") ?: lockOn()
@@ -438,7 +437,7 @@ private fun ChatHeader(bot: Bot, s: ChatState, status: Status, back: () -> Unit,
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = maxOf(40.dp, statusBar())).padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         BarIcon(Glyph.back, "Back", cs.onBackground, onClick = back)
-        Face(bot, 48.dp, dot(status == Status.Waiting, status == Status.Working), cs.background)
+        SkillIcon(bot, 36.dp, dot(status == Status.Waiting, status == Status.Working), cs.background)
         Row(Modifier.weight(1f).padding(start = 8.dp)) {
             TwoLines(if (s.incognito) "Incognito chat" else s.title, bot.name + when (status) { Status.Waiting -> " · Needs your OK"; Status.Working -> " · Working"; Status.Ready -> "" })
         }
@@ -503,7 +502,7 @@ private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -
     LaunchedEffect(bot.id) { runCatching { Api.arr("api/bots/${bot.id}/conversations").list(Conversation::of) }.onSuccess { list = it }.onFailure { error = it.message } }
     ClaySheet(onDismiss) {
         Row(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(bot, 38.dp)
+            SkillIcon(bot, 38.dp)
             Text("Chats with ${bot.name}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
         }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -522,7 +521,7 @@ private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean, String?) -> U
     ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) Avatar(bot, 40.dp, idle = false) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
+                if (bot != null) SkillIcon(bot, 40.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
                 Column(Modifier.padding(start = 12.dp)) {
                     Text(if (a.kind == "question") "${a.botName} asks" else "${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
                     if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -835,8 +834,7 @@ private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).border(1.dp, cs.outlineVariant, RoundedCornerShape(10.dp))
         .clickable(onClickLabel = "Open $name's side", onClick = open).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Still while done; blinks (never the working motion) while the helper works.
-            if (helper != null) Avatar(helper, 32.dp, idle = live != null) else Spacer(Modifier.size(32.dp))
+            if (helper != null) SkillIcon(helper) else Spacer(Modifier.size(32.dp))
             Column(Modifier.padding(horizontal = 10.dp).weight(1f)) {
                 Text("Handed to $name", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(d.task, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -884,7 +882,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(40.dp)) { Avatar(bot, 40.dp, working = true, modifier = Modifier.align(Alignment.Center)) }
+            Avatar(bot, 40.dp, working = true)
             Words("${if (streaming.isEmpty()) "Thinking" else "Writing"}… ${(now - startedAt) / 1000}s", 14, 21, color = cs.onSurfaceVariant)
         }
         if (plan.isNotEmpty()) PlanList(plan)
@@ -959,13 +957,13 @@ private fun FileChip(f: FileRef, remove: (() -> Unit)? = null, open: (() -> Unit
 
 enum class Status { Ready, Working, Waiting }
 
-/** An empty chat: the bot's face large, its name and job. */
+/** An empty chat: Gork's face or the bot's tile, large, its name and job. */
 @Composable
 private fun Stage(bot: Bot, status: Status) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, if (bot.isMaster) 128.dp else 112.dp, working = status == Status.Working, waiting = status == Status.Waiting)
-        Words(bot.name, 24, 30, 600)
+        Avatar(bot, if (bot.isMaster) 128.dp else 72.dp, working = status == Status.Working, waiting = status == Status.Waiting)
+        Words(bot.name, 24, 30, 600, modifier = Modifier.padding(top = if (bot.isMaster) 0.dp else 14.dp))
         Words(bot.role, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
 }

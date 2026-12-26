@@ -1,7 +1,6 @@
 package app.gork.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,17 +41,9 @@ private val AUTONOMY = listOf(
 fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> Unit) {
     var name by remember { mutableStateOf(bot?.name ?: "") }
     var persona by remember { mutableStateOf(bot?.persona ?: "") }
-    // A new bot's shape, face and colour follow its name until the person picks one.
-    var autoLook by remember { mutableStateOf(bot == null) }
-    var shape by remember { mutableStateOf(Clay.shape(bot?.shape ?: "circle")) }
-    var mood by remember { mutableStateOf(Clay.mood(bot?.mood ?: "dots")) }
-    var tone by remember { mutableStateOf(Clay.tone(bot?.tone ?: "", bot?.isMaster == true).hex) }
-    fun follow(n: String) {
-        if (!autoLook) return
-        val s = Blocks.nameSeed(n)
-        shape = Clay.shapes[s % Clay.shapes.size].first; mood = Clay.faces[(s / 3) % Clay.faces.size].first; tone = Clay.tones[(s / 33) % Clay.tones.size].hex
-    }
-    LaunchedEffect(Unit) { follow(name) }
+    // Empty until picked: gorkd gives a new bot a free colour, and an icon that fits its skills.
+    var color by remember { mutableStateOf(bot?.color.orEmpty()) }
+    var icon by remember { mutableStateOf(bot?.icon.orEmpty()) }
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }
     var autonomy by remember { mutableStateOf(bot?.autonomy ?: "balanced") }
     var saving by remember { mutableStateOf(false) }
@@ -73,7 +64,7 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
                 .onSuccess { d ->
                     name = d.getString("name"); persona = d.getString("persona"); autonomy = d.optString("autonomy", "balanced")
                     skills.clear(); d.optJSONArray("skills")?.let { a -> for (i in 0 until a.length()) skills.add(a.getString(i)) }
-                    follow(name); drafted = true; asking = false
+                    icon = d.optString("icon"); drafted = true; asking = false
                 }
                 .onFailure { error = it.message }
             drafting = false
@@ -81,12 +72,12 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
         IdeaStep(idea, { idea = it.take(500) }, drafting, error, draft = { draft() }, manual = { error = null; asking = false }, cancel = { done(null, false) })
         return
     }
-    val preview = Bot(bot?.id ?: "new", name.ifBlank { "New bot" }, tone, shape, mood, bot?.character ?: "none", bot?.isMaster == true)
-
     fun save() = scope.launch {
         saving = true; error = null
-        val body = JSONObject().put("name", name.trim()).put("persona", persona.trim()).put("tone", tone).put("mood", mood)
-            .put("shape", shape).put("skills", JSONArray(skills.toList())).put("autonomy", autonomy)
+        val body = JSONObject().put("name", name.trim()).put("persona", persona.trim())
+            .put("skills", JSONArray(skills.toList())).put("autonomy", autonomy)
+        if (color.isNotEmpty() && color != bot?.color) body.put("color", color)
+        if (icon.isNotEmpty() && icon != bot?.icon) body.put("icon", icon)
         runCatching { if (bot == null) Api.obj("api/bots", "POST", body) else Api.obj("api/bots/${bot.id}", "PUT", body) }
             .onSuccess { done(it.getString("id"), true) }
             .onFailure { error = it.message }
@@ -99,22 +90,11 @@ fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> U
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (drafted) Text("Gork drafted this from “${idea.trim()}”. Change anything, then create it.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-        if (bot?.isMaster == true) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Avatar(preview, 96.dp) }
-        Text(if (autoLook) "Picked from the name" else "Your pick", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        // Gork's look is fixed: light blue, square brackets, the attentive face. Everyone else turns three dials.
-        if (bot?.isMaster != true) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                LookDials(shape, mood, tone, { shape = it; autoLook = false }, { mood = it; autoLook = false }, { tone = it; autoLook = false })
-            }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ClayChip("Surprise me", false, {
-                    shape = Clay.shapes.random().first; mood = Clay.faces.random().first; tone = Clay.tones.random().hex; autoLook = false
-                })
-            }
-        }
+        // Gork's look is fixed. Everyone else picks a colour and an icon.
+        if (bot?.isMaster == true) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { GorkClayAvatar(96.dp) }
+        else LookPicker(color, icon, { color = it }, { icon = it })
         Label("Name")
-        ClayField(name, { name = it.take(40); follow(name) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
+        ClayField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), "e.g. Trip Buddy")
         Label("What it does")
         Box(Modifier.fillMaxWidth()) {
             ClayField(persona, { persona = it.take(4000) }, Modifier.fillMaxWidth(), "You are Trip Buddy. You plan weekend trips: trains, stays, and a short day plan.",
