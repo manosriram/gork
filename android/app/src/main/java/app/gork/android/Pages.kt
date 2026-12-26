@@ -46,7 +46,6 @@ fun TasksPage(bots: List<Bot>, snack: SnackbarHostState, tick: Int, focus: Int?,
     suspend fun load() { runCatching { Api.arr("api/tasks").list(TaskItem::of) }.onSuccess { fresh ->
         // The server puts enabled tasks first: keep the order on screen so a toggle doesn't move the row. New ones go last.
         val at = tasks.orEmpty().withIndex().associate { (i, t) -> t.id to i }
-        if (tasks == null) opened = (fresh.filter { it.repeats } + fresh.filter { !it.repeats && !it.finished }).firstOrNull()?.id
         tasks = fresh.sortedBy { at[it.id] ?: Int.MAX_VALUE }; error = null }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.message } }
     fun act(what: String, block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snack.showSnackbar("Couldn't $what: ${it.message}") }; load() }
     LaunchedEffect(tick) { load() }
