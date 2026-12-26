@@ -42,6 +42,8 @@ jobs:
           fetch-depth: 0 # the build number is the commit count
       - uses: oven-sh/setup-bun@v2
       - run: cd gorkd && bun install --frozen-lockfile
+      # What the media tests use; without them they skip.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libvips-tools >/dev/null
       - run: cd gorkd && bun test
       # ponytail: compiled binaries can't bundle playwright-core, so browser tools need the source run (make deploy does that).
       - name: Binaries

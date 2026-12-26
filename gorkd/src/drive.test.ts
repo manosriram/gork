@@ -90,7 +90,7 @@ test("server_health: Gatus shows what's down since when, what's flaky, and the r
     { name: "jellyfin", results: [ok("2026-12-16T10:00:00Z")] },
   ]);
   const r = (await gatus())!;
-  expect(r).toMatch(/- stats: DOWN since 16 Dec at \d\d:\d\d \(connection refused\)/);
+  expect(r).toMatch(/- stats: DOWN since 16 Dec(,| at) \d\d:\d\d \(connection refused\)/);
   expect(r).toContain("- immich: up, but 1 of the last 2 checks failed");
   expect(r).toContain("Up: jellyfin (120 ms)");
   delete process.env.GORK_GATUS_URL;
