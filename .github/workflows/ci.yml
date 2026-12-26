@@ -1,4 +1,4 @@
-# gorkd's tests and binaries on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only when it changed or for a
+# gorkd's tests on Linux. The Mac app (Xcode 16+, macOS 15 SDK) in one macOS job, only when it changed or for a
 # release: GitHub is often short of macOS runners, and cancels a job that waits 15 minutes for one.
 name: ci
 on:
@@ -38,24 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the build number is the commit count
       - uses: oven-sh/setup-bun@v2
       - run: cd gorkd && bun install --frozen-lockfile
       # What the media tests use; without them they skip.
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libvips-tools >/dev/null
       - run: cd gorkd && bun test
-      # ponytail: compiled binaries can't bundle playwright-core, so browser tools need the source run (make deploy does that).
-      - name: Binaries
-        run: |
-          cd gorkd
-          def="--define GORK_VERSION=\"$(cat ../VERSION)\" --define GORK_BUILD=\"$(git rev-list --count HEAD)\""
-          bun build --compile --target=bun-darwin-arm64 $def src/main.ts --outfile dist/gorkd-darwin-arm64
-          bun build --compile --target=bun-linux-x64 $def src/main.ts --outfile dist/gorkd-linux-x64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gorkd
-          path: gorkd/dist/*
 
   mac:
     needs: changes
@@ -64,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # the build number is the commit count
       - run: cd ui && swift test
       - name: Gork.app
         run: |
@@ -99,10 +86,8 @@ jobs:
           printf 'storeFile=%s\npassword=%s\n' ~/.gork/android-release.jks "$KEY_PASSWORD" > ~/.gork/android-release.properties
           make apk
       - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
+        with: { name: Gork.app }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* android/build/gork.apk --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Gork.app.zip android/build/gork.apk --title "$GITHUB_REF_NAME" --generate-notes
