@@ -45,6 +45,8 @@ struct SettingsWindow: View {
     @AppStorage("darkTheme") private var darkTheme = "sky"
     @AppStorage(API.serverKey) private var serverURL = LocalServer.url
     @AppStorage("otherServer") private var otherServer = "" // the last address that wasn't this Mac
+    @State private var remote = false // "Another computer" picked; the app moves only once an address is connected
+    @State private var address = "" // as typed, until Connect
 
     var body: some View {
         TabView {
@@ -70,11 +72,22 @@ struct SettingsWindow: View {
                     Text("This Mac").tag(false); Text("Another computer").tag(true)
                 }
                 .pickerStyle(.segmented).fixedSize()
-                if place.wrappedValue {
+                if remote {
                     LabeledContent("Address") {
-                        TextField("", text: Binding { serverURL } set: { otherServer = $0; serverURL = $0 },
-                                  prompt: Text("http://100.x.y.z:7777"))
-                            .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 240)
+                        HStack(spacing: 8) {
+                            TextField("", text: $address, prompt: Text("100.x.y.z:7777"))
+                                .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 200)
+                                .onSubmit(connect)
+                            Button("Connect", action: connect)
+                                .disabled(API.serverAddress(address).map { $0 == serverURL || $0 == LocalServer.url } ?? true)
+                        }
+                    }
+                    if !address.isEmpty, API.serverAddress(address) == nil {
+                        Text("That isn't an address. Try the server's Tailscale address, like 100.101.102.103 or my-server:7777.")
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText)
+                    } else if serverURL == LocalServer.url {
+                        Text("Type the server's address and press Connect. Until then Gork stays on this Mac.")
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                     }
                 } else {
                     Text("Built into this app. It keeps running when you quit Gork. After restarting your Mac, open Gork to start it again.")
@@ -84,6 +97,10 @@ struct SettingsWindow: View {
                 RemoteAccess().id(serverURL)
             }
             .tabItem { Label("Server", systemImage: "server.rack") }
+            .onAppear {
+                remote = serverURL != LocalServer.url
+                address = remote ? (API.serverAddress(serverURL) ?? serverURL) : otherServer
+            }
             Form {
                 shortcut("Quick bar", "Opens the quick bar from any app", "⌥ Space")
                 shortcut("Quick bar", "The same, while Gork is in front", "⌘ K")
@@ -103,11 +120,25 @@ struct SettingsWindow: View {
         .environment(\.theme, t)
     }
 
+    /// "This Mac" switches back at once. "Another computer" reconnects to the last one, or waits for an address.
     private var place: Binding<Bool> {
-        Binding { serverURL != LocalServer.url } set: { other in
-            if serverURL != LocalServer.url { otherServer = serverURL }
-            serverURL = other ? otherServer : LocalServer.url // empty until you type an address
+        Binding { remote } set: { other in
+            remote = other
+            if other {
+                address = otherServer
+                if let last = API.serverAddress(otherServer), last != LocalServer.url { serverURL = last }
+            } else {
+                if serverURL != LocalServer.url, API.serverAddress(serverURL) != nil { otherServer = serverURL }
+                serverURL = LocalServer.url
+            }
         }
+    }
+
+    private func connect() {
+        guard let url = API.serverAddress(address), url != LocalServer.url else { return }
+        address = url
+        otherServer = url
+        serverURL = url
     }
 
     private func shortcut(_ name: String, _ what: String, _ keys: String) -> some View {

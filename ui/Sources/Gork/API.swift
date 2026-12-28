@@ -350,7 +350,21 @@ struct APIError: LocalizedError {
 enum API {
     static let serverKey = "serverURL"
     static var base: URL {
-        URL(string: UserDefaults.standard.string(forKey: serverKey) ?? "") ?? URL(string: LocalServer.url)!
+        URL(string: serverAddress(UserDefaults.standard.string(forKey: serverKey) ?? "") ?? "") ?? URL(string: LocalServer.url)!
+    }
+
+    /// A server address as typed ("100.64.0.5", "my-mac:7777", "https://gork.example.com/") made into a base URL
+    /// ("http://100.64.0.5:7777"), or nil when it isn't one. No scheme means http; http without a port means gorkd's 7777.
+    static func serverAddress(_ typed: String) -> String? {
+        var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if !s.contains("://") { s = "http://" + s }
+        guard var c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = c.host, !host.isEmpty else { return nil }
+        c.scheme = scheme
+        if c.port == nil, scheme == "http" { c.port = 7777 }
+        c.path = ""; c.query = nil; c.fragment = nil; c.user = nil; c.password = nil
+        return c.string
     }
 
     private static func request(_ method: String, _ path: String, body: Encodable? = nil) throws -> URLRequest {
