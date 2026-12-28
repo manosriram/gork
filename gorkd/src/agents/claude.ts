@@ -100,7 +100,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
     p.turn = undefined;
     p.used = Date.now();
     clearTimeout(p.idle);
-    if (!p.dead) p.idle = setTimeout(() => [...procs.entries()].forEach(([k, x]) => x === p && kill(k)), IDLE_MS);
+    if (!p.dead) (p.idle = setTimeout(() => [...procs.entries()].forEach(([k, x]) => x === p && kill(k)), IDLE_MS)).unref?.();
     turn.done({ resume: p.session, ...r });
   }
 

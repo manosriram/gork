@@ -140,13 +140,14 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
       try {
         return await turn(s, t);
       } finally {
-        if (!--busy) idle = setTimeout(() => current && (stop(current.child), (server = undefined)), IDLE_MS);
+        if (!--busy) (idle = setTimeout(() => current && (stop(current.child), (server = undefined)), IDLE_MS)).unref?.();
       }
     },
     forget(key) {
       sessions.delete(key);
     },
     async shutdown() {
+      clearTimeout(idle);
       if (current) stop(current.child);
       server = undefined;
     },

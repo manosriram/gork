@@ -214,9 +214,10 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
         void request(p, "session/prompt", { sessionId: id, prompt }, 60 * 60_000).then((r) => {
           running.delete(id);
           t.signal.removeEventListener("abort", onAbort);
-          p.idle = setTimeout(() => {
+          clearTimeout(p.idle);
+          (p.idle = setTimeout(() => {
             if (![...running.keys()].length && procs.get(kind) === p) (procs.delete(kind), stop(p.child));
-          }, IDLE_MS);
+          }, IDLE_MS)).unref?.();
           if (r.error) return resolve({ resume: id, ...(t.signal.aborted ? { stopped: true } : { error: authHint(r.error) ?? `Antigravity: ${String(r.error.message ?? "the turn failed").slice(0, 300)}` }) });
           const why = r.result?.stopReason;
           if (why === "cancelled" || t.signal.aborted) return resolve({ resume: id, stopped: true });
@@ -230,7 +231,7 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
       sessions.delete(key);
     },
     async shutdown() {
-      for (const p of procs.values()) stop(p.child);
+      for (const p of procs.values()) clearTimeout(p.idle), stop(p.child);
       procs.clear();
       sessions.clear();
     },

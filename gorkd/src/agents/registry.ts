@@ -21,7 +21,11 @@ let list: Engine[] | undefined;
 /** Called once at startup with how to read OpenCode Go's key. Tests pass their own engines. */
 export function setupEngines(o: { apiKey?: () => Promise<string | null>; engines?: Engine[] }) {
   if (o.apiKey) apiKey = o.apiKey;
-  if (o.engines) list = o.engines;
+  if ("engines" in o) {
+    // engines: undefined goes back to the real CLIs.
+    list = o.engines;
+    for (const m of [lastStatus, lastModels]) for (const k of Object.keys(m)) delete m[k];
+  }
 }
 export function engines(): Engine[] {
   return (list ??= [
