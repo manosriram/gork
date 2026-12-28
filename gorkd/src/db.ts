@@ -62,6 +62,8 @@ export type Bot = {
   autonomy: string;
   /** Run everything without asking (key files excepted). */
   auto_mode: boolean;
+  /** On an agent CLI (Claude Code, Antigravity, OpenCode): may use the CLI's own tools (files, shell, web). */
+  native_tools: boolean;
   model: string | null;
   /** What Gork uses it for, in a few words. Empty: the apps take it from the persona. */
   use_for: string;
@@ -100,7 +102,7 @@ export type Message = {
   plan?: PlanStep[];
   created_at: string;
 };
-type Look = "use_for" | "enabled" | "color" | "icon"; // filled in by createBot when left out
+type Look = "use_for" | "enabled" | "color" | "icon" | "native_tools"; // filled in by createBot when left out
 export type BotInput = Omit<Bot, "id" | "is_master" | "created_at" | Look> & Partial<Pick<Bot, Look>>;
 
 const MASTER_PERSONA = `You are Gork, the user's personal assistant. You are proactive and get things done without asking for permission on small things.
@@ -157,6 +159,10 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
   if (has("enabled")) {
     if (typeof body.enabled !== "boolean") return "enabled must be true or false";
     out.enabled = body.enabled;
+  }
+  if (has("native_tools")) {
+    if (typeof body.native_tools !== "boolean") return "native_tools must be true or false";
+    out.native_tools = body.native_tools;
   }
   if (has("use_for")) {
     if (typeof body.use_for !== "string" || body.use_for.length > 120) return "use_for must be at most 120 characters";
@@ -225,6 +231,8 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("bots", "color", "TEXT NOT NULL DEFAULT ''");
   addColumn("bots", "icon", "TEXT NOT NULL DEFAULT ''"); // empty: iconFor its tools
   addColumn("bots", "auto_mode", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("bots", "native_tools", "INTEGER NOT NULL DEFAULT 0"); // on an agent CLI: may use its own tools
+  addColumn("conversations", "agent_session", "TEXT"); // {engine, id}: the agent CLI session this chat carries on
   addColumn("tasks", "conversation_id", "INTEGER"); // the chat a task was made in
   addColumn("task_runs", "message_id", "INTEGER"); // where a run starts in its chat
   addColumn("conversations", "summary", "TEXT"); // running summary of messages up to summary_upto
@@ -298,7 +306,7 @@ export function openDb(path: string, { starters = false } = {}) {
 
   const toBot = (r: any): Bot => {
     const skills = JSON.parse(r.skills);
-    return { ...r, skills, auto_mode: !!r.auto_mode, enabled: !!r.enabled, icon: r.icon || iconFor(skills) };
+    return { ...r, skills, auto_mode: !!r.auto_mode, native_tools: !!r.native_tools, enabled: !!r.enabled, icon: r.icon || iconFor(skills) };
   };
   const toMessage = (r: any): Message => {
     const { meta, ...m } = r;
@@ -318,8 +326,8 @@ export function openDb(path: string, { starters = false } = {}) {
       let id = slug;
       for (let n = 2; bot(id); n++) id = `${slug}-${n}`;
       db.run(
-        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model, use_for, enabled, color, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.auto_mode ? 1 : 0, b.model, b.use_for ?? "", b.enabled === false ? 0 : 1, b.color ?? nextColor(worn()), b.icon ?? ""],
+        "INSERT INTO bots (id, name, persona, tone, shape, mood, character, skills, autonomy, auto_mode, model, use_for, enabled, color, icon, native_tools) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id, b.name, b.persona, b.tone, b.shape, b.mood, b.character, JSON.stringify(b.skills), b.autonomy, b.auto_mode ? 1 : 0, b.model, b.use_for ?? "", b.enabled === false ? 0 : 1, b.color ?? nextColor(worn()), b.icon ?? "", b.native_tools ? 1 : 0],
       );
       return bot(id)!;
     },
@@ -401,6 +409,16 @@ export function openDb(path: string, { starters = false } = {}) {
       db.run("UPDATE conversations SET memory = ?, memory_upto = ? WHERE id = ?", [m, c.summary_upto, id]);
       return m;
     },
+    /** The agent CLI session a chat carries on with: {engine, id}, or null. */
+    agentSession: (id: number): { engine: string; id: string } | null => {
+      const r = db.query("SELECT agent_session FROM conversations WHERE id = ?").get(id) as { agent_session: string | null } | null;
+      try {
+        return r?.agent_session ? JSON.parse(r.agent_session) : null;
+      } catch {
+        return null;
+      }
+    },
+    setAgentSession: (id: number, s: { engine: string; id: string } | null) => db.run("UPDATE conversations SET agent_session = ? WHERE id = ?", [s ? JSON.stringify(s) : null, id]),
     setSummary: (id: number, summary: string, upto: number) =>
       db.run("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?", [summary, upto, id]),
     setTitle: (id: number, title: string) => db.run("UPDATE conversations SET title = ? WHERE id = ?", [title, id]),

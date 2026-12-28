@@ -274,8 +274,8 @@ struct SkillPage: View {
             HStack(alignment: .top, spacing: 16) {
                 field("Model") {
                     if let st = model.settings {
-                        let name = st.models.first { $0.id == st.model }?.name ?? st.model
-                        Dropdown(options: [("", master ? "Default (\(name))" : "Same as Gork (\(name))")] + st.models.map { ($0.id, $0.name) }, selected: model.draft.model ?? "") { model.draft.model = $0.isEmpty ? nil : $0 }
+                        let name = st.models.first { $0.id == st.model }?.label ?? st.model
+                        Dropdown(options: [("", master ? "Default (\(name))" : "Same as Gork (\(name))")] + st.models.map { ($0.id, $0.label) }, selected: model.draft.model ?? "") { model.draft.model = $0.isEmpty ? nil : $0 }
                     } else {
                         Spinner(size: 12).frame(height: 30)
                     }
@@ -290,6 +290,16 @@ struct SkillPage: View {
                     .help("Runs commands without asking you first. Reading key files (.ssh, .env…) still asks, and sudo is never used.")
                 }
                 .frame(maxWidth: .infinity)
+            }
+            if let st = model.settings, isAgentModel(model.draft.model ?? st.model) {
+                field("Its own tools") {
+                    HStack(spacing: 8) {
+                        Toggle("Its own tools", isOn: $model.draft.native_tools).toggleStyle(SwitchStyle()).accessibilityLabel("Its own tools")
+                        Text("Let the CLI also read files and run commands on the server").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                    }
+                    .frame(height: 30)
+                    .help("Off: it uses only Gork's tools. On: Claude Code or Antigravity may also use its own (files, shell, web). Each use asks first unless Auto mode is on.")
+                }
             }
             if let warning = model.switchWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")

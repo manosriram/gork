@@ -47,8 +47,9 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
   const ids: string[] = Array.isArray(a.bots) ? a.bots.filter((x: unknown) => typeof x === "string") : [];
   const unknown = ids.filter((id) => !others.some((b) => b.id === id));
   if (unknown.length) return { result: `Error: no such bot: ${unknown.join(", ")}. The bots are: ${others.map((b) => b.id).join(", ") || "none"}` };
-  // auto_mode and enabled stay app-only: a bot shouldn't switch approvals off, or itself back on.
-  const { action, bots: _, auto_mode: __, enabled: ___, model, ...fields } = a;
+  // auto_mode, native_tools and enabled stay app-only: a bot shouldn't switch approvals off, give itself a CLI's own
+  // tools, or turn itself back on.
+  const { action, bots: _, auto_mode: __, enabled: ___, native_tools: ____, model, ...fields } = a;
   if (model !== undefined) {
     if (typeof model !== "string" || !model.trim()) return { result: 'Error: model must be a model id, or "default"' };
     if (model === "default") fields.model = null;

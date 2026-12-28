@@ -14,6 +14,8 @@ struct Bot: Codable, Identifiable, Hashable {
     let autonomy: String
     let auto_mode: Bool
     let model: String?
+    /// On an agent CLI's model, the CLI may also use its own tools (files, shell). Missing from an older gorkd.
+    var native_tools: Bool? = nil
     // Since 0.14. Missing from an older gorkd.
     var use_for: String? = nil
     var enabled: Bool? = nil
@@ -54,6 +56,7 @@ struct BotDraft: Encodable, Equatable {
     var autonomy = "balanced"
     var auto_mode = false
     var model: String? = nil
+    var native_tools = false
     // Only for a new one: its face in the Android app, from its name.
     var tone: String? = nil, shape: String? = nil, mood: String? = nil
 
@@ -61,16 +64,17 @@ struct BotDraft: Encodable, Equatable {
     init(_ b: Bot) {
         name = b.name; persona = b.persona; use_for = b.use_for ?? ""; enabled = b.isOn
         if !b.isMaster { color = b.color; icon = b.icon }
-        skills = b.skills; autonomy = b.autonomy; auto_mode = b.auto_mode; model = b.model
+        skills = b.skills; autonomy = b.autonomy; auto_mode = b.auto_mode; model = b.model; native_tools = b.native_tools ?? false
     }
 
-    enum CodingKeys: String, CodingKey { case name, persona, use_for, enabled, color, icon, skills, autonomy, auto_mode, model, tone, shape, mood }
+    enum CodingKeys: String, CodingKey { case name, persona, use_for, enabled, color, icon, skills, autonomy, auto_mode, model, native_tools, tone, shape, mood }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name); try c.encode(persona, forKey: .persona); try c.encode(use_for, forKey: .use_for)
         try c.encode(enabled, forKey: .enabled); try c.encodeIfPresent(color, forKey: .color); try c.encodeIfPresent(icon, forKey: .icon)
         try c.encode(skills, forKey: .skills); try c.encode(autonomy, forKey: .autonomy); try c.encode(auto_mode, forKey: .auto_mode)
         try c.encode(model, forKey: .model) // explicit null clears its own model
+        try c.encode(native_tools, forKey: .native_tools)
         try c.encodeIfPresent(tone, forKey: .tone); try c.encodeIfPresent(shape, forKey: .shape); try c.encodeIfPresent(mood, forKey: .mood)
     }
 }
@@ -292,6 +296,37 @@ struct GorkEvent: Decodable {
 struct ModelOption: Codable, Hashable {
     let id: String
     let name: String
+    /// Which agent CLI runs it ("claude-code", "agy"); nil for the provider's own models.
+    var provider: String? = nil
+
+    /// The name, with the CLI it runs on.
+    var label: String {
+        switch provider {
+        case "claude-code": "\(name) · Claude Code"
+        case "agy": "\(name) · Antigravity"
+        default: name
+        }
+    }
+}
+
+/// True for a model an agent CLI runs ("claude-code:sonnet", "agy:…").
+func isAgentModel(_ id: String?) -> Bool { id.map { $0.hasPrefix("claude-code:") || $0.hasPrefix("agy:") } ?? false }
+
+/// An agent CLI on the server, as gorkd found it.
+struct AgentCLI: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let installed: Bool
+    var version: String? = nil
+    var signedIn: Bool? = nil
+    var error: String? = nil
+
+    var ready: Bool { installed && error == nil && signedIn != false }
+    var summary: String {
+        if !installed { return "Not installed" }
+        if let error { return error }
+        return "Ready" + (version.map { " · \($0)" } ?? "")
+    }
 }
 
 struct ModelSettings: Codable {
@@ -304,6 +339,9 @@ struct ModelSettings: Codable {
     /// auto | on | off: whether bots get pictures (browser screenshots, attached photos). Auto follows the model.
     var vision: String? = nil
     var visionModel: Bool? = nil
+    /// "opencode": OpenCode Go models run on `opencode serve` when it's installed; "direct": gorkd calls the API itself.
+    var engine: String? = nil
+    var agents: [AgentCLI]? = nil
 }
 
 /// Shown whenever a model is switched: chats aren't lost, but their history is sent again to the new model.
