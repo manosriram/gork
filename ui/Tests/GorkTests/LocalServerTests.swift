@@ -14,3 +14,17 @@ final class LocalServerTests: XCTestCase {
         XCTAssertNotEqual(saved, LocalServer.job(URL(fileURLWithPath: "/tmp/gorkd"), build: "1"))
     }
 }
+
+final class ServerAddressTests: XCTestCase {
+    /// Addresses as people type them become a base URL the app can call; anything else is refused, not saved.
+    func testTypedAddresses() {
+        XCTAssertEqual(API.serverAddress("100.101.102.103"), "http://100.101.102.103:7777")
+        XCTAssertEqual(API.serverAddress(" my-server:7790 "), "http://my-server:7790")
+        XCTAssertEqual(API.serverAddress("http://100.64.0.5:7777/"), "http://100.64.0.5:7777")
+        XCTAssertEqual(API.serverAddress("HTTPS://gork.example.com/api"), "https://gork.example.com")
+        XCTAssertEqual(API.serverAddress("http://127.0.0.1:7777"), LocalServer.url)
+        XCTAssertNil(API.serverAddress(""))
+        XCTAssertNil(API.serverAddress("ftp://host"))
+        XCTAssertNil(API.serverAddress("http://"))
+    }
+}
