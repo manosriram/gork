@@ -59,6 +59,21 @@ It installs Bun and gorkd, and adds the service if there isn't one. Bots browse 
 
 **Android.** Install `gork.apk` from the same release and enter the server's Tailscale address.
 
+## Claude Code, Antigravity and OpenCode
+
+Gork can think with the agent CLIs installed on the server, the way [T3 Code](https://github.com/pingdotgg/t3code) runs them. They keep Gork's tools: gorkd serves them to the CLI over MCP on a loopback-only address, so mail, calendar, browser, memory and approvals work the same.
+
+| CLI | Install on the server | Models | How gorkd talks to it |
+|---|---|---|---|
+| [OpenCode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` (2.0 or newer) | Your OpenCode Go models, as before | `opencode serve` (HTTP), with your OpenCode Go key |
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash`, then run `claude` once to sign in | `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` | `claude` in stream-json mode |
+| Antigravity | its `agy` CLI, signed in | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
+
+- **Picking one.** Ready CLIs show under Integrations → AI model, and their models are in every model list (the default, or one skill's own). A skill on Claude Code or Antigravity uses your subscription there, not an API key.
+- **OpenCode Go** models run on `opencode serve` once OpenCode is installed; turn that off under Integrations → AI model to have gorkd call OpenCode Go's API itself, as it did before. Incognito chats always do, so no CLI keeps a copy of them.
+- **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
+- **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. gorkd looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
+
 ## Run from source
 
 Needs [Bun](https://bun.sh), and Xcode for the Mac app.

@@ -270,7 +270,7 @@ struct BrainSettings: View {
                     }
                     .frame(maxWidth: 220)
                     Labeled("Default model") {
-                        Dropdown(options: st.models.map { ($0.id, $0.name) }, selected: st.model, placeholder: "No models available") { id in
+                        Dropdown(options: st.models.map { ($0.id, $0.label) }, selected: st.model, placeholder: "No models available") { id in
                             if id != st.model { m.pendingModel = st.models.first { $0.id == id } }
                         }
                     }
@@ -294,14 +294,50 @@ struct BrainSettings: View {
                     }
                 }
             }
+            if let st = m.settings, let agents = st.agents, !agents.isEmpty {
+                AgentCLIs(agents: agents, engine: st.engine ?? "opencode") { engine in
+                    Task { await m.update(["engine": engine], done: engine == "direct" ? "OpenCode Go models now run in Gork itself" : "OpenCode Go models now run on OpenCode") }
+                }
+            }
             Text(m.status ?? "Each skill can use a different model, on its own page.")
                 .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 .textSelection(.enabled)
         }
-        .confirm($m.pendingModel, title: { "Switch to \($0.name)?" }, message: { modelSwitchWarning($0.name) }, action: "Switch", destructive: false) { model in
+        .confirm($m.pendingModel, title: { "Switch to \($0.label)?" }, message: { modelSwitchWarning($0.label) }, action: "Switch", destructive: false) { model in
             Task { await m.update(["model": model.id], done: "Now using \(model.name)") }
         }
         .task { await m.load() }
+    }
+}
+
+/// The agent CLIs on the server (OpenCode, Claude Code, Antigravity): whether each is ready, and where OpenCode Go
+/// models run. Claude Code's and Antigravity's models are in the model lists once they're ready.
+struct AgentCLIs: View {
+    @Environment(\.theme) private var t
+    let agents: [AgentCLI]
+    let engine: String
+    let setEngine: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Agent CLIs on the server").font(.ui(size: TextSize.label, weight: .semibold))
+            ForEach(agents) { a in
+                HStack(spacing: 8) {
+                    Circle().fill(a.ready ? Theme.ok : a.installed ? Theme.attention : t.muted.opacity(0.5)).frame(width: 8, height: 8)
+                    Text(a.name).font(.ui(size: TextSize.meta, weight: .medium))
+                    Text(a.summary).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).textSelection(.enabled)
+                }
+                .help(a.ready ? "" : a.id == "opencode" ? "Install OpenCode on the server (opencode.ai)." : a.id == "claude-code" ? "Install Claude Code on the server and run `claude` once to sign in." : "Install Antigravity's CLI (agy) on the server and sign in.")
+            }
+            if agents.first(where: { $0.id == "opencode" })?.ready == true {
+                HStack(spacing: 8) {
+                    Toggle("Run OpenCode Go models on OpenCode", isOn: Binding { engine != "direct" } set: { setEngine($0 ? "opencode" : "direct") })
+                        .toggleStyle(SwitchStyle()).accessibilityLabel("Run OpenCode Go models on OpenCode")
+                    Text("Run OpenCode Go models on OpenCode").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                }
+                .help("On: OpenCode runs them, with Gork's tools. Off: Gork calls OpenCode Go's API itself. Incognito chats always do.")
+            }
+        }
     }
 }
 
