@@ -5,7 +5,11 @@ import { immich, namedPeople, photoForModel, photosTool, runPhotosTool } from ".
 import { runSearchChats, searchChatsTool } from "./history";
 import { ASK_GUIDE, askTool, runAskUser } from "./ask";
 import { manyMemories, MEMORY_TOOL_NAMES, memoryGuide, memoryTools, recallTool, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
-import { INCOGNITO_MODEL } from "./providers";
+import { INCOGNITO_MODEL, listModels, provider } from "./providers";
+import { engineFor } from "./agents/registry";
+import { dropToken, type Toolbox } from "./agents/mcpserve";
+import { runAgent, seedText } from "./agents/turn";
+import type { Engine, PermissionAsk } from "./agents/types";
 import { BROWSER_GUIDE, BROWSER_TOOL_NAMES, browserTools, hasBrowser, LOOK_GUIDE, lookTool, payTool, runBrowserTool } from "./browser";
 import { hasPayments, paymentGuide } from "./payments";
 import { CALENDAR_TOOL_NAMES, calendarGuide, calendarTools, hasCalendar, runCalendarTool } from "./google";
@@ -129,7 +133,7 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
       for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result.length > OLD_RESULT ? `${c.result.slice(0, OLD_RESULT)}… (trimmed)` : c.result });
     }
     if (m.role === "user") {
-      const text = [m.content, ...(m.files ?? []).map((f) => (pictures?.has(f.url) ? `[Attached picture: ${f.name}. Link: ${f.url}]` : fileForModel(f)))].filter(Boolean).join("\n\n");
+      const text = userText(m, pictures);
       const seen = (m.files ?? []).flatMap((f) => (pictures?.has(f.url) ? [{ type: "image" as const, url: pictures.get(f.url)! }] : []));
       out.push({ role: "user", content: seen.length ? [{ type: "text", text }, ...seen] : text });
     }
@@ -139,6 +143,19 @@ export function toHistory(bot: Bot, msgs: Message[], guide?: string, mail?: stri
 }
 
 const OLD_RESULT = 400;
+
+/** A user message as the model reads it: its text, then its files (pictures the model sees are named, the rest read). */
+function userText(m: Message, pictures?: Map<string, string>): string {
+  return [m.content, ...(m.files ?? []).map((f) => (pictures?.has(f.url) ? `[Attached picture: ${f.name}. Link: ${f.url}]` : fileForModel(f)))].filter(Boolean).join("\n\n");
+}
+
+/** Whether an agent CLI's model takes pictures (Settings › Pictures can force it on or off). */
+async function agentVision(db: Db, e: Engine, id: string): Promise<boolean> {
+  const pick = db.getSetting("vision");
+  if (pick === "on" || pick === "off") return pick === "on";
+  if (e.id === "opencode") return !!(await listModels(db, provider(db.getSetting("provider"))).catch(() => [])).find((m) => m.id === id)?.vision;
+  return !!(await e.models().catch(() => [])).find((m) => m.id === id)?.vision;
+}
 
 /** What one tool call gave: the model's result, and what goes with the saved reply (`saved: false`: not a record). */
 type Out = { result: string; saved?: string | false; card?: ShellCard; files?: FileRef[]; delegation?: Delegation; task?: TaskCard; page?: boolean; images?: string[] };
@@ -377,11 +394,20 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   const onAbort = () => approvals.cancel(o.conversationId); // a pending OK becomes a no
   o.signal?.addEventListener("abort", onAbort);
   let cfg: ModelConfig | undefined;
+  let seeing = false; // the model takes pictures
   let recent: Message[] = [];
   const loops = loopCatcher();
   const webCache: WebCache = new Map(); // pages read this turn
   const shownPictures: number[] = []; // history indices of pictures from tools, to replace once seen
 
+  /** Keeps what a finished call leaves with the saved reply: its record, hand-off, card, task and files. */
+  const record = (call: ToolCall, r: Out, at: number) => {
+    if (r.delegation) delegations.push(r.delegation);
+    if (r.saved !== false) records.push({ id: call.id, name: call.name, arguments: call.arguments, result: r.saved ?? r.result });
+    if (r.card) shellCards.push({ ...r.card, at });
+    if (r.task) cards.push(r.task);
+    for (const f of r.files ?? []) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
+  };
   /** Runs one tool call. Never throws: a failure comes back as an "Error: …" result. */
   const exec = async (call: ToolCall, at: number): Promise<Out> => {
     if (o.signal?.aborted) return { result: "Stopped.", saved: false };
@@ -416,12 +442,12 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     if (BROWSER_TOOL_NAMES.has(call.name) && own("browser")) {
       const r = await runBrowserTool(now, call, o.conversationId, card, (b) => o.send({ browser: b }), o.signal, db);
       // The saved reply keeps only what was done, not the page.
-      return { ...r, saved: brief(r.result), page: true, images: r.image && cfg?.vision ? [r.image] : undefined };
+      return { ...r, saved: brief(r.result), page: true, images: r.image && seeing ? [r.image] : undefined };
     }
     if (PHONE_TOOL_NAMES.has(call.name) && phoneTools(own("phone"), own("browser")).some((t) => t.function.name === call.name)) {
       const r: Out = await runPhoneTool(now, call, o.conversationId, card);
       // A photo copied from the phone: a model that takes pictures sees it.
-      const link = call.name === "phone_file_get" && cfg?.vision ? r.result.match(/\/api\/files\/[^\s)\]]+/)?.[0] : undefined;
+      const link = call.name === "phone_file_get" && seeing ? r.result.match(/\/api\/files\/[^\s)\]]+/)?.[0] : undefined;
       const at = link && isPicture(decodeURIComponent(link)) ? fileAt(link) : null;
       const pic = at ? await pictureForModel(at.path) : null;
       return pic ? { ...r, images: [pic] } : r;
@@ -430,7 +456,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
       const r: Out = await runPhotosTool(call);
       let look = false;
       try { look = !!JSON.parse(call.arguments || "{}").look; } catch {}
-      if (!look || !cfg?.vision) return r;
+      if (!look || !seeing) return r;
       const pics = await Promise.all((r.files ?? []).slice(0, 4).map((f) => photoForModel(f.url.split("/").pop()!)));
       return { ...r, images: pics.filter((x): x is string => !!x) };
     }
@@ -466,8 +492,16 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     return { result: `Error: unknown tool ${call.name}` };
   };
   try {
-    cfg = { ...(await o.cfgFor(incognito ? { ...bot, model: INCOGNITO_MODEL } : bot)), session: sessionId(db, o.conversationId), mark };
-    mark("cfg");
+    // Which engine runs the model: an agent CLI (Claude Code, Antigravity, or OpenCode for OpenCode Go models), or
+    // gorkd's own loop over OpenCode Go's API.
+    const chosen = incognito ? INCOGNITO_MODEL : bot.model ?? db.getSetting("model") ?? provider(db.getSetting("provider")).defaultModel;
+    const agent = await engineFor(db, chosen, incognito);
+    if (agent) seeing = await agentVision(db, agent.engine, agent.id);
+    else {
+      cfg = { ...(await o.cfgFor(incognito ? { ...bot, model: INCOGNITO_MODEL } : bot)), session: sessionId(db, o.conversationId), mark };
+      seeing = !!cfg.vision;
+    }
+    mark("cfg", agent ? { engine: agent.engine.id, model: agent.id } : undefined);
     const s = stored(o);
     recent = s.recent;
     const summary = s.summary;
@@ -479,7 +513,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     tagged = taggedBots(asked?.content ?? "", skillBots);
     const earlier = summary ? `Summary of the earlier part of this conversation:\n${summary}` : undefined;
     // A model that takes pictures sees attached ones, and can look at the browser tab.
-    const vision = !!cfg.vision;
+    const vision = seeing;
     if (vision && own("browser")) tools.push(lookTool);
     const pictures = new Map<string, string>();
     if (vision)
@@ -488,12 +522,78 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
         const url = at && (await pictureForModel(at.path));
         if (url) pictures.set(f.url, url);
       }
-    history.push(...toHistory(bot, recent, skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined, [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, own("swiggy") ? await swiggyProblem() : undefined, own("google") ? gdriveGuide(db) : undefined, earlier].filter((x): x is string => !!x), own, pictures));
+    const guideArgs = [skillBots.length ? DELEGATE_GUIDE : undefined, own("email") ? mailGuide(db) : undefined, own("calendar") ? calendarGuide(db) : undefined] as const;
+    const extras = [bot.is_master ? undefined : ROLE_GUIDE, memoryGuide(db, o.conversationId), incognito ? "This is an incognito chat: it is erased when the user closes it, so nothing from it is saved. remember, forget and update_memory are off here." : undefined, WEB_GUIDE(searchKey), own("phone") ? PHONE_GUIDE : undefined, vision || own("phone") ? pictureGuide(vision) : undefined, vision && own("browser") ? LOOK_GUIDE : undefined, longJobs ? ASK_GUIDE : undefined, own("browser") && hasPayments(bot) ? paymentGuide(db) : undefined, own("email") || own("phone") ? TRACKING_GUIDE : undefined, food.length ? SWIGGY_GUIDE : undefined, own("swiggy") ? await swiggyProblem() : undefined, own("google") ? gdriveGuide(db) : undefined].filter((x): x is string => !!x);
+    history.push(...toHistory(bot, recent, ...guideArgs, earlier ? [...extras, earlier] : extras, own, pictures));
     if (tagged.length) history.push({ role: "system", content: taggedGuide(tagged) });
     for (const j of jobs.get(o.conversationId) ?? []) if (j !== job) history.push({ role: "system", content: jobGuide(j) });
         mark("history", { systemChars: String(history[0]?.content ?? "").length, messages: history.length });
     const direct = directTag(asked?.content ?? "", skillBots);
     const canFastPath = !!direct && (recent.length <= 1 || recent.some((m) => (m.delegations ?? []).some((d) => d.bot === direct.id)));
+    if (agent) {
+      // An agent CLI runs the loop: Gork's tools reach it over MCP and run through exec() as usual.
+      if (canFastPath && direct) {
+        // Explicit leading @Skill: hand off straight away, no model call; the skill's answer is the reply.
+        const call: ToolCall = { id: "direct_0", name: "delegate", arguments: JSON.stringify({ bot: direct.id, needs: [] }) };
+        alone = true;
+        const r = await exec(call, 0);
+        record(call, r, 0);
+        if (!/^Error/.test(r.result)) text = r.result;
+      }
+      if (!text) {
+        const others = [...(jobs.get(o.conversationId) ?? [])].filter((j) => j !== job);
+        // A reply that runs beside another one in this chat gets a session of its own, used once.
+        const side = others.length > 0;
+        const key = side ? `c${o.conversationId}-${crypto.randomUUID().slice(0, 8)}` : `c${o.conversationId}`;
+        const saved = side || incognito ? null : db.agentSession(o.conversationId);
+        const before = asked ? recent.slice(0, recent.indexOf(asked)) : recent;
+        const system = String(toHistory(bot, [], ...guideArgs, extras, own)[0].content);
+        const prompt = [asked?.context, asked ? userText(asked, pictures) : "", tagged.length ? taggedGuide(tagged) : undefined, ...others.map(jobGuide)].filter(Boolean).join("\n\n");
+        const images = (asked?.files ?? []).flatMap((f) => (pictures.has(f.url) ? [pictures.get(f.url)!] : []));
+        let n = 0;
+        const box: Toolbox = {
+          tools,
+          call: async (name, args) => {
+            const call: ToolCall = { id: `${key}_${Date.now().toString(36)}_${++n}`, name, arguments: args };
+            const at = text.length;
+            alone = true;
+            const r = await exec(call, at);
+            record(call, r, at);
+            return { text: capResult(name, r.result), images: seeing ? r.images?.slice(0, 4) : undefined, error: /^Error/.test(r.result) };
+          },
+        };
+        const askNative = async (a: PermissionAsk) => {
+          const card: ShellCard = { id: `native_${crypto.randomUUID().slice(0, 8)}`, command: a.detail || a.tool, reason: a.tool, status: "pending" };
+          const at = text.length;
+          const { approval, answer } = approvals.request({ bot_id: bot.id, bot_name: bot.name, command: card.command, reason: card.reason, conversation_id: o.conversationId });
+          o.send({ shell: { ...card, approval: approval.id, at } });
+          const ok = await answer;
+          const done: ShellCard = { ...card, status: ok ? "done" : "denied", at };
+          o.send({ shell: done });
+          shellCards.push(done);
+          return ok;
+        };
+        const r = await runAgent({
+          engine: agent.engine, model: agent.id, key, system, prompt, seed: seedText(summary, before), images, box,
+          native: !!bot.native_tools, auto: !!(db.bot(bot.id)?.auto_mode ?? bot.auto_mode), scheduled: !!o.scheduled,
+          resume: saved && saved.engine === agent.engine.id ? saved.id : undefined, ask: askNative,
+          onText: (piece) => {
+            text += piece;
+            o.send({ delta: piece });
+          },
+          onStep: (step) => o.send({ step }),
+          onPlan: (plan) => o.send({ plan }),
+          signal: o.signal ?? new AbortController().signal, mark,
+        });
+        if (side) agent.engine.forget(key), dropToken(key);
+        else if (!incognito && r.resume) db.setAgentSession(o.conversationId, { engine: agent.engine.id, id: r.resume });
+        if (r.stopped || o.signal?.aborted) stopped = true;
+        else if (r.error) {
+          error = r.error;
+          o.send({ error });
+        }
+      }
+    } else
     for (let round = 0; ; round++) {
       if (o.signal?.aborted) throw new Error("stopped");
       const wrapUp = round >= MAX_ROUNDS;
@@ -543,11 +643,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
         if (o.signal?.aborted) throw new Error("stopped");
         const r = await started[i];
         outs.push(r);
-        if (r.delegation) delegations.push(r.delegation);
-        if (r.saved !== false) records.push({ id: call.id, name: call.name, arguments: call.arguments, result: r.saved ?? r.result });
-        if (r.card) shellCards.push({ ...r.card, at });
-        if (r.task) cards.push(r.task);
-        for (const f of r.files ?? []) if (files.length < 30 && !files.some((x) => x.url === f.url)) files.push(f);
+        record(call, r, at);
         if (r.page) {
           // Page snapshots are big: older ones in this turn shrink to what was done.
           for (const j of pageResults) history[j] = { ...history[j], content: brief(String(history[j].content)) } as ChatMessage;
@@ -590,7 +686,11 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   mark("turn.end", { tools: records.map((r) => r.name), delegated: delegations.map((d) => d.bot) });
   o.send({ done: message });
   // Long chat: fold the oldest messages into the summary now, after the reply, ready for the next turn.
-  if (cfg && recent.length + 1 >= KEEP + FOLD) void compact({ ...o, signal: undefined, trace: undefined }, { ...cfg, mark: undefined }).catch(() => {});
+  if (recent.length + 1 >= KEEP + FOLD) {
+    // Agent turns fold with OpenCode Go's default model, when there's a key for it.
+    const fold = cfg ? Promise.resolve(cfg) : o.cfgFor({ ...bot, model: null });
+    void fold.then((c) => compact({ ...o, signal: undefined, trace: undefined }, { ...c, mark: undefined })).catch(() => {});
+  }
   return { message, error };
 }
 

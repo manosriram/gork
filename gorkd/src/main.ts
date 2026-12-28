@@ -7,7 +7,9 @@ import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
 import { streamChat, type ChatFn, type ModelConfig } from "./llm";
-import { baseUrl, checkModel, listModels, provider, PROVIDERS } from "./providers";
+import { baseUrl, checkModel, INCOGNITO_MODEL, listModels, provider, PROVIDERS } from "./providers";
+import { agentModels, engineFor, engineStatus, forgetChat, isAgentModel, setupEngines, shutdownEngines } from "./agents/registry";
+import { handleMcp, setMcpBase } from "./agents/mcpserve";
 import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn, swiggyTools } from "./swiggy";
 import { hasDrive } from "./drive";
 import { driveStorage } from "./gdrive";
@@ -36,7 +38,8 @@ async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig
   const apiKey = await getApiKey();
   if (!apiKey) throw new Error("No API key set. Add one in Integrations › AI model.");
   const p = provider(db.getSetting("provider"));
-  const model = botModel ?? db.getSetting("model") ?? p.defaultModel;
+  let model = botModel ?? db.getSetting("model") ?? p.defaultModel;
+  if (isAgentModel(model)) model = p.defaultModel; // titles, drafts and summaries: an agent CLI's model isn't on the API
   const info = (await listModels(db, p).catch(() => [])).find((m) => m.id === model);
   // Settings › Pictures: "on" or "off" overrides what the provider says the model takes.
   const pick = db.getSetting("vision");
@@ -89,12 +92,13 @@ export function eraseChat(db: Db, id: number, ordinary = false) {
     const f = fileAt(url);
     if (f) for (const path of [f.path, f.path + ".gork.txt", f.path + ".gork.jpg"]) rmSync(path, { force: true });
   }
-  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); }
+  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); forgetChat(c); }
   return true;
 }
 
 export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard; titles?: boolean /* short chat titles; off by default with a test's own chat */ }) {
   const chat = opts.chat ?? streamChat;
+  setupEngines({ apiKey: getApiKey });
   const tasks = taskStore(db);
   const scheduler = createScheduler(db, async (bot, conversationId) => {
     // Registered like a chat reply, so the chat's Stop button stops it; its progress goes out as events for the apps.
@@ -123,11 +127,16 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   }
   const taskOr404 = (id: string) => tasks.task(Number(id));
 
-  return Bun.serve({
+  // Agent CLIs reach Gork's tools on the local listener: loopback, or the address it was told to listen on.
+  const local = /^(0\.0\.0\.0|::|localhost|)$/.test(opts.hostname) ? "127.0.0.1" : opts.hostname;
+  const server = Bun.serve({
     hostname: opts.hostname,
     port: opts.port,
     idleTimeout: 0, // streams can be long
-    routes: guardRoutes(opts.guard, {
+    routes: {
+      // Gork's tools for agent CLIs on this machine (MCP over HTTP). Only on the local listener, and only from this machine.
+      ...(opts.guard ? {} : { "/mcp/:token": (req: any, srv: any) => handleMcp(req, req.params.token, srv.requestIP(req)?.address, local) }),
+      ...guardRoutes(opts.guard, {
       "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
 
       "/api/bots": {
@@ -262,8 +271,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!content && !files.length) return bad("content is required");
           if (content.length > 20_000) return bad("content is too long");
 
-          if (!(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
           const bot = db.bot(convo.bot_id)!;
+          // OpenCode Go's key is needed only when gorkd calls its API itself: agent CLIs bring their own sign-in.
+          const chosen = convo.incognito ? INCOGNITO_MODEL : bot.model ?? db.getSetting("model") ?? provider(db.getSetting("provider")).defaultModel;
+          if (!(await engineFor(db, chosen, !!convo.incognito)) && !(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
           if (!bot.enabled) return bad(`The ${bot.name} skill is turned off. Turn it on in Skills to keep using this chat.`, 409);
           const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
           // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
@@ -510,7 +521,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const p = provider(db.getSetting("provider"));
           const key = !!(await getApiKey());
           const own = db.bots().find((b) => b.is_master)?.model;
-          const brain = { id: "brain", name: "AI model", status: key ? "connected" : "attention", detail: key ? `${p.name} · ${db.getSetting("model") ?? p.defaultModel} by default${own ? `, ${own} for Gork` : ""}` : `${p.name}: no API key` };
+          // Agent CLIs that are ready count too: a skill on Claude Code needs no OpenCode Go key.
+          const clis = (await engineStatus()).filter((e) => e.installed && !e.error && e.signedIn !== false && e.id !== "opencode");
+          const ready = key || clis.length > 0;
+          const via = clis.length ? ` · ${clis.map((e) => e.name).join(", ")}` : "";
+          const brain = { id: "brain", name: "AI model", status: ready ? "connected" : "attention", detail: ready ? `${key ? p.name : "No OpenCode Go key"}${via} · ${db.getSetting("model") ?? p.defaultModel} by default${own ? `, ${own} for Gork` : ""}` : `${p.name}: no API key` };
           return json([brain, ...(await integrations(db))]);
         },
       },
@@ -744,22 +759,29 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       "/api/settings": {
         GET: async () => {
           const p = provider(db.getSetting("provider"));
-          let models: { id: string; name: string }[] = [];
+          let models: { id: string; name: string; vision?: boolean; provider?: string }[] = [];
           let modelsError: string | undefined;
           try {
-            models = await listModels(db, p);
+            models = (await listModels(db, p)).map((m) => ({ ...m, provider: p.id }));
           } catch (e) {
             modelsError = (e as Error).message;
           }
+          // Models of the agent CLIs on this machine ("claude-code:opus", "agy:gemini-4-neon-high"), after OpenCode Go's.
+          const [agents, more] = await Promise.all([engineStatus(), agentModels().catch(() => [])]);
+          models = [...models, ...more.map(({ id, name, vision, provider }) => ({ id, name, vision, provider }))];
+          const model = db.getSetting("model") ?? p.defaultModel;
           return json({
             provider: p.id,
             providers: PROVIDERS.map(({ id, name }) => ({ id, name })),
-            model: db.getSetting("model") ?? p.defaultModel,
+            model,
             models,
             modelsError,
             hasApiKey: !!(await getApiKey()),
             vision: db.getSetting("vision") ?? "auto", // auto: whatever the model's list says
-            visionModel: !!models.find((m) => m.id === (db.getSetting("model") ?? p.defaultModel))?.vision,
+            visionModel: !!models.find((m) => m.id === model)?.vision,
+            // How OpenCode Go models run: "opencode" (through `opencode serve` when it's installed) or "direct" (gorkd's own loop).
+            engine: db.getSetting("engine") ?? "opencode",
+            agents,
           });
         },
         PUT: async (req) => {
@@ -779,6 +801,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             if (!["auto", "on", "off"].includes(body.vision as string)) return bad("vision must be auto, on or off");
             db.setSetting("vision", body.vision as string);
           }
+          if (body.engine !== undefined) {
+            if (!["opencode", "direct"].includes(body.engine as string)) return bad("engine must be opencode or direct");
+            db.setSetting("engine", body.engine as string);
+          }
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {
               await secrets.set(SECRET, body.apiKey.trim());
@@ -796,8 +822,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: () => json(remote ? { enabled: true, ...remote } : { enabled: false }),
       },
     }),
+    },
     fetch: () => bad("Not found", 404),
   });
+  if (!opts.guard) setMcpBase(`http://${local.includes(":") ? `[${local}]` : local}:${server.port}`);
+  return server;
 }
 
 /** At startup: read the API key and refresh the model list, which also opens the TLS connection to the provider
@@ -806,6 +835,7 @@ export function warmUp(db: Db) {
   void getApiKey();
   void webSecrets.get();
   void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
+  void engineStatus().catch(() => {}); // finds the agent CLIs once, so the first turn doesn't wait for it
   void namedPeople().catch(() => {});
   void hasDrive().catch(() => {});
   void swiggyTools().catch(() => {});
@@ -843,6 +873,6 @@ if (import.meta.main) {
   };
   if (process.env.GORK_REMOTE !== "0") void listenOnTailnet();
   // Take the Gork Chrome down with us.
-  const quit = () => closeBrowser().finally(() => process.exit(0));
+  const quit = () => Promise.all([closeBrowser(), shutdownEngines()]).finally(() => process.exit(0));
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, quit);
 }

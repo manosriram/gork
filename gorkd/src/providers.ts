@@ -1,4 +1,5 @@
 import type { Db } from "./db";
+import { engine, parseModel } from "./agents/registry";
 
 /** `api`: how gorkd talks to it, chat completions or OpenAI Responses. */
 /** `vision`: it takes pictures as input. */
@@ -76,8 +77,17 @@ export function clearModelCache() {
   cache.clear();
 }
 
-/** Returns an error message if `model` isn't offered by the current provider. */
+/** Returns an error message if `model` isn't offered by the current provider, or by the agent CLI it names
+ *  ("claude-code:opus", "agy:gemini-4-neon-high"). */
 export async function checkModel(db: Db, model: string): Promise<string | null> {
+  const { cli, id } = parseModel(model);
+  if (cli) {
+    const e = engine(cli)!;
+    const s = await e.probe();
+    if (!s.installed || s.error) return s.error ?? `${e.name} isn't installed on the server.`;
+    const list = await e.models().catch(() => []);
+    return !list.length || list.some((m) => m.id === id) ? null : `${e.name} doesn't offer "${id}". Pick one from the list.`;
+  }
   const p = provider(db.getSetting("provider"));
   try {
     const models = await listModels(db, p);
