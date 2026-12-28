@@ -143,6 +143,28 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
     }
   }
 
+  async function fetchModels(bin: string): Promise<{ list: EngineModel[]; signedIn?: boolean }> {
+    try {
+      const p = Bun.spawn([bin, "models"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: cleanEnv() });
+      const timer = setTimeout(() => p.kill(), 30_000);
+      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      clearTimeout(timer);
+      if (code !== 0) {
+        const signedIn = /sign in|log in|login|not logged in|authentication/i.test(err) ? false : undefined;
+        return { list: [], signedIn };
+      }
+      const list = out
+        .split("\n")
+        .map((l) => l.split("\t"))
+        .filter((c) => c.length >= 2 && /^[\w.-]+$/.test(c[0].trim()))
+        .map((c) => ({ id: c[0].trim(), name: c[1].trim(), vision: true }));
+      if (list.length) modelList = { at: Date.now(), list };
+      return { list, signedIn: true };
+    } catch {
+      return { list: [] };
+    }
+  }
+
   return {
     id: "agy",
     name: "Antigravity",
@@ -153,20 +175,14 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
       const version = (await cliOutput(bin, ["--version"]))?.match(/[\d.]+/)?.[0];
       const acp = await cliOutput(bin, ["acp", "--help"]);
       if (acp === null) return (status = { at: Date.now(), s: { installed: true, version, path: bin, error: "This agy has no ACP server (agy acp). Update it." } }).s;
-      return (status = { at: Date.now(), s: { installed: true, version, path: bin } }).s;
+      const { signedIn } = await fetchModels(bin);
+      return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Run `agy` once on the server and sign in." } : {}) } }).s;
     },
     async models() {
       if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
       const bin = path();
       if (!bin) return [];
-      const out = await cliOutput(bin, ["models"], 30_000);
-      const list = (out ?? "")
-        .split("\n")
-        .map((l) => l.split("\t"))
-        .filter((c) => c.length >= 2 && /^[\w.-]+$/.test(c[0].trim()))
-        .map((c) => ({ id: c[0].trim(), name: c[1].trim(), vision: true }));
-      if (list.length) modelList = { at: Date.now(), list };
-      return list;
+      return (await fetchModels(bin)).list;
     },
     async run(t) {
       const bin = path();

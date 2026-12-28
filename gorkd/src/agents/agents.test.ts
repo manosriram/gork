@@ -176,6 +176,7 @@ describe("replies on agent CLIs", () => {
     }
     expect(s.agents.map((a: any) => [a.id, a.installed])).toEqual([["opencode", true], ["claude-code", true], ["agy", true]]);
     expect(s.models.find((m: any) => m.id === "claude-code:opus")?.provider).toBe("claude-code");
+    expect(s.models.find((m: any) => m.id === "claude-code:opus")?.name).toBe("Claude Opus 5.6");
     expect(s.models.find((m: any) => m.id === "agy:fake-2")?.name).toBe("Fake Two");
     expect(s.engine).toBe("opencode");
     expect((await fetch(`${base()}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ engine: "warp" }) })).status).toBe(400);

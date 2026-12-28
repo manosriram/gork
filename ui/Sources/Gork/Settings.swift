@@ -5,14 +5,23 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     @Published var settings: ModelSettings?
+    @Published var selectedSource: String?
     @Published var apiKey = ""
     @Published var pendingModel: ModelOption? // waiting for the user to confirm the switch
     @Published var status: String?
 
+    var stillChecking: Bool {
+        settings?.agents?.contains { $0.error == "Still checking…" } == true
+    }
+
     func load() async {
         do {
-            settings = try await API.get("api/settings")
-            status = settings?.modelsError
+            let loaded: ModelSettings = try await API.get("api/settings")
+            settings = loaded
+            if selectedSource == nil {
+                selectedSource = modelSource(loaded.model, fallback: loaded.provider)
+            }
+            status = loaded.modelsError
         } catch {
             status = "Can't reach gorkd: \(error.localizedDescription)"
         }
@@ -285,6 +294,13 @@ struct Segmented: View {
     }
 }
 
+/// Which provider or agent CLI owns a model id ("claude-code", "agy", or the fallback API provider).
+private func modelSource(_ model: String, fallback: String) -> String {
+    if model.hasPrefix("claude-code:") { return "claude-code" }
+    if model.hasPrefix("agy:") { return "agy" }
+    return fallback
+}
+
 /// The AI model Gork and its skills think with (gorkd's settings). Shown in Integrations.
 struct BrainSettings: View {
     @Environment(\.theme) private var t
@@ -293,40 +309,78 @@ struct BrainSettings: View {
     var body: some View {
         SettingsSection("Brain", "The AI model Gork and its skills think with.") {
             if let st = m.settings {
-                HStack(alignment: .top, spacing: 12) {
-                    Labeled("Provider") {
-                        Dropdown(options: st.providers.map { ($0.id, $0.name) }, selected: st.provider) { id in
-                            Task { await m.update(["provider": id], done: "Saved") }
-                        }
-                    }
-                    .frame(maxWidth: 220)
-                    Labeled("Default model") {
-                        Dropdown(options: st.models.map { ($0.id, $0.label) }, selected: st.model, placeholder: "No models available") { id in
-                            if id != st.model { m.pendingModel = st.models.first { $0.id == id } }
-                        }
-                    }
-                    .frame(maxWidth: 280)
-                    Labeled("Pictures") {
-                        Dropdown(options: [("auto", st.visionModel == true ? "Auto (model sees them)" : "Auto (text only)"), ("on", "Always send"), ("off", "Never send")], selected: st.vision ?? "auto") { id in
-                            Task { await m.update(["vision": id], done: id == "off" ? "Gork won't get pictures" : "Saved") }
-                        }
-                    }
-                    .frame(maxWidth: 200)
-                    Labeled("API key") {
-                        HStack(spacing: 10) {
-                            FieldBox {
-                                SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
-                                    .onSubmit { Task { await m.saveKey() } }
+                let source = m.selectedSource ?? modelSource(st.model, fallback: st.provider)
+                let isAPIProvider = st.providers.contains { $0.id == source }
+                let sourceOptions: [(String, String)] = st.providers.map { ($0.id, $0.name) } + (st.agents ?? []).filter { $0.id != "opencode" }.map { a in
+                    (a.id, a.ready ? a.name : "\(a.name) (\(a.installed ? "not ready" : "not installed"))")
+                }
+                let sourceModels = st.models.filter { isAPIProvider ? ($0.provider == nil || $0.provider == source) : $0.provider == source }
+                let selectedAgent = st.agents?.first { $0.id == source }
+                let modelPlaceholder: String = {
+                    if !sourceModels.isEmpty { return "Choose a model…" }
+                    if let selectedAgent, !selectedAgent.ready { return selectedAgent.summary }
+                    return "No models available"
+                }()
+
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Labeled("Provider / CLI") {
+                            Dropdown(options: sourceOptions, selected: source) { id in
+                                m.selectedSource = id
+                                if st.providers.contains(where: { $0.id == id }), id != st.provider {
+                                    Task { await m.update(["provider": id], done: "Saved") }
+                                }
                             }
-                            Button("Save key") { Task { await m.saveKey() } }
-                                .buttonStyle(PrimaryButton(height: 40))
-                                .disabled(m.apiKey.isEmpty)
                         }
+                        .frame(maxWidth: .infinity)
+                        Labeled("Default model") {
+                            Dropdown(options: sourceModels.map { ($0.id, $0.name) }, selected: st.model, placeholder: modelPlaceholder) { id in
+                                if id != st.model { m.pendingModel = sourceModels.first { $0.id == id } }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
                     }
+
+                    if let selectedAgent, !selectedAgent.ready {
+                        Text(selectedAgent.summary)
+                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.attentionText)
+                            .textSelection(.enabled)
+                    }
+
+                    HStack(alignment: .top, spacing: 12) {
+                        if isAPIProvider {
+                            Labeled("API key") {
+                                HStack(spacing: 10) {
+                                    FieldBox {
+                                        SecureField("", text: $m.apiKey, prompt: Text(st.hasApiKey ? "Saved — type to replace" : "Paste your OpenCode Go key").foregroundStyle(t.muted))
+                                            .onSubmit { Task { await m.saveKey() } }
+                                    }
+                                    Button("Save key") { Task { await m.saveKey() } }
+                                        .buttonStyle(PrimaryButton(height: 40))
+                                        .disabled(m.apiKey.isEmpty)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        Labeled("Pictures") {
+                            Dropdown(options: [("auto", st.visionModel == true ? "Auto (model sees them)" : "Auto (text only)"), ("on", "Always send"), ("off", "Never send")], selected: st.vision ?? "auto") { id in
+                                Task { await m.update(["vision": id], done: id == "off" ? "Gork won't get pictures" : "Saved") }
+                            }
+                        }
+                        .frame(width: 220)
+                    }
+                }
+            } else if m.status == nil {
+                HStack(spacing: 8) {
+                    Spinner(size: 12)
+                    Text("Loading models…").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
             }
             if let st = m.settings, let agents = st.agents, !agents.isEmpty {
-                AgentCLIs(agents: agents, engine: st.engine ?? "opencode") { engine in
+                let source = m.selectedSource ?? modelSource(st.model, fallback: st.provider)
+                AgentCLIs(agents: agents, engine: st.engine ?? "opencode", selectedSource: source, onSelect: { cliId in
+                    m.selectedSource = cliId == "opencode" ? st.provider : cliId
+                }) { engine in
                     Task { await m.update(["engine": engine], done: engine == "direct" ? "OpenCode Go models now run in Gork itself" : "OpenCode Go models now run on OpenCode") }
                 }
             }
@@ -335,30 +389,49 @@ struct BrainSettings: View {
                 .textSelection(.enabled)
         }
         .confirm($m.pendingModel, title: { "Switch to \($0.label)?" }, message: { modelSwitchWarning($0.label) }, action: "Switch", destructive: false) { model in
-            Task { await m.update(["model": model.id], done: "Now using \(model.name)") }
+            Task { await m.update(["model": model.id], done: "Now using \(model.label)") }
         }
-        .task { await m.load() }
+        .task {
+            await m.load()
+            while !Task.isCancelled && m.stillChecking {
+                try? await Task.sleep(for: .seconds(2))
+                await m.load()
+            }
+        }
     }
 }
 
 /// The agent CLIs on the server (OpenCode, Claude Code, Antigravity): whether each is ready, and where OpenCode Go
-/// models run. Claude Code's and Antigravity's models are in the model lists once they're ready.
+/// models run. Clicking a CLI selects it above so you can pick one of its models.
 struct AgentCLIs: View {
     @Environment(\.theme) private var t
     let agents: [AgentCLI]
     let engine: String
+    let selectedSource: String
+    let onSelect: (String) -> Void
     let setEngine: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Agent CLIs on the server").font(.ui(size: TextSize.label, weight: .semibold))
             ForEach(agents) { a in
-                HStack(spacing: 8) {
-                    Circle().fill(a.ready ? Theme.ok : a.installed ? Theme.attention : t.muted.opacity(0.5)).frame(width: 8, height: 8)
-                    Text(a.name).font(.ui(size: TextSize.meta, weight: .medium))
-                    Text(a.summary).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).textSelection(.enabled)
+                let isSelected = (a.id == "opencode" && selectedSource == "opencode-go") || selectedSource == a.id
+                Button { onSelect(a.id) } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(a.ready ? Theme.ok : a.installed ? Theme.attention : t.muted.opacity(0.5)).frame(width: 8, height: 8)
+                        Text(a.name).font(.ui(size: TextSize.meta, weight: isSelected ? .semibold : .medium))
+                        Text(a.summary).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
+                        Spacer()
+                        if isSelected {
+                            Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(t.accent)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(isSelected ? t.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
                 }
-                .help(a.ready ? "" : a.id == "opencode" ? "Install OpenCode on the server (opencode.ai)." : a.id == "claude-code" ? "Install Claude Code on the server and run `claude` once to sign in." : "Install Antigravity's CLI (agy) on the server and sign in.")
+                .buttonStyle(.plain).pointerCursor()
+                .help(a.ready ? "Select \(a.name) to choose from its models" : a.id == "opencode" ? "Install OpenCode on the server (opencode.ai)." : a.id == "claude-code" ? "Install Claude Code on the server and run `claude` once to sign in." : "Install Antigravity's CLI (agy) on the server and sign in.")
             }
             if agents.first(where: { $0.id == "opencode" })?.ready == true {
                 HStack(spacing: 8) {
@@ -366,6 +439,7 @@ struct AgentCLIs: View {
                         .toggleStyle(SwitchStyle()).accessibilityLabel("Run OpenCode Go models on OpenCode")
                     Text("Run OpenCode Go models on OpenCode").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 }
+                .padding(.top, 4)
                 .help("On: OpenCode runs them, with Gork's tools. Off: Gork calls OpenCode Go's API itself. Incognito chats always do.")
             }
         }

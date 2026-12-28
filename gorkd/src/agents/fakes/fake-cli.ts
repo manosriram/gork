@@ -56,9 +56,12 @@ const out = (o: object) => process.stdout.write(JSON.stringify(o) + "\n");
 
 // ---- claude ----
 function claude() {
-  const arg = (n: string) => argv[argv.indexOf(n) + 1];
-  const mcp = JSON.parse(arg("--mcp-config")).mcpServers.gork.url;
-  const session = argv.includes("--resume") ? arg("--resume") : `claude-${crypto.randomUUID().slice(0, 8)}`;
+  const arg = (n: string) => {
+    const i = argv.indexOf(n);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const mcp = arg("--mcp-config") ? JSON.parse(arg("--mcp-config")!).mcpServers.gork.url : "";
+  const session = argv.includes("--resume") ? arg("--resume")! : `claude-${crypto.randomUUID().slice(0, 8)}`;
   let n = 0;
   let reqs = 0;
   let stop = new AbortController();
@@ -66,7 +69,18 @@ function claude() {
   jsonLines(async (m) => {
     if (m.type === "control_request") {
       if (m.request.subtype === "interrupt") stop.abort();
-      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+      const response =
+        m.request.subtype === "initialize"
+          ? {
+              models: [
+                { value: "default", displayName: "Default" },
+                { value: "opus", displayName: "Opus 5.6" },
+                { value: "sonnet", displayName: "Sonnet 5.6" },
+                { value: "haiku", displayName: "Haiku 5.5" },
+              ],
+            }
+          : {};
+      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } });
       if (m.request.subtype === "initialize") out({ type: "system", subtype: "init", session_id: session, tools: [] });
       return;
     }

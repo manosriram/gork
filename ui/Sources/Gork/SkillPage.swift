@@ -8,6 +8,7 @@ final class SkillModel: ObservableObject {
     @Published var describing = false
     @Published var error: String?
     @Published var settings: ModelSettings?
+    @Published var modelsError: String?
     /// A new skill starts as a sentence, which Gork turns into the form.
     @Published var describingIt: Bool
     @Published var idea = ""
@@ -44,7 +45,19 @@ final class SkillModel: ObservableObject {
         do { fill(try await API.send("POST", "api/bots/draft", body: ["idea": idea])) } catch { self.error = error.localizedDescription }
     }
 
-    func loadModels() async { if settings == nil { settings = try? await API.get("api/settings") } }
+    func loadModels() async {
+        do {
+            let loaded: ModelSettings = try await API.get("api/settings")
+            settings = loaded
+            modelsError = nil
+            while !Task.isCancelled, settings?.agents?.contains(where: { $0.error == "Still checking…" }) == true {
+                try? await Task.sleep(for: .seconds(2))
+                if let refreshed: ModelSettings = try? await API.get("api/settings") { settings = refreshed }
+            }
+        } catch {
+            if settings == nil { modelsError = error.localizedDescription }
+        }
+    }
 
     /// Set when a skill is being moved to a different model.
     var switchWarning: String? {
@@ -276,6 +289,8 @@ struct SkillPage: View {
                     if let st = model.settings {
                         let name = st.models.first { $0.id == st.model }?.label ?? st.model
                         Dropdown(options: [("", master ? "Default (\(name))" : "Same as Gork (\(name))")] + st.models.map { ($0.id, $0.label) }, selected: model.draft.model ?? "") { model.draft.model = $0.isEmpty ? nil : $0 }
+                    } else if let err = model.modelsError {
+                        Text(err).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).frame(height: 30, alignment: .leading)
                     } else {
                         Spinner(size: 12).frame(height: 30)
                     }

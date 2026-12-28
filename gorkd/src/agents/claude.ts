@@ -36,6 +36,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
   const procs = new Map<string, Proc>();
   const path = () => opts.bin ?? findCli("claude", "GORK_CLAUDE_PATH");
   let status: { at: number; s: EngineStatus } | undefined;
+  let modelList: { at: number; list: EngineModel[] } | undefined;
 
   const send = (p: Proc, o: object) => {
     if (p.dead) return;
@@ -90,8 +91,42 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       p.pending.clear();
       if (p.turn) finish(p, { error: signInHint(p.stderr()) ?? `Claude Code stopped unexpectedly${p.stderr() ? `: ${p.stderr().split("\n").slice(-3).join(" ").slice(0, 300)}` : ""}` });
     });
-    p.ready = control(p, { subtype: "initialize" }).then(() => {});
+    p.ready = control(p, { subtype: "initialize" }).then((r) => {
+      const list = parseClaudeModels(r?.models);
+      if (list.length) modelList = { at: Date.now(), list };
+    });
     return p;
+  }
+
+  async function fetchModels(bin: string): Promise<EngineModel[]> {
+    let child: Subprocess<"pipe", "pipe", "pipe"> | undefined;
+    try {
+      child = Bun.spawn(
+        [bin, "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--setting-sources", ""],
+        { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: cleanEnv({ CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }) },
+      );
+      child.stdin.write(JSON.stringify({ type: "control_request", request_id: "gork-models", request: { subtype: "initialize" } }) + "\n");
+      child.stdin.flush();
+      const timer = setTimeout(() => child && stop(child, 500), 10_000);
+      try {
+        for await (const line of lines(child.stdout)) {
+          let m: any;
+          try {
+            m = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (m.type === "control_response" && m.response?.request_id === "gork-models") {
+            return parseClaudeModels(m.response?.response?.models);
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {} finally {
+      if (child) stop(child, 500);
+    }
+    return [];
   }
 
   function finish(p: Proc, r: AgentResult) {
@@ -205,6 +240,14 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Run `claude` once on the server and sign in." } : {}) } }).s;
     },
     async models() {
+      if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
+      const bin = path();
+      if (!bin) return CLAUDE_MODELS;
+      const list = await fetchModels(bin);
+      if (list.length) {
+        modelList = { at: Date.now(), list };
+        return list;
+      }
       return CLAUDE_MODELS;
     },
     async run(t) {
@@ -251,6 +294,21 @@ function todos(input: any): PlanStep[] | null {
   const list = Array.isArray(input?.todos) ? input.todos : null;
   if (!list) return null;
   return list.slice(0, 12).map((x: any) => ({ title: String(x?.content ?? x?.activeForm ?? "").slice(0, 80), status: x?.status === "completed" ? "done" : x?.status === "in_progress" ? "doing" : "pending" })).filter((x: PlanStep) => x.title);
+}
+
+function parseClaudeModels(raw: unknown): EngineModel[] {
+  if (!Array.isArray(raw)) return [];
+  const out: EngineModel[] = [];
+  const seen = new Set<string>();
+  for (const m of raw) {
+    const id = typeof m?.value === "string" ? m.value.trim() : "";
+    if (!id || id === "default" || seen.has(id)) continue;
+    seen.add(id);
+    const label = typeof m?.displayName === "string" && m.displayName.trim() ? m.displayName.trim() : id;
+    const name = /^claude\b/i.test(label) ? label : `Claude ${label}`;
+    out.push({ id, name, vision: true });
+  }
+  return out;
 }
 
 function signInHint(text: string | undefined): string | undefined {
