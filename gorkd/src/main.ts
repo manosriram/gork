@@ -394,6 +394,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
       },
 
       "/api/conversations/:id": {
+        // One chat as the list shows it; also a helper's or an incognito one.
+        GET: (req) => {
+          const id = Number(req.params.id), c = id ? db.recentConversations(1, { id })[0] : undefined;
+          return c ? json({ ...c, ...jobOf(db, c), incognito: !!db.conversation(id)!.incognito }) : bad("Unknown conversation", 404);
+        },
         PATCH: async (req) => {
           const id = Number(req.params.id);
           if (!db.conversation(id)) return bad("Unknown conversation", 404);

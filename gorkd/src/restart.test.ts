@@ -155,3 +155,21 @@ test("complete() asks once without tools, forgets the session, and passes errors
   expect(tools).toBeUndefined();
   expect(complete(scripted(async function* () { throw new Error("no credit"); }), "m", "a", "b")).rejects.toThrow("no credit");
 });
+
+test("a skill that breaks off part-way isn't passed on as an answer", async () => {
+  const db = openDb(":memory:", { starters: true });
+  const convo = db.createConversation("gork", "Check");
+  const engine = scripted(async function* (_c, m) {
+    if (String(m[0].content).startsWith("You are Homelab")) { yield { text: "First the disks." }; throw new Error("The CLI crashed."); }
+    yield { text: "Homelab broke off." };
+  });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, engine });
+  try {
+    await (await fetch(`${srv.url}api/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "@Homelab check everything" }) })).text();
+    const last = db.messages(convo.id).at(-1)!;
+    expect(last.content).toBe("Homelab broke off.");
+    expect(last.delegations![0].result).toBe("Error: The CLI crashed. It had got this far:\n\nFirst the disks.");
+  } finally {
+    srv.stop(true);
+  }
+});

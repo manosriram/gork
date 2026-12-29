@@ -592,8 +592,9 @@ async function delegate(o: TurnOpts, call: ToolCall, bots: Bot[], thisTurn: Dele
       if (e.plan) o.send({ plan: e.plan });
     },
   });
-  d.result = sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
-  o.send({ delegate: { ...d, status: sub.message ? "done" : "error" } });
+  // Half an answer isn't one: say that it broke off, with what there is.
+  d.result = sub.error && sub.message?.content ? `Error: ${sub.error} It had got this far:\n\n${sub.message.content}` : sub.message?.content || `Error: ${sub.error ?? "no answer"}`;
+  o.send({ delegate: { ...d, status: sub.message && !sub.error ? "done" : "error" } });
   return { result: d.result, delegation: d, files: sub.message?.files };
 }
 

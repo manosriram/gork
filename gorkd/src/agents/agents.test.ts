@@ -115,6 +115,11 @@ describe("replies on agent CLIs", () => {
       const session = db.agentSession(c);
       expect(session?.engine).toBe(engine);
 
+      // A second chat beside the first one: agy calls its tool server "gork_1a2b3c4d" there.
+      const second = await ask(chat(), 'call:remember {"fact":"The user likes elm trees."}');
+      expect(second.text).toMatch(/^tool said: Saved as/);
+      expect(second.steps.map((s) => s.label).filter((l) => !/Remember|Saved/i.test(l))).toEqual([]);
+
       const again = await ask(c, "hello");
       expect(again.text).toBe(`turn 2 of ${session!.id}: hello`);
       expect(db.messages(c).filter((m) => m.role === "assistant").at(-1)?.content).toBe(again.text);

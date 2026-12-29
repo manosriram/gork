@@ -97,7 +97,7 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
       const options: any[] = m.params?.options ?? [];
       const pick = (kind: RegExp) => options.find((o) => kind.test(String(o.kind)))?.optionId;
       const call = m.params?.toolCall ?? {};
-      const ours = call.name === "call_mcp_tool" && (call.args?.ServerName ?? call.rawInput?.ServerName) === "gork";
+      const ours = call.name === "call_mcp_tool" && isGork(call.args?.ServerName ?? call.rawInput?.ServerName);
       let allow = false;
       if (ours) allow = true; // Gork's tools ask for themselves
       else if (run?.t.native) {
@@ -125,7 +125,7 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
         const name = String(u.name ?? run.tools.get(u.toolCallId) ?? "");
         const input = u.args ?? u.rawInput;
         // Gork's own tools show as Gork's steps; agy also reads its MCP tool schemas from disk first, which is plumbing.
-        if ((name === "call_mcp_tool" && input?.ServerName === "gork") || /antigravity-cli\/mcp\//.test(JSON.stringify(input ?? u.locations ?? u.title ?? ""))) {
+        if ((name === "call_mcp_tool" && isGork(input?.ServerName)) || /antigravity-cli\/mcp\//.test(JSON.stringify(input ?? u.locations ?? u.title ?? ""))) {
           run.tools.set(u.toolCallId, "");
           run.hidden.add(u.toolCallId);
           return;
@@ -266,6 +266,9 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
     },
   };
 }
+
+/** Gork's tool server by the name agy gives it: "gork", and "gork_08054fb1" for each further chat in the same process. */
+const isGork = (server: unknown) => /^gork(_[0-9a-f]{4,32})?$/.test(String(server ?? ""));
 
 function authHint(e: any): string | undefined {
   const text = `${e?.message ?? ""} ${JSON.stringify(e?.data ?? "")}`;

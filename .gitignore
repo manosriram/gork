@@ -13,3 +13,5 @@ gorkd/node_modules/
 
 # personal notes
 ToFix.md
+web/node_modules/
+web/dist/

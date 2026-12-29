@@ -54,3 +54,10 @@ test("a sign-in finished on another device: the pasted address must carry its co
   expect(await paste("http://127.0.0.1:7777/api/google/callback?error=access_denied")).toBe("You cancelled the sign-in.");
   expect(await paste("http://127.0.0.1:7777/api/google/callback?state=x&code=y")).not.toContain("isn't the address"); // an unknown state, refused by the sign-in itself
 });
+
+test("one chat can be asked for by its id, an incognito one too", async () => {
+  const c = db.createConversation("mail", "Secret", true);
+  expect(await (await at(`/api/conversations/${c.id}`)).json()).toMatchObject({ id: c.id, title: "Secret", incognito: true, state: "done", helpers: [] });
+  expect((await at("/api/conversations/9999")).status).toBe(404);
+  expect((await at("/api/conversations/x")).status).toBe(404);
+});

@@ -111,7 +111,7 @@ function claude() {
 
 // ---- agy acp ----
 function acp() {
-  const sessions = new Map<string, { mcp: string; n: number; system: string; stop?: AbortController }>();
+  const sessions = new Map<string, { mcp: string; server: string; n: number; system: string; stop?: AbortController }>();
   let reqs = 1000;
   const pending = new Map<number, (r: any) => void>();
   const sandbox = argv.includes("--sandbox");
@@ -124,7 +124,8 @@ function acp() {
         return reply(m.id, { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, mcpCapabilities: { http: true } } });
       case "session/new": {
         const id = `agy-${sandbox ? "sb" : "open"}-${crypto.randomUUID().slice(0, 8)}`;
-        sessions.set(id, { mcp: p.mcpServers?.[0]?.url, n: 0, system: p._meta?.antigravity?.systemPrompt?.append ?? "" });
+        // Like agy: the first chat's tool server keeps its name, later ones get a suffix.
+        sessions.set(id, { server: sessions.size ? `gork_${crypto.randomUUID().slice(0, 8)}` : "gork", mcp: p.mcpServers?.[0]?.url, n: 0, system: p._meta?.antigravity?.systemPrompt?.append ?? "" });
         return reply(m.id, { sessionId: id, models: { currentModelId: "fake-1" } });
       }
       case "session/load":
@@ -139,7 +140,16 @@ function acp() {
         s.stop = new AbortController();
         const update = (u: object) => out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: p.sessionId, update: u } });
         const prompt = p.prompt.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n") + (p.prompt.some((c: any) => c.type === "image") ? " [image]" : "");
-        if (prompt.includes("call:")) update({ sessionUpdate: "tool_call", toolCallId: "mcp1", name: "call_mcp_tool", title: "MCP", args: { ServerName: "gork", ToolName: "x" }, status: "pending" });
+        const permission = (toolCall: object) =>
+          new Promise<any>((resolve) => {
+            pending.set(++reqs, resolve);
+            out({ jsonrpc: "2.0", id: reqs, method: "session/request_permission", params: { sessionId: p.sessionId, toolCall, options: [{ optionId: "yes", kind: "allow_once", name: "Allow" }, { optionId: "no", kind: "reject_once", name: "Deny" }] } });
+          }).then((r) => r?.outcome?.optionId === "yes");
+        if (prompt.includes("call:")) {
+          const mcp = { toolCallId: "mcp1", name: "call_mcp_tool", title: "MCP", args: { ServerName: s.server, ToolName: "x" }, status: "pending" };
+          update({ sessionUpdate: "tool_call", ...mcp });
+          if (!(await permission(mcp))) return reply(m.id, { stopReason: "end_turn" });
+        }
         await act(prompt, {
           mcp: s.mcp,
           session: p.sessionId,
@@ -148,12 +158,7 @@ function acp() {
           text: (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } }),
           ask: async (command) => {
             update({ sessionUpdate: "tool_call", toolCallId: "t1", name: "run_command", title: "Run command", rawInput: { command }, status: "pending" });
-            const id = ++reqs;
-            const r = await new Promise<any>((resolve) => {
-              pending.set(id, resolve);
-              out({ jsonrpc: "2.0", id, method: "session/request_permission", params: { sessionId: p.sessionId, toolCall: { toolCallId: "t1", name: "run_command", title: "Run command", rawInput: { command } }, options: [{ optionId: "yes", kind: "allow_once", name: "Allow" }, { optionId: "no", kind: "reject_once", name: "Deny" }] } });
-            });
-            const ok = r?.outcome?.optionId === "yes";
+            const ok = await permission({ toolCallId: "t1", name: "run_command", title: "Run command", rawInput: { command } });
             update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: ok ? "completed" : "failed" });
             return ok;
           },

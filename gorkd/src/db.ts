@@ -361,9 +361,9 @@ export function openDb(path: string, { starters = false } = {}) {
     /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
      *  A chat Gork handed work to is left out: it shows as one of its parent's helpers instead (bot, chat and title).
      *  q keeps chats whose title or messages hold it; bot keeps that bot's chats and the ones it helped with. */
-    recentConversations: (limit: number, filter: { q?: string; bot?: string } = {}) => {
-      const where = [`c.incognito = 0`, `c.parent_id IS NULL`];
-      const args: (string | number)[] = [];
+    recentConversations: (limit: number, filter: { q?: string; bot?: string; id?: number /* just this one, whatever it is */ } = {}) => {
+      const where = filter.id ? [`c.id = ?`] : [`c.incognito = 0`, `c.parent_id IS NULL`];
+      const args: (string | number)[] = filter.id ? [filter.id] : [];
       if (filter.q) {
         const like = `%${filter.q.replace(/[\\%_]/g, (x) => "\\" + x)}%`;
         const words = /^[\p{L}\p{N}\s]+$/u.test(filter.q) ? (filter.q.match(/[\p{L}\p{N}]+/gu) ?? []) : [];
