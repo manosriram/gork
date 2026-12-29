@@ -5,7 +5,7 @@ import { events } from "./tasks";
 import { realDay } from "./everyday";
 import { secrets } from "./secrets";
 
-// ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to gorkd) and Calendar tools. Drive is in gdrive.ts. ----
+// ---- Google sign-in (OAuth for a desktop app, PKCE, loopback redirect to the server) and Calendar tools. Drive is in gdrive.ts. ----
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -44,11 +44,11 @@ export async function setGoogleClient(body: Record<string, unknown>): Promise<st
   return null;
 }
 
-// Sign-ins in progress: state → PKCE verifier. ponytail: in memory, a gorkd restart mid-sign-in means clicking Connect again.
+// Sign-ins in progress: state → PKCE verifier. ponytail: in memory, a server restart mid-sign-in means clicking Connect again.
 const flows = new Map<string, { verifier: string; redirect: string; at: number }>();
 const b64url = (b: ArrayBuffer | Uint8Array) => Buffer.from(b as Uint8Array).toString("base64url");
 
-/** The Google URL the app opens in the browser. Google sends the user back to gorkd's /api/google/callback. */
+/** The Google URL the app opens in the browser. Google sends the user back to the server's /api/google/callback. */
 export async function startGoogleSignIn(redirect: string): Promise<string> {
   const client = await googleClient();
   if (!client) throw new Error("Add your Google client ID and secret first");

@@ -27,7 +27,7 @@ object Camera {
         Intent(if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri(ctx, file))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            // shortcut: recording stops near gorkd's 20 MB file limit (seconds, not minutes), raise both for longer videos.
+            // shortcut: recording stops near the server's 20 MB file limit (seconds, not minutes), raise both for longer videos.
             .apply { if (video) putExtra(MediaStore.EXTRA_SIZE_LIMIT, 19L * 1024 * 1024) }
 
     /** Keeps a shot that couldn't be uploaded: the camera app saved it only for Gork. */

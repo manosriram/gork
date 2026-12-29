@@ -1,4 +1,4 @@
-// ---- Remote access over Tailscale: gorkd also listens on this machine's tailnet address, and lets in only
+// ---- Remote access over Tailscale: the server also listens on this machine's tailnet address, and lets in only
 // devices that belong to the same Tailscale user as this machine (checked per caller with `tailscale whois`). ----
 
 export type Tailnet = { ip: string; userId: number; login: string };
@@ -38,7 +38,7 @@ const isLoopback = (ip: string) => ip === "127.0.0.1" || ip === "::1" || ip.star
 const seen = new Map<string, { userId: number | null; at: number }>();
 const inflight = new Map<string, Promise<number | null>>();
 
-/** Whether a caller may use gorkd: this machine itself, or a tailnet device owned by the same user. */
+/** Whether a caller may use the server: this machine itself, or a tailnet device owned by the same user. */
 export async function allowed(self: Tailnet | null, rawIp: string | undefined): Promise<boolean> {
   if (!rawIp) return false;
   const ip = rawIp.replace(/^::ffff:/, "");

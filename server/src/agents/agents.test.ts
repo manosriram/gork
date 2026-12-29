@@ -9,7 +9,7 @@ import { attach, dropToken, handleMcp, setMcpBase, tokenFor } from "./mcpserve";
 import { opencodeEngine } from "./opencode";
 import { engineFor, parseModel, setupEngines, shutdownEngines } from "./registry";
 
-// The three engines, each driven through a real gorkd (createServer) against fake-cli.ts, which speaks the CLI's protocol
+// The three engines, each driven through a real server (createServer) against fake-cli.ts, which speaks the CLI's protocol
 // and calls Gork's tools back over MCP the way the real CLIs do.
 
 const FAKE = join(import.meta.dir, "fakes", "fake-cli.ts");

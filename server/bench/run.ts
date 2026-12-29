@@ -41,7 +41,7 @@ const db = openDb(dbPath, { starters: true });
 if (model) db.setSetting("model", model);
 log(`model: ${db.getSetting("model") ?? "(provider default)"}`);
 const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
-warmUp(db); // what gorkd does at startup
+warmUp(db); // what the server does at startup
 await Bun.sleep(1500);
 events.on((e: any) => e.type === "approval" && approvals.answer(e.approval.id, false));
 const url = (p: string) => new URL(p, server.url).href;

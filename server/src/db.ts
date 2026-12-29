@@ -179,7 +179,7 @@ export function validateBot(body: any, partial: boolean): string | Partial<BotIn
   return out;
 }
 
-/** `starters`: also add the starter bots (tests and the benchmark). gorkd itself never does: the user's bots are
+/** `starters`: also add the starter bots (tests and the benchmark). The server itself never does: the user's bots are
  *  what's in the database, even none, and a deleted bot stays deleted. */
 export function openDb(path: string, { starters = false } = {}) {
   const db = new Database(path, { create: true, strict: true });

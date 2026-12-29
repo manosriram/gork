@@ -21,7 +21,7 @@ import android.telephony.SmsManager
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Answers gorkd's phone_request events: texts, notifications, contacts, calendars, sending SMS, OTPs. */
+/** Answers the server's phone_request events: texts, notifications, contacts, calendars, sending SMS, OTPs. */
 object PhoneBridge {
     fun handle(c: Context, op: String, a: JSONObject): Any = when (op) {
         "messages" -> messages(c, a.optLong("since"), a.optString("query"), a.optString("from"), a.optInt("limit", 30))
@@ -186,7 +186,7 @@ object PhoneBridge {
         return out
     }
 
-    /** One file's bytes, base64, for gorkd to keep. */
+    /** One file's bytes, base64, for the server to keep. */
     private fun fileGet(c: Context, id: Long, max: Long): JSONObject {
         needFiles()
         val uri = ContentUris.withAppendedId(FILES, id)

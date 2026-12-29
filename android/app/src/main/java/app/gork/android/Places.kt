@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Location reminders: "remind me to buy milk when I'm near DMart". Play services geofences do the watching (cheap on
- * battery, the phone notifies even when gorkd is away). Saved places ("Home", "Store") and reminders live in prefs, since
+ * battery, the phone notifies even when the server is away). Saved places ("Home", "Store") and reminders live in prefs, since
  * Android drops geofences on reboot and BootReceiver puts them back. One-shot: a reminder is gone once it fires.
  */
 object Places {

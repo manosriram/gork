@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL
 
-// Photos a bot found in Immich (gorkd serves them at /api/photos/:id): square thumbnails, three to a row.
+// Photos a bot found in Immich (the server serves them at /api/photos/:id): square thumbnails, three to a row.
 
 private val thumbs = LruCache<String, ImageBitmap>(90)
 

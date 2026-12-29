@@ -54,7 +54,7 @@ export function check(e: Engine, force = false): Promise<CliHealth> {
   return job;
 }
 
-/** The command that signs a CLI in as the user gorkd runs as: on a server that's usually not the one you log in as. */
+/** The command that signs a CLI in as the user Gork runs as: on a homelab box that's usually not the one you log in as. */
 export function signInCommand(id: Engine["id"], user = userInfo().username, home = homedir()): string | null {
   const cmd = { "claude-code": "claude auth login", agy: "agy login --no-browser", opencode: null }[id];
   if (!cmd) return null;

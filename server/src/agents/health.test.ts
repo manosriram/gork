@@ -38,7 +38,7 @@ test("a message is refused only for a CLI that's missing or signed out, not for 
   expect(await engineProblem(e)).toBeNull();
 });
 
-test("the sign-in command runs as gorkd's own user", () => {
+test("the sign-in command runs as the server's own user", () => {
   expect(signInCommand("claude-code", "sam", "/home/sam")).toBe("claude auth login");
   expect(signInCommand("agy", "gork", "/opt/gork")).toBe("sudo -u gork -H /opt/gork/.local/bin/agy login --no-browser");
   expect(signInCommand("opencode")).toBeNull();

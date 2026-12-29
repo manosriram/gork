@@ -388,7 +388,7 @@ test("firstJson finds the object in a wrapped answer, and nothing in a broken on
   expect(firstJson("[1, 2]")).toBeNull();
 });
 
-test("gorkd never adds starter bots: a deleted one stays deleted, and a new database has only Gork", () => {
+test("the server never adds starter bots: a deleted one stays deleted, and a new database has only Gork", () => {
   const path = `${tmpdir()}/gork-nostart-${Date.now()}.db`;
   expect(openDb(path).bots().map((b) => b.id)).toEqual(["gork"]);
   const seeded = `${tmpdir()}/gork-seeded-${Date.now()}.db`;

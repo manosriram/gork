@@ -1,12 +1,12 @@
 {
-  "name": "gorkd",
+  "name": "gork",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/main.ts",
     "start": "bun src/main.ts",
     "test": "bun test",
-    "build": "bun build --compile src/main.ts --outfile dist/gorkd"
+    "build": "bun build --compile src/main.ts --outfile dist/gork"
   },
   "dependencies": {
     "imapflow": "^2.12.2",

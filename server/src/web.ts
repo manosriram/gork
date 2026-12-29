@@ -51,7 +51,7 @@ export async function htmlToText(html: string): Promise<{ title: string; text: s
   return { title: decode(title).trim(), text };
 }
 
-// Pages on this machine or the local network are off limits: a page could otherwise send a bot to gorkd itself.
+// Pages on this machine or the local network are off limits: a page could otherwise send a bot to the server itself.
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i;
 
 export const webTools = (hasKey: boolean): Tool[] => [

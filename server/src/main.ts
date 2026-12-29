@@ -66,7 +66,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status });
 const bad = (error: string, status = 400) => json({ error }, status);
 
 // Shared by every listener (local and tailnet), so Stop works whichever one started the reply.
-let remote: { url: string; owner: string } | null = null; // set when gorkd also listens on the tailnet
+let remote: { url: string; owner: string } | null = null; // set when the server also listens on the tailnet
 
 type Guard = (ip: string | undefined) => Promise<boolean>;
 /** Wraps every route handler: callers the guard or gate.ts rejects get a 403. */
@@ -109,7 +109,7 @@ export function eraseChat(db: Db, id: number, ordinary = false) {
 
 export function createServer(db: Db, opts: { hostname: string; port: number; engine?: Engine /* runs every model (tests) */; scheduler?: boolean; guard?: Guard }) {
   setupEngines({ apiKey: getApiKey });
-  if (!opts.guard) approvals.restore(db); // what was waiting for the user when gorkd stopped
+  if (!opts.guard) approvals.restore(db); // what was waiting for the user when the server stopped
   const own = opts.engine;
   /** One question to the default model: drafts for the editors. Throws with a reason for the user. */
   const write = async (system: string, prompt: string, signal: AbortSignal) => {
@@ -642,7 +642,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
         DELETE: async (req) => ((await removeMailAccount(db, decodeURIComponent(req.params.id))) ? json({ ok: true }) : bad("No such account", 404)),
       },
 
-      // Payment cards. Only the label, brand, last 4 and expiry ever leave gorkd; the rest is sealed (payments.ts).
+      // Payment cards. Only the label, brand, last 4 and expiry ever leave the server; the rest is sealed (payments.ts).
       "/api/cards": {
         GET: () => json(db.cards().map((c) => ({ ...c, handle: handle(c) }))),
         POST: async (req) => {
@@ -928,7 +928,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
               apiKey = undefined;
               void clisHealth(true).then(() => events.emit({ type: "integrations_changed" }));
             } catch {
-              return bad("Couldn't save the key. Set GORK_API_KEY in gorkd's environment instead.", 500);
+              return bad("Couldn't save the key. Set GORK_API_KEY in Gork's environment instead.", 500);
             }
           }
           return json({ ok: true });
@@ -974,7 +974,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
       },
 
       "/api/remote": {
-        // Whether gorkd is reachable from your other devices, and at which address.
+        // Whether the server is reachable from your other devices, and at which address.
         GET: () => json({ ...(remote ? { enabled: true, ...remote } : { enabled: false }), host: hostname().split(".")[0] }),
       },
 
@@ -1007,14 +1007,14 @@ if (import.meta.main) {
   const port = Number(process.env.GORK_PORT ?? 7777);
   browserConfig.blockPort = port; // a web page open in Gork's own Chrome must not get to press Approve here
   const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
-  console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
+  console.log(`Gork ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   warmUp(db);
   // Incognito chats the app couldn't erase (killed, or offline when closed) go once nothing's been said for half an hour.
   const sweep = () => { for (const id of db.idleIncognito(30 * 60_000)) if (!running.has(id)) eraseChat(db, id); };
   sweep();
   setInterval(sweep, 5 * 60_000);
   // Also listen on the tailnet (unless GORK_REMOTE=0), letting in only devices of this machine's Tailscale user.
-  // Tailscale may start after gorkd (a laptop logging in), so keep looking until it's there.
+  // Tailscale may start after the server (a laptop logging in), so keep looking until it's there.
   let said = "";
   const say = (line: string) => void (line !== said && console.log((said = line)));
   const listenOnTailnet = async () => {
@@ -1023,7 +1023,7 @@ if (import.meta.main) {
       try {
         const r = createServer(db, { hostname: self.ip, port, scheduler: false, guard: (ip) => allowed(self, ip) });
         remote = { url: r.url.origin, owner: self.login };
-        return say(`gorkd on your tailnet at ${r.url} (only ${self.login}'s devices)`);
+        return say(`Gork on your tailnet at ${r.url} (only ${self.login}'s devices)`);
       } catch (e) {
         say(`Not listening on the tailnet yet: ${(e as Error).message}`);
       }

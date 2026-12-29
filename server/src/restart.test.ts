@@ -20,9 +20,9 @@ test("after a restart a yes/no that was waiting is shown as interrupted, in the 
   expect(db.savedApprovals()).toHaveLength(1);
   const saved = db.savedApprovals()[0] as object;
   approvals.answer(approval.id, false);
-  db.saveApproval(approval.id, saved); // as if gorkd died before the answer
+  db.saveApproval(approval.id, saved); // as if the server died before the answer
 
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false }); // gorkd starts again
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false }); // the server starts again
   try {
     const last = db.messages(root.id).at(-1)!;
     expect(last).toMatchObject({ role: "assistant", content: "", stopped: true });

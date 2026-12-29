@@ -1,4 +1,4 @@
-// What gorkd's API sends (gorkd/src/main.ts), as far as this page uses it.
+// What the server's API sends (server/src/main.ts), as far as this page uses it.
 
 export type JobState = "waiting" | "working" | "done" | "failed";
 export type PlanStep = { title: string; status: "pending" | "doing" | "done" };

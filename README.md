@@ -32,7 +32,7 @@ What bots can do:
 
 | | |
 |---|---|
-| `gorkd/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
+| `server/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
 | `web/` | The web page (Vue + Tailwind), light and dark, for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
@@ -52,7 +52,7 @@ On a Mac (a launchd service, for your user):
 curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 ```
 
-It installs Bun and gorkd with its web page, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+It installs Bun and the server with its web page, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
 
 **Open it** at `http://localhost:7777` on the server. With [Tailscale](https://tailscale.com) on, your other devices reach it at `http://<server>:7777`; only devices of your own Tailscale account get in. For HTTPS (browser notifications need it), put `tailscale serve` in front. If you give Gork a name of your own, add it to `GORK_HOSTS`.
 
@@ -62,9 +62,9 @@ It installs Bun and gorkd with its web page, and adds the service if there isn't
 
 ## Claude Code, Antigravity and OpenCode
 
-Every reply runs on an agent CLI installed on the server, the way [T3 Code](https://github.com/pingdotgg/t3code) runs them. They keep Gork's tools: gorkd serves them to the CLI over MCP on a loopback-only address, so mail, calendar, browser, memory and approvals work the same on each. You need at least one.
+Every reply runs on an agent CLI installed on the server, the way [T3 Code](https://github.com/pingdotgg/t3code) runs them. They keep Gork's tools: the server serves them to the CLI over MCP on a loopback-only address, so mail, calendar, browser, memory and approvals work the same on each. You need at least one.
 
-| CLI | Signing in | Models | How gorkd talks to it |
+| CLI | Signing in | Models | How the server talks to it |
 |---|---|---|---|
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude auth login` | `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` and more | `claude` in stream-json mode |
 | Antigravity | `agy login --no-browser` | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
@@ -75,20 +75,20 @@ Every reply runs on an agent CLI installed on the server, the way [T3 Code](http
 - **Incognito** jobs always run on OpenCode Go, and OpenCode's session is deleted with them.
 - **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered, and an interrupted repeat runs again.
 - **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
-- **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. gorkd looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
+- **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. The server looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
 
 ## Run from source
 
 Needs [Bun](https://bun.sh).
 
 ```sh
-(cd gorkd && bun install)   # once
-make run        # build the web page and start gorkd, on http://localhost:7777
-make daemon     # gorkd alone, restarted on changes; `cd web && bun run dev` beside it reloads the page live
+(cd server && bun install)   # once
+make run        # build the web page and start the server, on http://localhost:7777
+make daemon     # the server alone, restarted on changes; `cd web && bun run dev` beside it reloads the page live
 make apk        # signed Android APK at android/build/gork.apk
-make deploy     # run gorkd and its web page on the homelab as a systemd service
-make test       # gorkd's and the web page's tests
-make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in gorkd/bench/results/
+make deploy     # run the server and its web page on the homelab as a systemd service
+make test       # the server's and the web page's tests
+make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in server/bench/results/
 ```
 
 Then sign in to an agent CLI, or add an OpenCode Go key, in Settings & CLIs.

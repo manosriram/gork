@@ -1,4 +1,4 @@
-// 16×16 line icons. Skills pick theirs by the names in gorkd's ICONS.
+// 16×16 line icons. Skills pick theirs by the names in the server's ICONS.
 export const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
   repeat: '<path d="M3 7V6a2 2 0 0 1 2-2h8M11 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H3M5 14l-2-2 2-2"/>',
@@ -47,5 +47,5 @@ export const ICONS = {
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICONS;
-/** A skill's icon, by the name gorkd gave it. */
+/** A skill's icon, by the name the server gave it. */
 export const iconOf = (b?: { icon?: string }): IconName => (b?.icon && Object.hasOwn(ICONS, b.icon) ? (b.icon as IconName) : "spark");

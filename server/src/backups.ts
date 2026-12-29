@@ -28,7 +28,7 @@ async function call(cfg: { url: string; auth?: string }, method: string, body: u
     headers: { "Content-Type": "application/json", ...(cfg.auth ? { Authorization: cfg.auth } : {}) },
     body: JSON.stringify(body),
   });
-  if (res.status === 401 || res.status === 403) throw new Error("Backrest asked for a login. Add its username and password to gorkd's secrets as backrest-user and backrest-pass.");
+  if (res.status === 401 || res.status === 403) throw new Error("Backrest asked for a login. Add its username and password to Gork's secrets as backrest-user and backrest-pass.");
   if (!res.ok) throw new Error(`Backrest answered ${res.status}`);
   return res.json();
 }

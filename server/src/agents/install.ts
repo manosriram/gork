@@ -6,7 +6,7 @@ import { engine } from "./registry";
 import type { Engine } from "./types";
 
 // ---- Installing an agent CLI on the server, with its maker's own script ----
-// It goes into the home folder of the user gorkd runs as, where findCli looks: ~/.local/bin, or ~/.opencode/bin.
+// It goes into the home folder of the user the server runs as, where findCli looks: ~/.local/bin, or ~/.opencode/bin.
 
 export const INSTALLERS: Record<Engine["id"], { url: string; args: string[] }> = {
   "claude-code": { url: "https://claude.ai/install.sh", args: [] },

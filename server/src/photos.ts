@@ -3,7 +3,7 @@ import type { Tool, ToolCall } from "./types";
 import { secrets } from "./secrets";
 
 // ---- Immich photos: find photos by person, what's in them, and date. The apps show what's found as thumbnails
-// under the reply, loaded through gorkd (/api/photos/:id) so the Immich key never leaves the server. ----
+// under the reply, loaded through the server (/api/photos/:id) so the Immich key never leaves the server. ----
 
 /** Immich's address and API key: env first (local runs), else the secrets store ("immich-url", "immich-key"). */
 export async function immich(): Promise<{ url: string; key: string } | null> {
@@ -88,7 +88,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export async function runPhotosTool(call: ToolCall): Promise<{ result: string; files: FileRef[] }> {
   const fail = (m: string) => ({ result: `Error: ${m}`, files: [] });
   const cfg = await immich();
-  if (!cfg) return fail("Immich isn't set up on gorkd (no address or API key).");
+  if (!cfg) return fail("Immich isn't set up on Gork's server (no address or API key).");
   let a: { people?: unknown; only?: unknown; query?: unknown; taken_after?: unknown; taken_before?: unknown; limit?: unknown };
   try {
     a = JSON.parse(call.arguments || "{}");

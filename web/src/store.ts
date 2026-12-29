@@ -2,7 +2,7 @@ import { shallowReactive } from "vue";
 import { api } from "./api";
 import type { Approval, Bot, Cli, Integration, Job, Settings, Task } from "./types";
 
-// What several pages show, kept fresh by gorkd's events (/api/events).
+// What several pages show, kept fresh by the server's events (/api/events).
 
 type State = {
   online: boolean | null; // null: still connecting

@@ -14,7 +14,7 @@ export function useForm<T extends Record<string, string>>(start: T, run: (v: T) 
   return { v, busy, submit };
 }
 
-/** What gorkd says at `path`, now and each time `look` is called. */
+/** What the server says at `path`, now and each time `look` is called. */
 export function useLoad<T>(path: string, quiet = false) {
   const data = shallowRef<T | null>(null);
   const look = () => { const r = api<T>(path).then((x) => void (data.value = x)); void (quiet ? r.catch(() => {}) : attempt(r)); };

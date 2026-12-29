@@ -175,7 +175,7 @@ class LiveHandoff(val d: Delegation) {
     val steps = mutableStateListOf<Step>()
 }
 
-/** Incognito chats still open on the server: erased when left, or when the app closes (gorkd sweeps any it misses). */
+/** Incognito chats still open on the server: erased when left, or when the app closes (the server sweeps any it misses). */
 object Incognito {
     private val open = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -222,7 +222,7 @@ class ChatState {
 /** The bottom bar's four pages, then the ones that open over them. */
 enum class Page { Today, Chats, Bots, Tasks, Chat, Settings, Edit, Browser }
 
-/** A scheduled task's run in progress, fed by gorkd's task_progress events; keyed by the run's chat. */
+/** A scheduled task's run in progress, fed by the server's task_progress events; keyed by the run's chat. */
 class LiveRun(val botId: String, val title: String, val startedAt: Long = System.currentTimeMillis()) {
     var text by mutableStateOf("")
     val steps = mutableStateListOf<Step>()
@@ -259,13 +259,13 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
             .onFailure { loadError = it.message }
     }
     LaunchedEffect(Unit) { while (bots.isEmpty()) { loadBots(); if (bots.isEmpty()) delay(4_000) } }
-    // Live approvals from gorkd; reconnects if the stream drops.
+    // Live approvals from the server; reconnects if the stream drops.
     LaunchedEffect(Unit) {
         while (true) {
             refreshApprovals()
             loadBots() // catch up on bot changes missed while disconnected
             tick++
-            liveRuns.clear() // gorkd replays the runs still going, with their progress so far
+            liveRuns.clear() // the server replays the runs still going, with their progress so far
             runCatching { Api.stream("api/events").collect { e ->
                 when (e.optString("type")) {
                     "approval", "approval_done" -> refreshApprovals()
@@ -676,10 +676,10 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
                 throw e // the app was closed
             } catch (e: Exception) {
                 flushNow()
-                // gorkd keeps working if the phone drops off; show what it saved.
+                // The server keeps working if the phone drops off; show what it saved.
                 s.conversation?.let { id -> runCatching { messagePage(id) }.onSuccess { s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE } }
                 if (!delivered && s.messages.none { it.role == "user" && it.id > before }) {
-                    // It never reached gorkd: give it back, ahead of anything typed since.
+                    // It never reached the server: give it back, ahead of anything typed since.
                     input = if (input.isBlank()) text else "$text\n$input"
                     s.attachments.addAll(0, files)
                     s.error = "Couldn't send: ${e.message}"

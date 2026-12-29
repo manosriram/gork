@@ -206,7 +206,7 @@ export async function askApproval(bot: Bot, c: ShellCard, conversationId: number
 
 // ---- The tool ----
 
-export const SHELL_GUIDE = `You can run shell commands on the user's machine (where gorkd runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
+export const SHELL_GUIDE = `You can run shell commands on the user's machine (where Gork runs) with the shell tool, and reach other machines on their tailnet with "ssh <host> <command>".
 This machine is "${hostname()}" (${process.platform}); no need to check where you are.
 Commands that only read (df, ps, top -l 1, vm_stat, ls, cat, git status…) run straight away. Anything that changes something may wait for the user to approve it, so give a clear reason.
 Prefer one command that answers the question. When a command needs root, use "sudo -n" (passwordless on hosts set up for it; it fails instead of hanging where it isn't). On macOS, use "top -l 1 | head -n 12" or "vm_stat" for memory, not free.`;
@@ -234,7 +234,7 @@ export const healthTool: Tool = {
   type: "function",
   function: {
     name: "server_health",
-    description: "A quick health check of the machine gorkd runs on: which homelab services are up or down (Gatus uptime checks), uptime and load, disk, memory, temperatures, failed services, and Docker containers and k3s pods that aren't running. Read-only.",
+    description: "A quick health check of the machine Gork runs on: which homelab services are up or down (Gatus uptime checks), uptime and load, disk, memory, temperatures, failed services, and Docker containers and k3s pods that aren't running. Read-only.",
     parameters: { type: "object", properties: {} },
   },
 };

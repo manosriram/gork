@@ -44,7 +44,7 @@ test("a guarded listener refuses strangers with 403 and serves the owner", async
   }
 });
 
-test("Google sign-in only starts from the computer gorkd runs on", async () => {
+test("Google sign-in only starts from the computer the server runs on", async () => {
   const db = openDb(":memory:", { starters: true });
   const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
   try {

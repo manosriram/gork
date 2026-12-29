@@ -211,7 +211,7 @@ ${calls.length ? `Done for it so far:\n${calls.join("\n")}` : "It has only just 
 Never start that work again or repeat its steps. Answer only the user's latest message. If it asks how that work is going, check what's there (the running process, the files) without changing anything, and report it.`;
 }
 
-/** The stored summary (from when gorkd folded long chats itself) and the messages after it, or after a fresh start. */
+/** The stored summary (from when the server folded long chats itself) and the messages after it, or after a fresh start. */
 function stored(o: TurnOpts): { summary?: string; recent: Message[] } {
   const conv = o.db.conversation(o.conversationId)!;
   return { summary: conv.summary || undefined, recent: o.db.messages(o.conversationId, conv.summary_upto) };

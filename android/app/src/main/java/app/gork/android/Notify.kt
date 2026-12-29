@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Keeps gorkd's /api/events stream open while the app is closed and turns approvals and finished tasks into notifications.
+ * Keeps the server's /api/events stream open while the app is closed and turns approvals and finished tasks into notifications.
  * ponytail: one long-lived connection over Tailscale, no FCM; if Doze or Tailscale cut it, it reconnects with backoff.
  */
 class EventService : Service() {
@@ -131,7 +131,7 @@ class EventService : Service() {
     }
 }
 
-/** A choice tapped on a question's notification: sends it to gorkd. */
+/** A choice tapped on a question's notification: sends it to the server. */
 class AnswerReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getStringExtra("id") ?: return
@@ -139,7 +139,7 @@ class AnswerReceiver : BroadcastReceiver() {
         Api.base = EventService.server(c) ?: return
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            // Keep the question up if the answer didn't get through. An ApiError means gorkd replied: it was already answered.
+            // Keep the question up if the answer didn't get through. An ApiError means the server replied: it was already answered.
             val failed = runCatching { Api.obj("api/approvals/$id", "POST", JSONObject().put("answer", answer)) }.exceptionOrNull()
             if (failed == null || failed is ApiError) c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
             else withContext(Dispatchers.Main) { Toast.makeText(c, "Couldn't send your answer. Try again.", Toast.LENGTH_LONG).show() }

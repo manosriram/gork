@@ -32,7 +32,7 @@ const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
 
 async function cp(path: string, init: RequestInit = {}): Promise<Response> {
   const cfg = await drive();
-  if (!cfg) throw new Error("Copyparty isn't set up: add copyparty-url and copyparty-pass to gorkd's secrets");
+  if (!cfg) throw new Error("Copyparty isn't set up: add copyparty-url and copyparty-pass to Gork's secrets");
   const r = await driveHttp.fetch(`${cfg.url}/${path}`, { ...init, headers: { PW: cfg.pw, ...init.headers } });
   if (r.status === 401 || r.status === 403) throw new Error(`Copyparty said no (${r.status}): ${(await r.text()).trim().slice(0, 200)}`);
   if (!r.ok) throw new Error(`Copyparty answered ${r.status}: ${(await r.text()).trim().slice(0, 200)}`);

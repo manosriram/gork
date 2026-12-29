@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** How a bot looks: a coloured tile with an icon, by the names gorkd accepts (COLORS and ICONS in db.ts). The hexes are the Mac's
+/** How a bot looks: a coloured tile with an icon, by the names the server accepts (COLORS and ICONS in db.ts). The hexes are the Mac's
  *  (SkillIcon.swift); keep the two in step. Only Gork has a face, and only where it speaks as itself (Avatar). */
 object SkillLook {
     class Shade(val dark: Color, val pale: Color)
@@ -104,7 +104,7 @@ fun tileBitmap(bot: Bot, px: Int, dark: Boolean): android.graphics.Bitmap {
     return img.asAndroidBitmap()
 }
 
-/** The ten colours and the icons to pick from. Empty: nothing picked yet, and gorkd chooses. */
+/** The ten colours and the icons to pick from. Empty: nothing picked yet, and the server chooses. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LookPicker(color: String, icon: String, pickColor: (String) -> Unit, pickIcon: (String) -> Unit) {

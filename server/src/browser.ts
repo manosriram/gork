@@ -21,7 +21,7 @@ export const browserConfig = {
   locale: process.env.GORK_BROWSER_LOCALE ?? (process.env.LANG?.match(/^([a-z]{2})_([A-Z]{2})/)?.slice(1).join("-") || undefined),
   timezoneId: process.env.GORK_BROWSER_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   idleMs: 15 * 60_000,
-  /** gorkd's own port: this browser can't open it, on any address. */
+  /** The server's own port: this browser can't open it, on any address. */
   blockPort: 0,
 };
 
@@ -33,7 +33,7 @@ async function screen(): Promise<string | undefined> {
   if (!browserConfig.noScreen || browserConfig.headless || !Bun.which("Xvfb")) return undefined;
   if (!xvfb || xvfb.exitCode !== null) {
     xvfb = Bun.spawn(["Xvfb", DISPLAY_NUM, "-screen", "0", "1280x900x24", "-nolisten", "tcp"], { stdout: "ignore", stderr: "ignore" });
-    // Up in well under a second; one already running on :99 (an earlier gorkd) is fine too.
+    // Up in well under a second; one already running on :99 (an earlier server) is fine too.
     for (let i = 0; i < 30 && !existsSync(`/tmp/.X11-unix/X${DISPLAY_NUM.slice(1)}`); i++) await Bun.sleep(100);
   }
   return DISPLAY_NUM;

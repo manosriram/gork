@@ -38,7 +38,7 @@ private val AUTONOMY = listOf(
 fun BotEditor(bot: Bot?, snack: SnackbarHostState, done: (String?, Boolean) -> Unit) {
     var name by remember { mutableStateOf(bot?.name ?: "") }
     var persona by remember { mutableStateOf(bot?.persona ?: "") }
-    // Empty until picked: gorkd gives a new bot a free colour, and an icon that fits its skills.
+    // Empty until picked: the server gives a new bot a free colour, and an icon that fits its skills.
     var color by remember { mutableStateOf(bot?.color.orEmpty()) }
     var icon by remember { mutableStateOf(bot?.icon.orEmpty()) }
     val skills = remember { mutableStateListOf<String>().apply { addAll(bot?.skills.orEmpty()) } }

@@ -58,7 +58,7 @@ test("a skill without a line of its own is described by its instructions", () =>
   expect(about({ use_for: "", persona: "You are Mail." })).toBe("");
 });
 
-test("a repeat's run shows its own words, not gorkd's instructions", () => {
+test("a repeat's run shows its own words, not the server's instructions", () => {
   expect(runAsk('Scheduled task "Digest":\nSum up my inbox\n\nNo one is watching this run, and you have')).toEqual({ title: "Digest", prompt: "Sum up my inbox" });
   expect(runAsk('Watch task "Disk": df on /\nCheck whether this is true now: over 85%\nThis is the first check.')).toEqual({ title: "Disk", prompt: "df on /" });
   expect(runAsk("Scheduled task lists are long")).toBeNull();

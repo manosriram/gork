@@ -6,8 +6,8 @@ import { events } from "./tasks";
 import { secrets } from "./secrets";
 
 // ---- Swiggy food ordering through Swiggy's own MCP server (https://mcp.swiggy.com/builders/).
-// Sign-in is OAuth 2.1 with PKCE: gorkd registers itself, you sign in on Swiggy's page with your phone and an OTP,
-// and Swiggy hands gorkd a token for your account. The server is stateless JSON-RPC over HTTPS, so no MCP SDK. ----
+// Sign-in is OAuth 2.1 with PKCE: the server registers itself, you sign in on Swiggy's page with your phone and an OTP,
+// and Swiggy hands Gork a token for your account. Swiggy's server is stateless JSON-RPC over HTTPS, so no MCP SDK. ----
 
 const BASE = "https://mcp.swiggy.com";
 const SECRET = "swiggy";
@@ -48,7 +48,7 @@ const post = async (path: string, body: object) => {
 
 // ---- Sign-in ----
 
-// Sign-ins in progress: state → PKCE verifier. ponytail: in memory, a gorkd restart mid-sign-in means clicking Connect again.
+// Sign-ins in progress: state → PKCE verifier. ponytail: in memory, a server restart mid-sign-in means clicking Connect again.
 const flows = new Map<string, { verifier: string; redirect: string; client_id: string; at: number }>();
 
 /** Swiggy's sign-in page for the app to open. Swiggy sends the user back to `redirect` with a code. */
@@ -127,7 +127,7 @@ async function rpc(url: string, method: string, params: object = {}, retried = f
   return j.result;
 }
 
-// The handshake, once per server per gorkd run (a failed one is tried again next time).
+// The handshake, once per MCP server each time Gork runs (a failed one is tried again next time).
 const init = (url: string) => {
   if (!ready.has(url)) ready.set(url, rpc(url, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "gork", version: "1" } }).catch((e) => (ready.delete(url), Promise.reject(e))));
   return ready.get(url)!;
@@ -239,7 +239,7 @@ async function bookingSummary(s: Server, args: any): Promise<string> {
   ].join("\n");
 }
 
-// ---- UPI: the order waits as PENDING_PAYMENT until the user pays in a UPI app; gorkd checks, then confirms it ----
+// ---- UPI: the order waits as PENDING_PAYMENT until the user pays in a UPI app; the server checks, then confirms it ----
 
 /** Every value under a key with "status" in its name, upper case: Swiggy's payment replies vary in shape. */
 const statuses = (o: any): string =>

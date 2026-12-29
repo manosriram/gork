@@ -12,9 +12,9 @@ import java.net.URL
 
 class ApiError(message: String) : Exception(message)
 
-/** gorkd's HTTP API: JSON requests and server-sent event streams. */
+/** The server's HTTP API: JSON requests and server-sent event streams. */
 object Api {
-    /** e.g. http://100.91.229.18:7777 (gorkd on the tailnet). */
+    /** e.g. http://100.91.229.18:7777 (the server on the tailnet). */
     @Volatile var base = ""
 
     private fun open(path: String, method: String, body: JSONObject?, readTimeout: Int): HttpURLConnection {
@@ -30,7 +30,7 @@ object Api {
         if (c.responseCode >= 400) {
             val text = c.errorStream?.use { it.bufferedReader().readText() }.orEmpty()
             val msg = runCatching { JSONObject(text).getString("error") }.getOrNull()
-            throw ApiError(msg ?: "gorkd answered ${c.responseCode}")
+            throw ApiError(msg ?: "Gork answered ${c.responseCode}")
         }
         return c
     }
@@ -64,14 +64,14 @@ object Api {
         }
         if (c.responseCode >= 400) {
             val errText = c.errorStream?.use { it.bufferedReader().readText() }.orEmpty()
-            throw ApiError(runCatching { JSONObject(errText).getString("error") }.getOrNull() ?: "gorkd answered ${c.responseCode}")
+            throw ApiError(runCatching { JSONObject(errText).getString("error") }.getOrNull() ?: "Gork answered ${c.responseCode}")
         }
         FileRef.of(JSONObject(c.inputStream.use { it.bufferedReader().readText() }))
     }
 
-    /** Reads a server-sent event stream, emitting each `data:` line as JSON. Ends when gorkd closes it. */
+    /** Reads a server-sent event stream, emitting each `data:` line as JSON. Ends when the server closes it. */
     fun stream(path: String, body: JSONObject? = null): Flow<JSONObject> = flow {
-        val c = open(path, if (body == null) "GET" else "POST", body, 0) // no read timeout: gorkd pings every 15s
+        val c = open(path, if (body == null) "GET" else "POST", body, 0) // no read timeout: the server pings every 15s
         try {
             c.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) if (line.startsWith("data: ")) emit(JSONObject(line.removePrefix("data: ")))
@@ -82,7 +82,7 @@ object Api {
     }.flowOn(Dispatchers.IO)
 }
 
-// ---- What the app shows, read from gorkd's JSON ----
+// ---- What the app shows, read from the server's JSON ----
 
 data class Bot(val id: String, val name: String, val isMaster: Boolean, val skills: List<String> = emptyList(),
                val persona: String = "", val autonomy: String = "auto", val color: String = "", val icon: String = "") {
@@ -118,7 +118,7 @@ data class PlanStep(val title: String, val status: String) {
     companion object { fun of(j: JSONObject) = PlanStep(j.optString("title"), j.optString("status", "pending")) }
 }
 
-/** A file attached to a chat message, stored on gorkd at [url] (/api/files/…). */
+/** A file attached to a chat message, stored on the server at [url] (/api/files/…). */
 data class FileRef(val name: String, val url: String, val size: Long) {
     fun json() = JSONObject().put("name", name).put("url", url).put("size", size)
     companion object { fun of(j: JSONObject) = FileRef(j.getString("name"), j.getString("url"), j.optLong("size")) }
@@ -129,7 +129,7 @@ data class Delegation(val id: String, val bot: String, val task: String, val con
     companion object { fun of(j: JSONObject) = Delegation(j.getString("id"), j.getString("bot"), j.optString("task"), j.optInt("conversation_id")) }
 }
 
-/** gorkd stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53". */
+/** The server stores SQLite's datetime('now'): UTC, "2026-12-14 07:18:53". */
 private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
 
 data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null,

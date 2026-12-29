@@ -166,7 +166,7 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
         }
         Section("About")
         val info = remember { c.packageManager.getPackageInfo(c.packageName, 0) }
-        val server = health?.optString("version")?.takeIf { it.isNotEmpty() }?.let { " · gorkd $it (build ${health?.optString("build")})" } ?: ""
+        val server = health?.optString("version")?.takeIf { it.isNotEmpty() }?.let { " · server $it (build ${health?.optString("build")})" } ?: ""
         Text("Gork ${info.versionName} (build ${info.longVersionCode})$server", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 24.dp))
     }
     if (confirmDisconnect) ClayDialog("Disconnect from this Gork?", "You'll type a new address next. Nothing on the server is deleted.", "Disconnect",
@@ -177,7 +177,7 @@ fun SettingsPage(onDisconnect: () -> Unit, back: () -> Unit) {
 private fun Section(title: String) = SectionLabel(title)
 
 // ---------- Cards ----------
-// gorkd seals the number and code; the app only ever gets back the label, brand, last 4 and expiry.
+// The server seals the number and code; the app only ever gets back the label, brand, last 4 and expiry.
 
 @Composable
 private fun CardList() {

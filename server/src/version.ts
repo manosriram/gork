@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-// One VERSION file at the repo root is the version of gorkd and the Android app; the build number
+// One VERSION file at the repo root is the version of the server and the Android app; the build number
 // is the commit count. `make deploy` puts VERSION and BUILD next to src/ on the server, which has no git.
 const read = (p: string) => { try { return readFileSync(new URL(p, import.meta.url), "utf8").trim(); } catch { return ""; } };
 // A compiled binary has no git or source dir (spawn throws): CI bakes both in with --define.

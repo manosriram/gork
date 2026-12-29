@@ -6,7 +6,7 @@ import { cleanEnv, cliOutput, findCli, lines, stop, tail, toolLabel } from "./pr
 import { TOOL_WAIT_MS, type AgentResult, type AgentTurn, type Engine, type EngineModel, type EngineStatus } from "./types";
 
 // ---- OpenCode through `opencode serve` (its v2 HTTP API, /api/*), as T3 Code runs it ----
-// One server for all of gorkd, on loopback with its own password. Each Gork session has its own folder holding an
+// One opencode server for all of Gork, on loopback with its own password. Each Gork session has its own folder holding an
 // opencode.json: the `gork` MCP server (that session's token) and a `gork` agent with the bot's instructions and only
 // Gork's tools. OpenCode Go's key goes in as OPENCODE_API_KEY, so models come from its "opencode-go" integration.
 

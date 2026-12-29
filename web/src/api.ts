@@ -1,4 +1,4 @@
-/** Calls gorkd. Throws an Error with gorkd's own words when it says no. */
+/** Calls the server. Throws an Error with the server's own words when it says no. */
 export async function api<T = any>(path: string, method = "GET", body?: unknown): Promise<T> {
   const form = body instanceof FormData;
   const r = await fetch(`/api${path}`, { method, headers: body && !form ? { "content-type": "application/json" } : undefined, body: body === undefined ? undefined : form ? body : JSON.stringify(body) }).catch(() => {

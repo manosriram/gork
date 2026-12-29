@@ -52,7 +52,7 @@ import java.net.URL
 /** One open tab of the bots' shared browser: one per chat that used it. */
 data class BrowserTab(val conversation: Int, val url: String, val title: String)
 
-/** The page's size in CSS pixels (gorkd's viewport): screenshots and taps map onto it. */
+/** The page's size in CSS pixels (the server's viewport): screenshots and taps map onto it. */
 private const val PAGE_W = 1280f
 private const val PAGE_H = 860f
 /** What the hidden text field holds between keystrokes, so Backspace on "empty" still registers. */

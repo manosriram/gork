@@ -1,6 +1,6 @@
 import type { Job, RunMark, ShellCard, Step, Task } from "./types";
 
-/** gorkd's times are UTC without saying so ("2026-12-29 11:12:00"). */
+/** The server's times are UTC without saying so ("2026-12-29 11:12:00"). */
 export const utc = (s: string) => new Date(s.replace(" ", "T") + "Z");
 
 export const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -95,7 +95,7 @@ export function about(b: { use_for: string; persona: string }): string {
   return s.split(":")[0].replace(/the user['’]s/g, "your").replace(/the user/g, "you").slice(0, 140);
 }
 
-/** A run's prompt as the user knows it, or null for something they wrote. gorkd adds instructions around it (runPrompt in tasks.ts). */
+/** A run's prompt as the user knows it, or null for something they wrote. The server adds instructions around it (runPrompt in tasks.ts). */
 export function runAsk(text: string): { title: string; prompt: string } | null {
   const m = /^(?:Scheduled|Watch) task "(.*?)":\s*([\s\S]*)$/.exec(text);
   return m && { title: m[1], prompt: m[2].split(/\n\nNo one is watching this run|\nCheck whether this is true now: /)[0].trim() };

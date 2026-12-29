@@ -17,9 +17,9 @@ This plan swaps the browser for those tools.
 - **Payment:** cash on delivery works today. UPI works too: the order comes back as `PENDING_PAYMENT`, you pay in a UPI app, then the client polls `check_payment_status` and calls `confirm_order`.
 - **Access:** a `localhost` redirect needs no approval from Swiggy. Any other redirect needs a builder application, which takes a couple of weeks.
 
-## How it fits into gorkd
+## How it fits into Gork
 
-### 1. A small MCP client (`gorkd/src/swiggy.ts`)
+### 1. A small MCP client (`server/src/swiggy.ts`)
 - The servers are stateless JSON, so a client is just a `fetch` POST of JSON-RPC (`tools/list`, `tools/call`) with `Authorization: Bearer <token>`. No SDK needed.
 - `tools/list` is fetched once and cached. Swiggy's own tool schemas are passed to the model as they are, with a `swiggy_` prefix on the names.
 - Results come back with `structuredContent`. We give the model the short `content` text and keep the structured part for cards.
@@ -27,8 +27,8 @@ This plan swaps the browser for those tools.
 
 ### 2. Connecting your Swiggy account
 - Same shape as Google: `POST /api/swiggy/connect` returns Swiggy's sign-in page, and `GET /api/swiggy/callback` finishes it.
-- gorkd registers itself once and stores the client ID. The access and refresh tokens go in the secrets store (`swiggy-client`, `swiggy-token`, `swiggy-refresh`), never in the database.
-- gorkd runs on the homelab, so the sign-in comes back through the Mac app's `127.0.0.1` port, like Google. That keeps us on a `localhost` redirect, so no builder application is needed.
+- The server registers itself once and stores the client ID. The access and refresh tokens go in the secrets store (`swiggy-client`, `swiggy-token`, `swiggy-refresh`), never in the database.
+- The server runs on the homelab, so the sign-in comes back through the Mac app's `127.0.0.1` port, like Google. That keeps us on a `localhost` redirect, so no builder application is needed.
 - Settings gets a "Swiggy" row under Connections: Connect, or the connected phone number and Disconnect (`POST /auth/logout`).
 
 ### 3. Which bots get it
@@ -41,7 +41,7 @@ This plan swaps the browser for those tools.
 - `place_food_order` (and later `checkout` and `place_event_order`) always goes through `askApproval`, even with Auto mode on.
 - The approval card shows the restaurant, items with quantities, the total after fees and coupons, the address, the payment method and the ETA.
 - Scheduled tasks don't wait for you, so a task run can't place an order. It can still fill the cart and tell you it's ready. This is the one exception to "tasks never wait", because it spends money.
-- Payment is cash on delivery by default. For UPI, the card shows the UPI link, and gorkd polls `check_payment_status` and then calls `confirm_order`.
+- Payment is cash on delivery by default. For UPI, the card shows the UPI link, and the server polls `check_payment_status` and then calls `confirm_order`.
 - After ordering, the reply shows `track_food_order`'s status, and "where's my order" asks again.
 
 ## The two examples
@@ -64,10 +64,10 @@ This plan swaps the browser for those tools.
 
 ## The work, in reviewable commits
 
-1. `gorkd: a small client for Swiggy's MCP server`: JSON-RPC over fetch, token refresh, tests against a fake MCP server.
-2. `gorkd: connect a Swiggy account`: OAuth with PKCE, self-registration, connect, callback and disconnect routes, tokens in secrets.
-3. `gorkd: a food skill that uses Swiggy's tools`: the skill, the tools in `agent.ts`, the guide text, step labels.
-4. `gorkd: orders always wait for your OK`: approval card, no orders from scheduled runs, UPI polling.
+1. `server: a small client for Swiggy's MCP server`: JSON-RPC over fetch, token refresh, tests against a fake MCP server.
+2. `server: connect a Swiggy account`: OAuth with PKCE, self-registration, connect, callback and disconnect routes, tokens in secrets.
+3. `server: a food skill that uses Swiggy's tools`: the skill, the tools in `agent.ts`, the guide text, step labels.
+4. `server: orders always wait for your OK`: approval card, no orders from scheduled runs, UPI polling.
 5. `Mac app: connect Swiggy in Settings`: the Connections row, and `food` in the bot editor's skill list.
 6. `Android: connect Swiggy in Settings`: same, if Android has a Connections screen by then.
 7. Later, separate PRs: Instamart ("add milk and eggs"), then Dineout and Scenes.

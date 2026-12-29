@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs or updates gorkd, Gork's server with its web page, and keeps it running:
+# Installs or updates Gork, the server with its web page, and keeps it running:
 #   curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 # Linux: a systemd service called gork, with its own user; code in /opt/gork, data in /var/lib/gork (the same as `make deploy`).
 # macOS: a launchd agent for you; code in ~/.gork/server, data in ~/.gork.
@@ -21,13 +21,14 @@ get_bun() {
   env -u SHELL BUN_INSTALL="$1" bash "$tmp/bun.sh" >/dev/null
 }
 
-# gorkd's code into $1, with the Bun at $2. The new copy is complete before it replaces the old one.
-get_gorkd() {
-  say "Downloading gorkd $version..."
+# Gork's code into $1, with the Bun at $2. The new copy is complete before it replaces the old one.
+get_gork() {
+  say "Downloading Gork $version..."
   curl -fsSL "https://github.com/$repo/archive/refs/tags/v$version.tar.gz" -o "$tmp/gork.tar.gz" || die "couldn't download version $version"
   mkdir "$tmp/x" && tar -xzf "$tmp/gork.tar.gz" -C "$tmp/x" --strip-components 1
   rm -rf "$1.new" && mkdir -p "$1.new"
-  cp -R "$tmp/x/gorkd/src" "$tmp/x/gorkd/package.json" "$tmp/x/gorkd/bun.lock" "$tmp/x/VERSION" "$1.new/"
+  code=$tmp/x/server; [ -d "$code" ] || code=$tmp/x/gorkd # its name before 0.15
+  cp -R "$code/src" "$code/package.json" "$code/bun.lock" "$tmp/x/VERSION" "$1.new/"
   # The web page comes built with the release; versions from before it existed have none.
   if curl -fsSL "https://github.com/$repo/releases/download/v$version/gork-web.tar.gz" -o "$tmp/web.tar.gz" 2>/dev/null; then
     mkdir "$1.new/web" && tar -xzf "$tmp/web.tar.gz" -C "$1.new/web"
@@ -41,10 +42,10 @@ get_gorkd() {
 wait_for() {
   i=0
   until answers "$1"; do
-    i=$((i + 1)); [ $i -lt 90 ] || die "gorkd didn't start. Its log: $2"
+    i=$((i + 1)); [ $i -lt 90 ] || die "Gork didn't start. Its log: $2"
     sleep 1
   done
-  say "gorkd $version is running. Open http://localhost:$1 on this computer."
+  say "Gork $version is running. Open http://localhost:$1 on this computer."
   command -v tailscale >/dev/null 2>&1 || [ -d /Applications/Tailscale.app ] || say "Install Tailscale to reach it from your phone and other computers."
   say "Log: $2"
 }
@@ -59,7 +60,7 @@ linux() {
     answers "$port" && die "something already answers on port $port. Set GORK_PORT to another one."
   fi
   get_bun /usr/local
-  get_gorkd /opt/gork /usr/local/bin/bun
+  get_gork /opt/gork /usr/local/bin/bun
   id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork
   if [ ! -e $unit ]; then
     cat > $unit <<EOF
@@ -88,22 +89,25 @@ EOF
 
 mac() {
   [ "$(id -u)" != 0 ] || die "run it as yourself, without sudo"
-  plist=$HOME/Library/LaunchAgents/app.gork.gorkd.plist
-  log=$HOME/Library/Logs/gorkd.log
+  label=app.gork log=$HOME/Library/Logs/gork.log
+  # Installed before 0.15: that agent keeps its name and log.
+  old=app.gork.gorkd
+  [ ! -e "$HOME/Library/LaunchAgents/$old.plist" ] || { label=$old; log=$HOME/Library/Logs/gorkd.log; }
+  plist=$HOME/Library/LaunchAgents/$label.plist
   if [ -e "$plist" ]; then
     port=$(plutil -extract EnvironmentVariables.GORK_PORT raw "$plist")
   else
-    # The Gork app's own gorkd may have the port: this one takes over from it below.
+    # The old Mac app's own server may have the port: this one takes over from it below.
     launchctl print "gui/$(id -u)/app.gork.server" >/dev/null 2>&1 || ! answers "$port" || die "something already answers on port $port. Stop it and run this again."
   fi
   mkdir -p "$HOME/.gork" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
   get_bun "$HOME/.gork/bun"
-  get_gorkd "$HOME/.gork/server" "$HOME/.gork/bun/bin/bun"
+  get_gork "$HOME/.gork/server" "$HOME/.gork/bun/bin/bun"
   [ -e "$plist" ] || cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>app.gork.gorkd</string>
+  <key>Label</key><string>$label</string>
   <key>ProgramArguments</key><array><string>$HOME/.gork/bun/bin/bun</string><string>$HOME/.gork/server/src/main.ts</string></array>
   <key>EnvironmentVariables</key><dict>
     <key>GORK_PORT</key><string>$port</string>
@@ -117,8 +121,8 @@ mac() {
 </dict></plist>
 EOF
   launchctl bootout "gui/$(id -u)/app.gork.server" 2>/dev/null || true # the app starts it no more, now that the plist is there
-  launchctl print "gui/$(id -u)/app.gork.gorkd" >/dev/null 2>&1 || launchctl bootstrap "gui/$(id -u)" "$plist"
-  launchctl kickstart -k "gui/$(id -u)/app.gork.gorkd"
+  launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1 || launchctl bootstrap "gui/$(id -u)" "$plist"
+  launchctl kickstart -k "gui/$(id -u)/$label"
   sleep 1
   wait_for "$port" "$log"
 }

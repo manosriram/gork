@@ -7,7 +7,7 @@ import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";
 import { realDay } from "./everyday";
 
-// ---- The Android phone as a tool: the app keeps /api/events?client=phone open, gorkd sends it a `phone_request`
+// ---- The Android phone as a tool: the app keeps /api/events?client=phone open, the server sends it a `phone_request`
 // there, and the app answers with POST /api/phone/:id. Reads SMS, notifications, contacts and the phone's own
 // calendars (Samsung too), sends texts, and waits for OTPs. ----
 

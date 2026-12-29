@@ -1,40 +1,40 @@
 GORK_PORT ?= 7777
 export GORK_PORT
 
-# One version for gorkd and the Android app; bump VERSION to release. The build number is the commit count.
+# One version for the server and the Android app; bump VERSION to release. The build number is the commit count.
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
 .PHONY: all run daemon web test evals build apk phone s25 s25-via-lab deploy clean release
 
-# The web page and gorkd, on http://localhost:7777. Ctrl-C stops it.
+# The server and its web page, on http://localhost:7777. Ctrl-C stops it.
 run: web
-	cd gorkd && bun install --silent && exec bun src/main.ts
+	cd server && bun install --silent && exec bun src/main.ts
 
-# gorkd alone, restarted when its code changes. For the page with live reload: `cd web && bun run dev` beside it.
+# The server alone, restarted when its code changes. For the page with live reload: `cd web && bun run dev` beside it.
 daemon:
-	cd gorkd && bun --watch src/main.ts
+	cd server && bun --watch src/main.ts
 
-# The web page, built into web/dist, where gorkd serves it from.
+# The web page, built into web/dist, where the server serves it from.
 web:
 	cd web && bun install --silent --frozen-lockfile && bun run build
 
 test:
-	cd gorkd && bun test
+	cd server && bun test
 	cd web && bun test src
 
 # Behaviour evals against the live model, on a throwaway copy of ~/.gork/gork.db (approvals answered no).
-# Report: gorkd/bench/results/evals-<model>.md. `make evals MODEL=… ONLY=hi,math`
+# Report: server/bench/results/evals-<model>.md. `make evals MODEL=… ONLY=hi,math`
 MODEL ?= gpt-6-luna
 evals:
-	cd gorkd && bun bench/run.ts evals-$(MODEL) --model $(MODEL) $(if $(ONLY),--only $(ONLY),)
+	cd server && bun bench/run.ts evals-$(MODEL) --model $(MODEL) $(if $(ONLY),--only $(ONLY),)
 
 # Build output only: never node_modules, the databases or the Android signing key in ~/.gork.
 clean:
-	rm -rf web/dist gorkd/dist android/build android/app/build android/.gradle
+	rm -rf web/dist server/dist android/build android/app/build android/.gradle
 
 build: web
-	cd gorkd && bun run build
+	cd server && bun run build
 
 # Android app: a signed, minified release APK at android/build/gork.apk (send it to the phone with Taildrop).
 KEY := $(HOME)/.gork/android-release.jks
@@ -75,14 +75,14 @@ s25-via-lab: $(KEYPROPS)
 	  cp app/build/outputs/apk/release/app-release.apk gork.apk; tailscale file cp gork.apk $(S25):'
 	@echo "Sent gork.apk to $(S25)"
 
-# gorkd on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
+# Gork on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
 # The gork user gets passwordless root (sudoers.d/gork), so bots can manage the box; Auto mode runs sudo without asking.
 # ponytail: runs the source with bun, not `bun build --compile`: playwright-core can't be bundled into a binary.
 # Gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
 HOST ?= homelab
 deploy: web
 	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'
-	rsync -a --delete --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock VERSION $(HOST):/opt/gork/
+	rsync -a --delete --exclude '*.test.ts' server/src server/package.json server/bun.lock VERSION $(HOST):/opt/gork/
 	rsync -a --delete web/dist/ $(HOST):/opt/gork/web/
 	echo $(BUILD) | ssh $(HOST) 'cat > /opt/gork/BUILD'
 	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
@@ -105,5 +105,5 @@ release:
 	git tag -a v$(VERSION) -m "Gork $(VERSION)"
 	git push origin v$(VERSION)
 
-# Ship everywhere: the homelab's gorkd with its web page, and the APK to the S25.
+# Ship everywhere: the homelab's server with its web page, and the APK to the S25.
 all: deploy s25

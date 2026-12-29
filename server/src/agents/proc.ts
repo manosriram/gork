@@ -70,7 +70,7 @@ export async function cliOutput(path: string, args: string[], { timeoutMs = 10_0
   return out;
 }
 
-/** gorkd's environment for a child process: without Gork's own secrets and settings, and without what would make a CLI
+/** The server's environment for a child process: without Gork's own secrets and settings, and without what would make a CLI
  *  think it runs inside another agent's session. */
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
