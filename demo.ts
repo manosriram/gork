@@ -50,11 +50,13 @@ const tokyo = job("Tokyo in March", trips, 3 * M, [
   ["user", "The direct one"],
   ["assistant", "Seat 24A is picked, by the window and away from the wing. I'll book once you say yes to the payment.", { plan: steps }],
 ], "Find and book flights to Tokyo");
+running.set(tokyo.c.id, new AbortController()); // a reply that waits for an OK is still running
+noteProgress(tokyo.c.id, { plan: steps as any });
 const pay = approvals.request({ bot_id: trips.id, bot_name: "Trips", conversation_id: tokyo.h.id, kind: "payment", command: "Pay ₹61,400 to Example Air\nCard: Visa ending 4242", reason: "Book the direct flight" });
 // What the model would do next, scripted: nothing is really paid or booked.
 pay.answer.then(async (ok) => {
   await Bun.sleep(300);
-  if (!ok) { db.addMessage(tokyo.c.id, "assistant", "Okay, I haven't paid. The seat is held until 6:00 PM."); return void events.emit({ type: "chats_changed" }); }
+  if (!ok) { running.delete(tokyo.c.id); db.addMessage(tokyo.c.id, "assistant", "Okay, I haven't paid. The seat is held until 6:00 PM."); return void events.emit({ type: "chats_changed" }); }
   running.set(tokyo.c.id, new AbortController());
   noteProgress(tokyo.c.id, { step: { label: "Booking the flight", status: "running" } });
   events.emit({ type: "chats_changed" });
