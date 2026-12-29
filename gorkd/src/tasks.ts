@@ -45,7 +45,7 @@ export type GorkEvent =
   | { type: "approval_done"; id: string; approved: boolean }
   | { type: "google_changed" }
   | { type: "integrations_changed" }
-  | { type: "chats_changed" } // a chat got its short title, was renamed or deleted
+  | { type: "chats_changed" } // a reply began or ended, or a chat got its short title, was renamed or deleted
   // A UPI payment to make in a UPI app (the phone opens it from a notification), and when it's over.
   | { type: "upi_pay"; id: string; url: string; amount: string; conversation_id: number }
   | { type: "upi_done"; id: string }
@@ -162,8 +162,16 @@ export function checkSchedule(s: { cron?: unknown; at?: unknown }): string | { c
 
 // ---- Storage ----
 
+/** How a run went, in one word, for the strip of recent runs: quiet is a check with nothing new. */
+export type RunMark = "running" | "done" | "quiet" | "partly" | "failed";
+export const runMark = (r: Pick<TaskRun, "status" | "outcome" | "quiet">): RunMark =>
+  r.status === "running" ? "running" : r.status === "error" || r.outcome === "failed" ? "failed" : r.outcome === "partly" ? "partly" : r.quiet ? "quiet" : "done";
+
 export function taskStore(db: Db) {
   const q = db.raw;
+  /** A task's last ten runs, oldest first. */
+  const recent = (id: number) =>
+    (q.query("SELECT status, outcome, quiet FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 10").all(id) as TaskRun[]).reverse().map(runMark);
   const task = (id: number) => q.query("SELECT * FROM tasks WHERE id = ?").get(id) as Task | null;
   const lastRun = (id: number) => q.query("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1").get(id) as TaskRun | null;
   return {
@@ -171,7 +179,7 @@ export function taskStore(db: Db) {
     lastRun,
     tasks: () => q.query("SELECT * FROM tasks ORDER BY enabled DESC, COALESCE(next_run_at, 9e15), id").all() as Task[],
     /** Tasks as the app shows them. */
-    view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), running: running.has(t.id) }),
+    view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), recent: recent(t.id), running: running.has(t.id) }),
     /** All tasks with their latest run fetched in a single JOIN query (avoids N+1 per-task queries). */
     views: () => {
       const rows = q.query(`
@@ -191,7 +199,7 @@ export function taskStore(db: Db) {
           status: r_status, outcome: r_outcome, summary: r_summary,
           conversation_id: r_conversation_id, message_id: r_message_id, quiet: r_quiet,
         } : null;
-        return { ...(t as Task), when: describe(t), last, running: running.has(t.id) };
+        return { ...(t as Task), when: describe(t), last, recent: recent(t.id), running: running.has(t.id) };
       });
     },
     create: (t: Omit<Task, "id" | "enabled" | "created_at">) => {

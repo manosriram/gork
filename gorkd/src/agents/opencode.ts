@@ -279,7 +279,7 @@ function todos(input: any): PlanStep[] | null {
 
 function keyHint(err: any): string | undefined {
   const text = `${err.type ?? ""} ${err.message ?? ""}`;
-  if (/free-limit|FreeUsageLimit/i.test(text)) return "OpenCode's free limit is used up. Add an OpenCode Go key in Integrations › AI model.";
-  if (/401|403|unauthori|api key|credential/i.test(text)) return "OpenCode rejected the OpenCode Go key. Check it in Integrations › AI model.";
+  if (/free-limit|FreeUsageLimit/i.test(text)) return "OpenCode's free limit is used up. Add an OpenCode Go key in Settings › AI model.";
+  if (/401|403|unauthori|api key|credential/i.test(text)) return "OpenCode rejected the OpenCode Go key. Check it in Settings › AI model.";
   return undefined;
 }

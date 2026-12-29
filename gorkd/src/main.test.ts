@@ -183,7 +183,7 @@ test("recent chats go past 100, for scrolling back, and carry only what a list s
   const list = await (await call("/conversations?limit=1000")).json();
   for (const id of made) db.raw.run("DELETE FROM conversations WHERE id = ?", [id]);
   expect(list.filter((c: { id: number }) => made.includes(c.id)).length).toBe(120);
-  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "helpers", "id", "last_at", "title"]);
+  expect(Object.keys(list[0]).sort()).toEqual(["bot_id", "created_at", "helpers", "id", "last_at", "note", "plan", "state", "task", "title"]);
 });
 
 test("a recent chat is dated by its latest message, or by when it was made if it has none", async () => {
