@@ -53,7 +53,7 @@ const flows = new Map<string, { verifier: string; redirect: string; client_id: s
 
 /** Swiggy's sign-in page for the app to open. Swiggy sends the user back to `redirect` with a code. */
 export async function startSwiggySignIn(redirect: string): Promise<string> {
-  // Redirects must match exactly, and the Mac app's port changes each time, so register for each sign-in.
+  // Redirects must match exactly, and the port can differ, so register for each sign-in.
   const reg = await post("/auth/register", { client_name: "Gork", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" });
   if (!reg.client_id) throw new Error("Swiggy didn't register Gork");
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -91,12 +91,12 @@ export async function swiggyStatus(): Promise<"connected" | "attention" | "off">
 
 const signedOut = async (s: Saved) => {
   await swiggyStore.set({ ...s, stale: true });
-  return new Error("Swiggy signed Gork out. The user needs to connect Swiggy again in Settings on the Mac.");
+  return new Error("Swiggy signed Gork out. The user needs to connect Swiggy again in Settings on Gork's web page.");
 };
 
 async function token(force = false): Promise<string> {
   const s = await swiggyStore.get();
-  if (!s) throw new Error("Swiggy isn't connected. The user can connect it in Settings on the Mac.");
+  if (!s) throw new Error("Swiggy isn't connected. The user can connect it in Settings on Gork's web page.");
   if (s.stale) throw await signedOut(s);
   if (!force && s.until > Date.now()) return s.access;
   let t: any;
@@ -169,8 +169,8 @@ export async function swiggyTools(): Promise<Tool[]> {
 /** What to tell a bot with the swiggy skill about tools it's missing, so it doesn't say Swiggy was never connected. Call after swiggyTools. */
 export async function swiggyProblem(): Promise<string | undefined> {
   const status = await swiggyStatus();
-  if (status === "off") return "Swiggy isn't connected. Tell the user to connect it in Settings on the Mac.";
-  if (status === "attention") return "Swiggy signed Gork out. Tell the user to connect Swiggy again in Settings on the Mac.";
+  if (status === "off") return "Swiggy isn't connected. Tell the user to connect it in Settings on Gork's web page.";
+  if (status === "attention") return "Swiggy signed Gork out. Tell the user to connect Swiggy again in Settings on Gork's web page.";
   if (down.size) return `Swiggy is connected, but some of its tools couldn't be loaded just now (${[...down.values()].join("; ")}). If the request needs them, say that and suggest trying again later. Don't say Swiggy isn't connected.`;
 }
 

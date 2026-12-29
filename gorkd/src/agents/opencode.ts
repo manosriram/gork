@@ -115,7 +115,7 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
       if (major < 2) return (status = { at: Date.now(), s: { installed: true, version, path: bin, error: "Gork needs OpenCode 2 or newer (opencode upgrade)." } }).s;
       // Gork's own OpenCode Go key goes in with the server; without one, a sign-in made with `opencode auth login` counts.
       const signedIn = !!opts.provider || !!(await opts.apiKey()) || !/^\s*$|no authenticated/i.test((await cliOutput(bin, ["auth", "list", "--standalone"], { force: true })) ?? "");
-      return (status = { at: Date.now(), s: { installed: true, version, path: bin, signedIn, ...(signedIn ? {} : { error: "OpenCode needs your OpenCode Go key. Add it in Settings › AI model." }) } }).s;
+      return (status = { at: Date.now(), s: { installed: true, version, path: bin, signedIn, ...(signedIn ? {} : { error: "OpenCode needs your OpenCode Go key. Add it in Settings." }) } }).s;
     },
     async models() {
       if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
@@ -290,7 +290,7 @@ function todos(input: any): PlanStep[] | null {
 
 function keyHint(err: any): string | undefined {
   const text = `${err.type ?? ""} ${err.message ?? ""}`;
-  if (/free-limit|FreeUsageLimit/i.test(text)) return "OpenCode's free limit is used up. Add an OpenCode Go key in Settings › AI model.";
-  if (/401|403|unauthori|api key|credential/i.test(text)) return "OpenCode rejected the OpenCode Go key. Check it in Settings › AI model.";
+  if (/free-limit|FreeUsageLimit/i.test(text)) return "OpenCode's free limit is used up. Add an OpenCode Go key in Settings.";
+  if (/401|403|unauthori|api key|credential/i.test(text)) return "OpenCode rejected the OpenCode Go key. Check it in Settings.";
   return undefined;
 }

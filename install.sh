@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs or updates gorkd, Gork's server, and keeps it running:
+# Installs or updates gorkd, Gork's server with its web page, and keeps it running:
 #   curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 # Linux: a systemd service called gork, with its own user; code in /opt/gork, data in /var/lib/gork (the same as `make deploy`).
 # macOS: a launchd agent for you; code in ~/.gork/server, data in ~/.gork.
@@ -28,6 +28,12 @@ get_gorkd() {
   mkdir "$tmp/x" && tar -xzf "$tmp/gork.tar.gz" -C "$tmp/x" --strip-components 1
   rm -rf "$1.new" && mkdir -p "$1.new"
   cp -R "$tmp/x/gorkd/src" "$tmp/x/gorkd/package.json" "$tmp/x/gorkd/bun.lock" "$tmp/x/VERSION" "$1.new/"
+  # The web page comes built with the release; versions from before it existed have none.
+  if curl -fsSL "https://github.com/$repo/releases/download/v$version/gork-web.tar.gz" -o "$tmp/web.tar.gz" 2>/dev/null; then
+    mkdir "$1.new/web" && tar -xzf "$tmp/web.tar.gz" -C "$1.new/web"
+  elif [ -d "$tmp/x/web" ]; then
+    die "couldn't download version $version's web page. Try again in a few minutes."
+  fi
   (cd "$1.new" && "$2" install --silent --production --frozen-lockfile)
   rm -rf "$1" && mv "$1.new" "$1"
 }
@@ -38,7 +44,7 @@ wait_for() {
     i=$((i + 1)); [ $i -lt 90 ] || die "gorkd didn't start. Its log: $2"
     sleep 1
   done
-  say "gorkd $version is running on port $1."
+  say "gorkd $version is running. Open http://localhost:$1 on this computer."
   command -v tailscale >/dev/null 2>&1 || [ -d /Applications/Tailscale.app ] || say "Install Tailscale to reach it from your phone and other computers."
   say "Log: $2"
 }

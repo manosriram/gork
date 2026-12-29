@@ -1,5 +1,7 @@
 # Gork — Plan
 
+> **v2 (December 2026).** The Mac app is gone: one Bun server on the homelab runs everything and serves a web page (`web/`), and every reply runs on an agent CLI (Claude Code, Antigravity or OpenCode) with Gork's tools over MCP. gorkd's own model loop is deleted. What's below about the Mac app and calling models directly is history; section 9 describes the web page.
+
 Personal agent harness, à la Grok bot. One master bot routes work to skill bots. Everything runs on your tailnet.
 
 ## 1. Stack decision
@@ -8,7 +10,8 @@ Personal agent harness, à la Grok bot. One master bot routes work to skill bots
 |---|---|---|
 | Backend | TypeScript on **Bun**, daemon `gorkd` (`Bun.serve` for HTTP + WebSocket) | Always-on, runs on any machine in the tailnet. All agent logic lives here. Best ecosystem for agents (Playwright, Google APIs, MCP, model SDKs). Ships as one binary via `bun build --compile`. |
 | DB | SQLite via built-in `bun:sqlite` (WAL mode) | One file, zero ops, no extra dependency. |
-| macOS client | **SwiftUI** (keep it) | Best native feel, menu bar, notifications, Keychain. Thin client: talks to `gorkd` over HTTP + WebSocket. |
+| Web page | **React + Tailwind**, built with Vite, served by gorkd | Works on every device on the tailnet with nothing to install. Thin client: the same HTTP API and event streams as the Android app. |
+| Thinking | **Claude Code, Antigravity, OpenCode** | Your own subscriptions, and their loops instead of ours. Gork adds its tools over MCP, its skills and its approvals. |
 | Android (later) | Kotlin + Jetpack Compose | Needs deep system access (SMS, notification listener, accessibility) — only native gets that. Same API as mac. |
 | Browser tool | Playwright driving real Chrome, persistent profile | Auto-waiting, handles iframes and popups, keeps your logins/cookies so bookings don't hit login walls. |
 | Network | Tailscale | No auth server needed: trust = tailnet identity (`tailscale whois` on each request). |
@@ -20,11 +23,11 @@ Personal agent harness, à la Grok bot. One master bot routes work to skill bots
 ## 2. Architecture
 
 ```
- macOS app (SwiftUI) ─┐                      ┌─ Tools: browser, email, calendar,
+ Web page (web/) ─────┐                      ┌─ Tools: browser, email, calendar,
  Android app (later) ─┼── HTTP/WS over ─── gorkd ─┤   reminders, shell (per machine),
                       │    tailscale        │    └─ payments vault
                       │                     ├─ Scheduler (recurring tasks)
- Other machines ──────┘  (via ssh)          ├─ Model router (opencode-go, OpenAI-compatible)
+ Other machines ──────┘  (via ssh)          ├─ Agent CLIs (claude, agy, opencode), tools over MCP
                                             └─ SQLite
 ```
 
@@ -100,10 +103,8 @@ settings(key, value)
 8. **M8 – Remote access** ✅: gorkd keeps its `127.0.0.1` listener and, when Tailscale is running (and `GORK_REMOTE` isn't `0`), also listens on this machine's tailnet IP. Every request there is checked with `tailscale whois`: only devices owned by the same Tailscale user get in (others get 403; 1-minute cache per IP). `GET /api/remote` reports the address; the Mac app shows it in Settings › Gork server. Live updates for other devices use the existing `/api/events` stream. Google sign-in still has to start on the gorkd machine (Google only redirects a desktop sign-in back to loopback). On Linux without a display the browser runs headless and a system Chromium is found automatically. ponytail: plain HTTP inside the tailnet (WireGuard already encrypts it); `tailscale serve` HTTPS if a client ever needs it. `make deploy` installs it on the homelab as the `gork` systemd service (`deploy/gork.service`): bun + source in `/opt/gork` (playwright-core can't be compiled into one binary), its own `gork` user, data and a 0600 `secrets.json` in `/var/lib/gork` (no keyring on a headless box, so `gorkd/src/secrets.ts` uses a file off macOS), Chromium from apt, port 7790 there (agenthq has 7777).
 9. **M9 – Android** ✅ in `android/` (Kotlin + Compose, design B). Onboarding: welcome → connect (tailnet address) → phone access (each permission optional, re-checked live, also in Settings). Chat with the bot strip and per-bot background, markdown replies, expandable steps, chat history and New chat, suggestions on an empty chat, approvals with fingerprint (a phone without a screen lock just taps), Tasks (pause, run now, delete, last run), bots: "+" at the end of the strip makes one, a long press edits or deletes it (avatar, name, persona, skills, how much to ask; model stays a Mac setting), Settings (with Cards), light/dark. `make apk` (signed release, key in `~/.gork`) / `make phone`. Notifications: a foreground service (`EventService`, special-use type, restarts on boot/update) keeps `/api/events?client=phone` open and posts approvals (skipped while the app is on screen, cleared when answered anywhere) and finished tasks. **Phone tools** (`gorkd/src/phone.ts`): gorkd sends `phone_request` on that stream and the app answers `POST /api/phone/:id`, so no inbound connection to the phone. Gork and bots with the Phone skill get `phone_messages`, `phone_notifications` (a notification listener keeps the last 300, in memory), `phone_contacts`, `phone_calendar` (every calendar on the phone, Samsung too), `phone_send_sms` (always asks); bots with Browser also get `phone_otp`, which waits for a code by SMS. Android 15 hides OTPs inside other apps' notifications from listeners, so codes come from SMS. `phone_files` finds photos, videos, PDFs and documents by name, folder (Camera, Screenshots, Download, WhatsApp…), type and date, through MediaStore with "All files access" (Photos & files in Phone access); `phone_file_get` copies one (up to 20 MB) to `~/.gork/files/`, where `email_send`/`email_draft` can attach it (`attachments`: the `/api/files/…` links; only files in that folder, 20 MB total, and sending with attachments always asks, Auto mode too) and gives the bot a `/api/files/<name>` link that both apps open on the gork server; small text files come back as text too. PDFs are read on the phone with Android 15's own `PdfRenderer` text extraction (no library): `phone_file_get` returns up to 30 pages of text, and `phone_files contains=…` searches inside the newest 300 PDFs/text files (first 5 pages), best word matches first, with a snippet. ponytail: one long-lived connection over Tailscale, no FCM; content search reads files each time (index them if it gets slow); scanned PDFs have no text (no OCR); bots can't see inside photos (the default model is text-only). **Widgets** (`Widgets.kt`, Glance): Ask Gork 4×1 (with a reminder shortcut), Needs you 4×2 (Don't answers in place, Approve opens the app for the fingerprint), Up next 2×2 (wider shows more), Bots 2×2 or 4×1, Today 4×3. They load from gorkd on update; `EventService` refreshes them on every approval or task event, Android every 30 min. Taps open the app through `gork://chat/<bot>?new=1&text=…`, `gork://tasks`, `gork://approve/<id>`. Designs on the "Android widgets" page of the design canvas.
 
-**Versions**: one `VERSION` file (semver) for gorkd, the Mac app and the Android app; the build number is the git commit count. `make app` stamps both into the Mac bundle, Gradle into the APK, `make deploy` copies VERSION and BUILD to the server; gorkd reports them on `/api/health`, and both apps' Settings show their own and gorkd's.
+**Versions**: one `VERSION` file (semver) for gorkd and the Android app; the build number is the git commit count. Gradle stamps both into the APK, `make deploy` copies VERSION and BUILD to the server, and gorkd reports them on `/api/health`.
 
-## 9. Screens (mac)
+## 9. Screens (web)
 
-Onboarding → Home (master chat) → Bots (grid) → Create bot → Bot chat → Tasks → Task run history → Activity/approvals → Payment approval sheet → Browser live view → Machines → Settings (models, theme, cards, connections).
-
-Designs: https://claude.ai/artifact/9LeyEh5zJ5yHkiS6RrqtAa
+New job (home) · Job (messages, steps, approvals, details, live browser) · Repeats (schedules, quiet checks, run history) · Skills (list and editor, changed by hand or by talking) · Settings & CLIs (connections, CLI health and install, memory, theme). Slack-style, light and dark, down to phone width.

@@ -73,7 +73,7 @@ fun ConnectScreen(back: (() -> Unit)?, onConnected: (String) -> Unit) {
     OnboardingPage(
         step = 2,
         title = "Connect to your Gork",
-        subtitle = "On your computer, open Gork › Settings › Gork server and type the address shown there. This phone needs Tailscale on, signed in to the same account.",
+        subtitle = "On your computer, open Gork › Settings › Android phone and type the address shown there. This phone needs Tailscale on, signed in to the same account.",
         button = if (busy) "Connecting…" else "Connect", buttonEnabled = !busy, onButton = ::connect, back = back,
     ) {
         ClayField(address, { address = it; error = null }, Modifier.fillMaxWidth(), "100.x.y.z:7777", "Gork address",

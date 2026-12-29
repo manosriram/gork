@@ -1,74 +1,27 @@
 GORK_PORT ?= 7777
 export GORK_PORT
 
-APP := ui/build/Gork.app
-GORKD := $(APP)/Contents/Resources/gorkd
-# One version for gorkd, the Mac app and the Android app; bump VERSION to release. The build number is the commit count.
+# One version for gorkd and the Android app; bump VERSION to release. The build number is the commit count.
 VERSION := $(shell cat VERSION)
 BUILD := $(shell git rev-list --count HEAD)
 
-# The installed app's gorkd outlives the app: stop it, to free the port or to have the app start the new build's.
-STOP_APP_GORKD = @launchctl bootout gui/$$(id -u)/app.gork.server 2>/dev/null || true
+.PHONY: all run daemon web test evals build apk phone s25 s25-via-lab deploy clean release
 
-.PHONY: all run daemon ui app dmg install test evals build apk phone s25 s25-via-lab deploy clean release
+# The web page and gorkd, on http://localhost:7777. Ctrl-C stops it.
+run: web
+	cd gorkd && bun install --silent && exec bun src/main.ts
 
-# Build the app, start gorkd in the background, open the app. Quitting the app or pressing Ctrl-C stops gorkd too.
-# (No `exec` for the app: the shell has to stay around to run the cleanup trap.)
-run: app
-	$(STOP_APP_GORKD)
-	@(cd gorkd && exec bun src/main.ts) & pid=$$!; \
-	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null' EXIT; \
-	trap 'exit 130' INT TERM HUP; \
-	for i in $$(seq 50); do curl -sf localhost:$(GORK_PORT)/api/health >/dev/null && break; sleep 0.1; done; \
-	$(APP)/Contents/MacOS/Gork
-
+# gorkd alone, restarted when its code changes. For the page with live reload: `cd web && bun run dev` beside it.
 daemon:
-	$(STOP_APP_GORKD)
 	cd gorkd && bun --watch src/main.ts
 
-ui: app
-	$(STOP_APP_GORKD)
-	$(APP)/Contents/MacOS/Gork
-
-# Gork.app: the bundle gives the app its icon, name and (in M3) notifications. Signed ad hoc, for this Mac only.
-app:
-	cd ui && swift build $(if $(RELEASE),-c release,)
-	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp ui/Info.plist $(APP)/Contents/
-	mkdir -p $(APP)/Contents/Resources/Fonts && cp ui/Fonts/*.ttf $(APP)/Contents/Resources/Fonts/
-	mkdir -p $(APP)/Contents/Resources/Avatars && cp ui/Resources/Avatars/*.png $(APP)/Contents/Resources/Avatars/
-	plutil -insert CFBundleShortVersionString -string $(VERSION) $(APP)/Contents/Info.plist
-	plutil -insert CFBundleVersion -string $(BUILD) $(APP)/Contents/Info.plist
-	cp ui/.build/$(if $(RELEASE),release,debug)/Gork $(APP)/Contents/MacOS/
-	@# gorkd rides along, as source with its own Bun: playwright-core can't be compiled into a binary. LocalServer.swift runs it.
-	mkdir -p $(GORKD) && rsync -a --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock VERSION $(GORKD)/ && echo $(BUILD) > $(GORKD)/BUILD
-	cp "$$(realpath "$$(command -v bun)")" $(GORKD)/bun && cd $(GORKD) && ./bun install --silent --production --frozen-lockfile
-	rm -rf ui/build/Gork.iconset && $(APP)/Contents/MacOS/Gork -exportIconset ui/build/Gork.iconset
-	iconutil -c icns ui/build/Gork.iconset -o $(APP)/Contents/Resources/Gork.icns
-	codesign --force --sign - $(APP)
-	@# Register the bundle with Launch Services so Finder, the Dock and the app switcher know its icon.
-	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $(APP)
-
-# ui/build/Gork.dmg for the releases page: the app next to an Applications shortcut to drag it onto.
-dmg:
-	$(MAKE) app RELEASE=1
-	rm -rf ui/build/dmg ui/build/Gork.dmg && mkdir -p ui/build/dmg
-	cp -R $(APP) ui/build/dmg/ && ln -s /Applications ui/build/dmg/Applications
-	hdiutil create -quiet -volname Gork -srcfolder ui/build/dmg -format UDZO ui/build/Gork.dmg
-	rm -rf ui/build/dmg
-
-# Release build of Gork.app into /Applications, so it opens from Launchpad, Spotlight and the Dock.
-install:
-	$(MAKE) app RELEASE=1
-	$(STOP_APP_GORKD)
-	rm -rf /Applications/Gork.app && cp -R $(APP) /Applications/
-	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Gork.app
-	@# Notification Center caches app icons; restart it so notifications show the current one.
-	killall usernoted NotificationCenter 2>/dev/null || true
+# The web page, built into web/dist, where gorkd serves it from.
+web:
+	cd web && bun install --silent --frozen-lockfile && bun run build
 
 test:
 	cd gorkd && bun test
-	cd ui && swift test
+	cd web && bun test src
 
 # Behaviour evals against the live model, on a throwaway copy of ~/.gork/gork.db (approvals answered no).
 # Report: gorkd/bench/results/evals-<model>.md. `make evals MODEL=… ONLY=hi,math`
@@ -78,11 +31,10 @@ evals:
 
 # Build output only: never node_modules, the databases or the Android signing key in ~/.gork.
 clean:
-	rm -rf ui/.build ui/build gorkd/dist android/build android/app/build android/.gradle
+	rm -rf web/dist gorkd/dist android/build android/app/build android/.gradle
 
-build:
+build: web
 	cd gorkd && bun run build
-	$(MAKE) app RELEASE=1
 
 # Android app: a signed, minified release APK at android/build/gork.apk (send it to the phone with Taildrop).
 KEY := $(HOME)/.gork/android-release.jks
@@ -128,9 +80,10 @@ s25-via-lab: $(KEYPROPS)
 # ponytail: runs the source with bun, not `bun build --compile`: playwright-core can't be bundled into a binary.
 # Gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
 HOST ?= homelab
-deploy:
+deploy: web
 	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'
 	rsync -a --delete --exclude '*.test.ts' gorkd/src gorkd/package.json gorkd/bun.lock VERSION $(HOST):/opt/gork/
+	rsync -a --delete web/dist/ $(HOST):/opt/gork/web/
 	echo $(BUILD) | ssh $(HOST) 'cat > /opt/gork/BUILD'
 	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
 	ssh $(HOST) 'set -e; cd /opt/gork && bun install --silent --production --frozen-lockfile; \
@@ -143,19 +96,14 @@ deploy:
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
 	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'
 
-# Release HEAD as v<VERSION>; bump VERSION first. Gork.dmg is built here (GitHub is short of Macs) and goes on a draft release;
-# the tag has CI add gork.apk and publish it. Refuses with uncommitted changes: they'd be in the dmg but not in the tag.
-# If it stops after the tag is pushed, run the last line by hand.
+# Release HEAD as v<VERSION>; bump VERSION first. The tag has CI build gork.apk and the web page and publish the release.
 release:
 	@[ -z "$$(git status --porcelain)" ] || { echo "Commit or stash your changes first:"; git status --short; exit 1; }
 	@git fetch -q --tags origin
 	@! git rev-parse -q --verify refs/tags/v$(VERSION) >/dev/null || { echo "v$(VERSION) is already tagged: bump VERSION first"; exit 1; }
-	@gh auth status >/dev/null || exit 1
-	$(MAKE) test
-	$(MAKE) dmg
+	$(MAKE) test web
 	git tag -a v$(VERSION) -m "Gork $(VERSION)"
 	git push origin v$(VERSION)
-	gh release create v$(VERSION) ui/build/Gork.dmg --draft --verify-tag --title v$(VERSION) --generate-notes
 
-# Ship everywhere: homelab gorkd, the Mac app, and the APK to the S25.
-all: deploy install s25
+# Ship everywhere: the homelab's gorkd with its web page, and the APK to the S25.
+all: deploy s25

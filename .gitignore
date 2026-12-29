@@ -1,10 +1,9 @@
 .DS_Store
 # build output
-ui/.build/
-ui/.swiftpm/
-ui/build/
 gorkd/dist/
 gorkd/node_modules/
+web/dist/
+web/node_modules/
 # local data
 *.db
 *.db-shm
@@ -13,5 +12,3 @@ gorkd/node_modules/
 
 # personal notes
 ToFix.md
-web/node_modules/
-web/dist/

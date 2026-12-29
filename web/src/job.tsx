@@ -9,7 +9,7 @@ import { go } from "./route";
 import { attempt, load, toast, useStore } from "./store";
 import type { Approval, BrowserTab, Message } from "./types";
 import { cliState, Face, Head, Md, Spin, State, Sure } from "./ui";
-import { askParts, clock, day, daysAgo, utc, weave } from "./util";
+import { askParts, clock, day, daysAgo, runAsk, utc, weave } from "./util";
 
 /** Sends a new job's first message; its page then shows the reply. */
 export function begin(id: number, d: Draft) {
@@ -26,13 +26,13 @@ const Body = ({ text }: { text: string }) => {
 };
 
 function You({ m }: { m: { content: string; files?: Message["files"]; created_at?: string } }) {
-  const run = /^Scheduled task "(.*?)":\n([\s\S]*)$/.exec(m.content);
+  const run = runAsk(m.content);
   return (
     <div className="msg">
       <div className="me" aria-hidden="true">{run ? <Icon n="repeat" /> : "You"}</div>
       <div className="grow">
-        <div className="who"><b>{run ? run[1] : "You"}</b>{m.created_at && <time>{clock(utc(m.created_at))}</time>}{run && <time>repeat</time>}</div>
-        <Body text={run ? run[2] : m.content} />
+        <div className="who"><b>{run ? run.title : "You"}</b>{m.created_at && <time>{clock(utc(m.created_at))}</time>}{run && <time>repeat</time>}</div>
+        <Body text={run ? run.prompt : m.content} />
         {!!m.files?.length && <Files files={m.files} />}
       </div>
     </div>
@@ -132,7 +132,7 @@ export function JobPage({ id }: { id: number }) {
     return attempt(send(id, d));
   };
   const messages = chat.messages ?? [];
-  const lastAsk = messages.findLast((m) => m.role === "user" && !m.content.startsWith("Scheduled task"));
+  const lastAsk = messages.findLast((m) => m.role === "user" && !runAsk(m.content));
   // A sent message shows at once, and only once: the saved one takes over when the page of messages has it.
   const unsaved = chat.live?.user && !(chat.live && messages.at(-1)?.role === "user" && messages.at(-1)?.content === chat.live.user.content) ? chat.live.user : undefined;
   const state = asks.length ? "waiting" : chat.live ? "working" : chat.error ? "failed" : info?.state ?? "done";

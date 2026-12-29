@@ -53,6 +53,7 @@ pre.code{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y
 .md-out table{border-collapse:collapse;font-size:13.5px;overflow-wrap:normal}.md-out th,.md-out td{border-bottom:1px solid var(--line);padding:6px 16px 6px 0;text-align:left;vertical-align:top;min-width:64px}.md-out th{font-weight:600;color:var(--ink2);white-space:nowrap}
 .msg .steps+.md-out,.msg .ask+.md-out,.msg .md-out+.steps{margin-top:10px}
 .day{margin-top:8px}
+.step>span:has(>.spin),.tl li>span:has(>.spin){width:16px;height:20px;display:grid;place-items:center;flex:none}
 .step .name{flex:none;max-width:100%}.step .d{flex:1;min-width:0}
 .inside{padding:10px 14px 12px;border-top:1px solid var(--line);font-size:13.5px}.inside pre.code{margin-top:6px}
 .inside dl{display:grid;grid-template-columns:76px 1fr;gap:3px 12px;margin:0}.inside dt{color:var(--ink2)}.inside dd{margin:0;overflow-wrap:anywhere}

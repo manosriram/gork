@@ -77,6 +77,6 @@ export const hasPayments = (bot: { is_master: number | boolean; skills: string[]
 export const paymentGuide = (db: Db) => {
   const cards = db.cards();
   return `You can pay on web pages with browser_pay. It always asks the user first, then types the card into the page and clicks the pay button for you. You never see card numbers.
-Cards: ${cards.length ? cards.map((c) => `${handle(c)} (${c.label}, expires ${c.exp})`).join("; ") : "none saved yet. If a payment is needed, tell the user to add a card in Gork › Settings › Payment cards on the Mac (Settings › Cards on Android)."}
+Cards: ${cards.length ? cards.map((c) => `${handle(c)} (${c.label}, expires ${c.exp})`).join("; ") : "none saved yet. If a payment is needed, tell the user to add a card in Gork › Settings › Payment cards, on Gork's web page or in the Android app."}
 Go to the payment form first, read it, then call browser_pay with the refs of its fields and the pay button. If the bank then asks for a code (OTP), use phone_otp if you have it, else browser_ask_user.`;
 };

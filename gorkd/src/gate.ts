@@ -37,7 +37,10 @@ export async function refusal(req: Request): Promise<string | null> {
   if (!SAFE.has(req.method)) {
     if (origin !== null && !sameOrigin(origin, host!)) return "Only Gork's own page can do that.";
   }
-  if (req.headers.get("sec-fetch-site") === "cross-site" && !(SAFE.has(req.method) && RETURNS.test(new URL(req.url).pathname))) return "Only Gork's own page can do that.";
+  const path = new URL(req.url).pathname;
+  // Following a link to Gork from another site opens the page, which holds nothing by itself. Never the API, and never in a frame.
+  const visit = !/^\/(api|mcp)(\/|$)/.test(path) && req.headers.get("sec-fetch-dest") === "document";
+  if (req.headers.get("sec-fetch-site") === "cross-site" && !(SAFE.has(req.method) && (RETURNS.test(path) || visit))) return "Only Gork's own page can do that.";
   if (!proxied(req)) return null;
   const t = await me();
   const owner = process.env.GORK_OWNER || t?.login;

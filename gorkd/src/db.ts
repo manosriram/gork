@@ -30,7 +30,7 @@ export const CHARACTERS = [
 // "machines" gives a bot the shell tool (Gork always has it); the rest are recorded now and get tools in later milestones.
 export const SKILLS = ["email", "calendar", "browser", "payments", "reminders", "machines", "files", "google", "phone", "photos", "tools", "swiggy"] as const;
 export const AUTONOMY = ["ask", "balanced", "auto"] as const;
-/** The colours a skill (a bot, in the apps' words) can wear, in the order new ones get them. The Mac app has their hexes (SkillIcon.swift).
+/** The colours a skill (a bot, in the apps' words) can wear, in the order new ones get them.
  *  Blue is Gork's, yellow means "needs you", teal-green "on or done" and red "failed", so none of those is here. */
 export const COLORS = ["purple", "orange", "green", "magenta", "brown", "plum", "olive", "slate", "grape", "charcoal"] as const;
 export const ICONS = ["mail", "calendar", "globe", "bag", "card", "bell", "server", "folder", "doc", "phone", "photo", "wrench", "food", "chart", "heart", "book", "code", "spark"] as const;

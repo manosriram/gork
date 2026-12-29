@@ -272,5 +272,5 @@ const isGork = (server: unknown) => /^gork(_[0-9a-f]{4,32})?$/.test(String(serve
 
 function authHint(e: any): string | undefined {
   const text = `${e?.message ?? ""} ${JSON.stringify(e?.data ?? "")}`;
-  return e?.code === -32000 || /auth|log ?in|sign ?in|credential/i.test(text) ? "Antigravity isn't signed in on the server. Settings › AI model says how." : undefined;
+  return e?.code === -32000 || /auth|log ?in|sign ?in|credential/i.test(text) ? "Antigravity isn't signed in on the server. Gork's Settings page says how." : undefined;
 }

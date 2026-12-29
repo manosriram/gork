@@ -365,7 +365,7 @@ export function runResult(text: string): { outcome: "partly" | "failed" | null; 
 }
 
 /** What a run's bot is told: the task, and that no one is there to ask.
- *  The Mac app folds this message away by its first and last lines (Message.runPrompt in API.swift). */
+ *  The apps show it as the repeat, not as something you wrote: they know it by its first line. */
 export function runPrompt(t: Task): string {
   return [
     t.condition ? watchPrompt(t) : `Scheduled task "${t.title}":\n${t.prompt}`,

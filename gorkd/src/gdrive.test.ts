@@ -96,7 +96,7 @@ test("only accounts that allowed Drive get the tools; the others keep Calendar a
   expect(gdriveGuide(db)).toBeUndefined();
   await connect("nodrive1");
   expect(gdriveTools(db)).toEqual([]);
-  expect(gdriveGuide(db)).toContain("Connect Google again");
+  expect(gdriveGuide(db)).toContain("sign in with Google again");
   expect(googleAccounts(db)[0]).toEqual({ email: "nodrive1@gmail.com", drive: false });
   await connect("ann");
   expect((gdriveTools(db)[0].function.parameters as any).properties.account.enum).toEqual(["ann@gmail.com"]);
@@ -176,7 +176,7 @@ test("errors reach the bot; a sign-in without the Drive scope turns Drive off fo
   expect(googleAccounts(db)).toEqual([{ email: "ann@gmail.com", drive: false }]);
 });
 
-test("storage: used, total and left for bots and the Mac app; unlimited, full and failing accounts", async () => {
+test("storage: used, total and left for bots and the apps; unlimited, full and failing accounts", async () => {
   await connect("ann");
   await connect("nodrive1");
   expect((await run("gdrive_storage", {})).result).toBe("ann@gmail.com: 6 GB of 15 GB used (40%), 9 GB left. Drive: 2.5 GB, of which trash: 100 MB. The rest is mostly Gmail and Google Photos.");

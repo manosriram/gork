@@ -2,17 +2,16 @@
   <img src="assets/logo.png" width="128" alt="Gork">
 </p>
 <h1 align="center">Gork</h1>
-<p align="center">A personal assistant with skills you can teach it. Runs on your own machines, over your tailnet.</p>
+<p align="center">A personal assistant with skills you can teach it. Runs on a server at home, over your tailnet.</p>
 
 <p align="center">
-
-https://github.com/user-attachments/assets/400d56aa-626f-43df-8c41-4e6f4d88b227
-
-Gork plans a live weather-aware Tokyo trip, drafts and saves a new Packing skill with approval, opens Incognito mode, and toggles light and dark themes
-  
----
+  <img src="assets/web-light.png" width="49%" alt="A job on Gork's web page, waiting for an approval">
+  <img src="assets/web-dark.png" width="49%" alt="Repeats, in the dark theme">
+</p>
 
 You talk to **Gork**. It picks the skill for each request (Mail, Homelab, Concierge, Android, or your own), or you choose one with `@`. Each skill has its own instructions, tools, model and limits. In the code and the Android app a skill is still called a bot.
+
+Gork thinks with the agent CLIs on your server (Claude Code, Antigravity, OpenCode), on your own subscriptions.
 
 Bots can read and send email, check your calendar, work with files in Google Drive, browse and book, run commands on your machines, pay with a saved card, and read texts and files on your phone. Anything risky waits for your OK.
 
@@ -24,30 +23,22 @@ What bots can do:
 - **Browse properly.** Find text on long pages, scroll, wait for spinners, handle more than one tab and JS dialogs, save downloads under the reply, upload your files to forms, type into autocomplete pickers, and look at a screenshot when the model can see pictures.
 - **Read the web better.** Main content only, PDFs, JSON, reading past the cut-off, and news search with dates.
 - **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
-- **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then click Connect Google.
+- **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then connect Google in Settings.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
-- **See pictures** you attach, when the model supports images (Integrations → AI model → Pictures).
+- **See pictures** you attach, when the model supports images (Settings → Pictures).
 
 ## Parts
 
 | | |
 |---|---|
-| `gorkd/` | The daemon: Bun + SQLite. All the agent logic lives here. |
-| `ui/` | macOS app (SwiftUI). |
+| `gorkd/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
+| `web/` | The web page (React + Tailwind), light and dark, for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
 ## Install
 
-**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and keeps running when you quit the app; after restarting the Mac, open Gork to start it again. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
-
-**Only the server**, always on. Run the same command again to update.
-
-On a Mac (a launchd service, for your user):
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
-```
+**The server**, always on. Run the same command again to update.
 
 On Linux (a systemd service, so it needs root):
 
@@ -55,37 +46,49 @@ On Linux (a systemd service, so it needs root):
 curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sudo sh
 ```
 
-It installs Bun and gorkd, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+On a Mac (a launchd service, for your user):
 
-**Android.** Install `gork.apk` from the same release and enter the server's Tailscale address.
+```sh
+curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
+```
+
+It installs Bun and gorkd with its web page, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+
+**Open it** at `http://localhost:7777` on the server. With [Tailscale](https://tailscale.com) on, your other devices reach it at `http://<server>:7777`; only devices of your own Tailscale account get in. For HTTPS (browser notifications need it), put `tailscale serve` in front. If you give Gork a name of your own, add it to `GORK_HOSTS`.
+
+**Set up an agent CLI** under Settings & CLIs: the page shows which ones are there, signed in and answering, installs a missing one, and gives you the command to sign in.
+
+**Android.** Install `gork.apk` from the [latest release](https://github.com/manosriram/gork/releases/latest) and type the address shown in Settings → Android phone.
 
 ## Claude Code, Antigravity and OpenCode
 
-Gork can think with the agent CLIs installed on the server, the way [T3 Code](https://github.com/pingdotgg/t3code) runs them. They keep Gork's tools: gorkd serves them to the CLI over MCP on a loopback-only address, so mail, calendar, browser, memory and approvals work the same.
+Every reply runs on an agent CLI installed on the server, the way [T3 Code](https://github.com/pingdotgg/t3code) runs them. They keep Gork's tools: gorkd serves them to the CLI over MCP on a loopback-only address, so mail, calendar, browser, memory and approvals work the same on each. You need at least one.
 
-| CLI | Install on the server | Models | How gorkd talks to it |
+| CLI | Signing in | Models | How gorkd talks to it |
 |---|---|---|---|
-| [OpenCode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` (2.0 or newer) | Your OpenCode Go models, as before | `opencode serve` (HTTP), with your OpenCode Go key |
-| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash`, then run `claude` once to sign in | `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` | `claude` in stream-json mode |
-| Antigravity | its `agy` CLI, signed in | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude auth login` | `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` and more | `claude` in stream-json mode |
+| Antigravity | `agy login --no-browser` | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
+| [OpenCode](https://opencode.ai) (2.0 or newer) | Your OpenCode Go key, in Settings | Your OpenCode Go models | `opencode serve` (HTTP) |
 
-- **Picking one.** Ready CLIs show under Integrations → AI model, and their models are in every model list (the default, or one skill's own). A skill on Claude Code or Antigravity uses your subscription there, not an API key.
-- **OpenCode Go** models run on `opencode serve` once OpenCode is installed; turn that off under Integrations → AI model to have gorkd call OpenCode Go's API itself, as it did before. Incognito chats always do, so no CLI keeps a copy of them.
+- **Installing.** Settings & CLIs has an Install button for each: it runs the maker's own script as the server's user and shows its output. Settings gives the exact sign-in command, with the right user in it.
+- **Picking one.** Choose the default under "New jobs run on", or a skill's own on its page. Claude Code and Antigravity use your subscription, not an API key.
+- **Incognito** jobs always run on OpenCode Go, and OpenCode's session is deleted with them.
+- **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered, and an interrupted repeat runs again.
 - **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
 - **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. gorkd looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
 
 ## Run from source
 
-Needs [Bun](https://bun.sh), and Xcode for the Mac app.
+Needs [Bun](https://bun.sh).
 
 ```sh
 (cd gorkd && bun install)   # once
-make run        # build the Mac app, start gorkd, open the app
-make install    # put Gork.app in /Applications
+make run        # build the web page and start gorkd, on http://localhost:7777
+make daemon     # gorkd alone, restarted on changes; `cd web && bun run dev` beside it reloads the page live
 make apk        # signed Android APK at android/build/gork.apk
-make deploy     # run gorkd on the homelab as a systemd service
-make test       # gorkd tests
+make deploy     # run gorkd and its web page on the homelab as a systemd service
+make test       # gorkd's and the web page's tests
 make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in gorkd/bench/results/
 ```
 
-Add a model API key (OpenCode Go) in Integrations → AI model on first launch.
+Then sign in to an agent CLI, or add an OpenCode Go key, in Settings & CLIs.

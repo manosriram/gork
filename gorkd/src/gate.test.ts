@@ -46,6 +46,11 @@ test("DNS rebinding and other sites are refused; Gork's page, the Android app an
   expect(await post("http://127.0.0.1:1")).toBe(403); // another server on this machine
   expect(await post("https://homelab.tail1.ts.net", { host: "homelab.tail1.ts.net" })).toBe(201);
   expect(await status("/api/events?client=phone", { "sec-fetch-site": "cross-site" })).toBe(403);
+  // A link to Gork on another site opens the page, but never the API or a frame.
+  const visit = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+  expect(await status("/job/1", visit)).not.toBe(403);
+  expect(await status("/job/1", { ...visit, "sec-fetch-dest": "iframe" })).toBe(403);
+  for (const p of ["/api/bots", "/api/files/x", "/mcp/x", "//api/bots", "/job/../api/bots"]) expect([p, await status(p, visit)]).not.toEqual([p, 200]);
   // Google's sign-in comes back from Google's site.
   expect(await status("/api/google/callback?error=access_denied", { "sec-fetch-site": "cross-site" })).toBe(200);
 });

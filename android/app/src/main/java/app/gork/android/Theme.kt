@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Sky palette: aligned with the macOS app's Sky light & dark themes (verified >=4.5:1 contrast pairs).
+// Sky palette: light & dark (verified >=4.5:1 contrast pairs).
 // primaryContainer is the soft selected fill; tertiary is the teal-green ok/running accent.
 private val Light = lightColorScheme(
     primary = Color(0xFF1F5FA8), onPrimary = Color.White, secondary = Color(0xFF122033), onSecondary = Color.White,

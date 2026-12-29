@@ -8,7 +8,7 @@ import type { Cli, Integration, Model } from "./types";
 import { Act, cliState, Command, Dot, Field, Head, Spin, State, Sure, Switch } from "./ui";
 
 const ICON: Record<string, IconName> = { google: "grid", email: "mail", immich: "photo", phone: "phone", backrest: "server", gatus: "heart", copyparty: "folder", web: "search", swiggy: "food", cards: "card" };
-const FORMS: Partial<Record<string, (p: { done: () => void }) => ReactNode>> = { google: Google, email: Email, immich: Immich, web: Brave, swiggy: Swiggy, cards: Cards };
+const FORMS: Partial<Record<string, (p: { done: () => void }) => ReactNode>> = { google: Google, email: Email, immich: Immich, web: Brave, swiggy: Swiggy, cards: Cards, phone: Phone };
 
 export function Settings() {
   const all = useStore((s) => s.integrations);
@@ -40,7 +40,7 @@ function Connection({ c, open, toggle }: { c: Integration; open: boolean; toggle
         <Icon n={ICON[c.id] ?? "globe"} />
         <div className="grow min-w-0"><b>{c.name}</b><small>{c.detail}</small></div>
         {c.status !== "off" && <State tone={c.status === "connected" ? "teal" : "amber"}><Dot />{c.status === "connected" ? "Connected" : "Needs a look"}</State>}
-        {Form && <button type="button" className="btn s" aria-expanded={open} onClick={toggle}>{open ? "Close" : c.status === "off" ? "Connect" : "Manage"}</button>}
+        {Form && <button type="button" className="btn s" aria-expanded={open} onClick={toggle}>{open ? "Close" : c.id === "phone" ? "How to" : c.status === "off" ? "Connect" : "Manage"}</button>}
       </div>
       {open && Form && <div className="conform"><Form done={() => void load.integrations()} /></div>}
     </div>
@@ -159,6 +159,18 @@ function Cards({ done }: { done: () => void }) {
       <Field label="What you call it"><input {...f.bind("label")} placeholder="Everyday card" autoComplete="off" /></Field>
       <Save busy={f.busy}>Add card</Save>
     </form>
+  );
+}
+
+/** The phone connects to Gork, not the other way: this says where. */
+function Phone() {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => void api<{ url?: string }>("/remote").then((r) => setUrl(r.url ?? ""), () => setUrl("")), []);
+  return (
+    <div className="grid gap-3">
+      <p>Install <a className="link" href="https://github.com/manosriram/gork/releases/latest" target="_blank" rel="noreferrer">gork.apk</a> on the phone, turn on Tailscale there with the same account, and type this address in the app.</p>
+      {url === null ? <Spin /> : url ? <Command text={url} /> : <p>Tailscale isn't running on this server yet. Start it, and the address shows here.</p>}
+    </div>
   );
 }
 

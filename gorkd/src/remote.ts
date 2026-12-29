@@ -6,7 +6,7 @@ export type Tailnet = { ip: string; userId: number; login: string };
 /** Runs the tailscale CLI; swappable in tests. Returns stdout, or null if it failed or isn't installed. */
 export let tailscale = async (args: string[]): Promise<string | null> => {
   try {
-    // The Mac app comes without a command, but its own binary is one.
+    // Tailscale's Mac app comes without a command, but its own binary is one.
     const bin = Bun.which("tailscale") ?? (process.platform === "darwin" ? "/Applications/Tailscale.app/Contents/MacOS/Tailscale" : "tailscale");
     const p = Bun.spawn([bin, ...args], { stdout: "pipe", stderr: "ignore", env: { ...process.env, TAILSCALE_BE_CLI: "1" } });
     const out = await new Response(p.stdout).text();

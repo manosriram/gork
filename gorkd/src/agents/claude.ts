@@ -323,5 +323,5 @@ function parseClaudeModels(raw: unknown): EngineModel[] {
 }
 
 function signInHint(text: string | undefined): string | undefined {
-  return text && /not logged in|please run \/login|invalid api key|authentication|oauth token/i.test(text) ? "Claude Code isn't signed in on the server. Settings › AI model says how." : undefined;
+  return text && /not logged in|please run \/login|invalid api key|authentication|oauth token/i.test(text) ? "Claude Code isn't signed in on the server. Gork's Settings page says how." : undefined;
 }

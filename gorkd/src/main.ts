@@ -679,8 +679,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
         POST: async (req) => {
           try {
             const origin = new URL(req.url);
-            // Google only sends a desktop sign-in back to 127.0.0.1 on the computer it started on. A remote app
-            // (the Mac app, over the tailnet) catches it on its own loopback port and passes it to /api/google/callback.
+            // Google only sends a desktop sign-in back to 127.0.0.1 on the computer it started on. The web page
+            // sends the user there anyway, and takes the address it ended on to /api/google/finish.
             const own = ((await req.json().catch(() => null)) as { redirect?: unknown } | null)?.redirect;
             if (typeof own === "string") {
               if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/[\w/-]*$/.test(own)) return bad("redirect must be http://127.0.0.1:<port>/<path>");
@@ -738,8 +738,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
       },
 
       "/api/swiggy/connect": {
-        // Returns Swiggy's sign-in page for the app to open. Swiggy only sends it back to http://localhost, so a remote
-        // app (the Mac app, over the tailnet) catches it on its own port and passes it to /api/swiggy/callback.
+        // Returns Swiggy's sign-in page for the app to open. Swiggy only sends it back to http://localhost, so the
+        // web page takes the address it ended on to /api/swiggy/finish.
         POST: async (req) => {
           try {
             const origin = new URL(req.url);

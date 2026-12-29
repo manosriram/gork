@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sse } from "./api";
 import type { Job, ShellCard } from "./types";
-import { about, askParts, atWord, day, groupJobs, runsNote, utc, weave } from "./util";
+import { about, askParts, atWord, day, groupJobs, runAsk, runsNote, utc, weave } from "./util";
 
 const now = new Date(2026, 11, 29, 15);
 const job = (id: number, state: Job["state"], ago: number) => ({ id, state, last_at: new Date(now.getTime() - ago * 86_400_000).toISOString().slice(0, 19).replace("T", " ") }) as Job;
@@ -56,4 +56,10 @@ test("a skill without a line of its own is described by its instructions", () =>
   expect(about({ use_for: "", persona: "You are Homelab. You look after the user's home server: anything about it is yours." })).toBe("Looks after your home server");
   expect(about({ use_for: "", persona: "# Trips\n- Prefer mornings" })).toBe("- Prefer mornings");
   expect(about({ use_for: "", persona: "You are Mail." })).toBe("");
+});
+
+test("a repeat's run shows its own words, not gorkd's instructions", () => {
+  expect(runAsk('Scheduled task "Digest":\nSum up my inbox\n\nNo one is watching this run, and you have')).toEqual({ title: "Digest", prompt: "Sum up my inbox" });
+  expect(runAsk('Watch task "Disk": df on /\nCheck whether this is true now: over 85%\nThis is the first check.')).toEqual({ title: "Disk", prompt: "df on /" });
+  expect(runAsk("Scheduled task lists are long")).toBeNull();
 });
