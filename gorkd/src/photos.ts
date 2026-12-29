@@ -150,5 +150,5 @@ export async function photoImage(id: string, size: string | null): Promise<Respo
   if (!cfg || !isAssetId(id)) return new Response("Not found", { status: 404 });
   const r = await fetch(`${cfg.url}/api/assets/${id}/thumbnail?size=${size === "preview" ? "preview" : "thumbnail"}`, { headers: { "x-api-key": cfg.key }, signal: AbortSignal.timeout(20_000) });
   if (!r.ok) return new Response("Not found", { status: 404 });
-  return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "image/jpeg", "cache-control": "private, max-age=86400" } });
+  return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "image/jpeg", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'" } });
 }

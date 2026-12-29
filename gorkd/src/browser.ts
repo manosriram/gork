@@ -21,6 +21,8 @@ export const browserConfig = {
   locale: process.env.GORK_BROWSER_LOCALE ?? (process.env.LANG?.match(/^([a-z]{2})_([A-Z]{2})/)?.slice(1).join("-") || undefined),
   timezoneId: process.env.GORK_BROWSER_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   idleMs: 15 * 60_000,
+  /** gorkd's own port: this browser can't open it, on any address. */
+  blockPort: 0,
 };
 
 // A screenless Linux box (homelab): run Chrome headed on a virtual screen. The user steps in (a captcha, a login)
@@ -63,7 +65,7 @@ function context(): Promise<BrowserContext> {
       deviceScaleFactor: 2,
       // Playwright's --enable-automation tells every page a script drives it (navigator.webdriver): leave it off.
       ignoreDefaultArgs: ["--enable-automation"],
-      args: ["--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled"],
+      args: ["--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled", ...(browserConfig.blockPort ? [`--host-resolver-rules=MAP *:${browserConfig.blockPort} ~NOTFOUND`] : [])],
       locale: browserConfig.locale,
       timezoneId: browserConfig.timezoneId,
       ...(display ? { env: { ...process.env, DISPLAY: display } } : {}),

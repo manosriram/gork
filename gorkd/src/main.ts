@@ -16,11 +16,12 @@ import { hasDrive } from "./drive";
 import { driveStorage } from "./gdrive";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
-import { browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
+import { browserConfig, browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
 import { approvals, running } from "./shell";
 import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet } from "./remote";
+import { proxied, refusal } from "./gate";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
 import { namedPeople, photoImage } from "./photos";
@@ -77,11 +78,13 @@ const bad = (error: string, status = 400) => json({ error }, status);
 let remote: { url: string; owner: string } | null = null; // set when gorkd also listens on the tailnet
 
 type Guard = (ip: string | undefined) => Promise<boolean>;
-/** Wraps every route handler so callers the guard rejects get a 403. */
+/** Wraps every route handler: callers the guard or gate.ts rejects get a 403. */
 function guardRoutes<T extends Record<string, any>>(guard: Guard | undefined, routes: T): T {
-  if (!guard) return routes;
-  const wrap = (h: (req: Request, server: any) => unknown) => async (req: Request, server: any) =>
-    (await guard(server.requestIP(req)?.address)) ? h(req, server) : bad("Only your own devices can use this Gork.", 403);
+  const wrap = (h: (req: Request, server: any) => unknown) => async (req: Request, server: any) => {
+    if (guard && !(await guard(server.requestIP(req)?.address))) return bad("Only your own devices can use this Gork.", 403);
+    const no = await refusal(req);
+    return no ? bad(no, 403) : h(req, server);
+  };
   const out: Record<string, any> = {};
   for (const [path, r] of Object.entries(routes))
     out[path] = typeof r === "function" ? wrap(r) : Object.fromEntries(Object.entries(r).map(([m, h]) => [m, wrap(h as any)]));
@@ -140,8 +143,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     port: opts.port,
     idleTimeout: 0, // streams can be long
     routes: {
-      // Gork's tools for agent CLIs on this machine (MCP over HTTP). Only on the local listener, and only from this machine.
-      ...(opts.guard ? {} : { "/mcp/:token": (req: any, srv: any) => handleMcp(req, req.params.token, srv.requestIP(req)?.address, local) }),
+      // Gork's tools for agent CLIs on this machine (MCP over HTTP). Only on the local listener, only from this machine, and never through a proxy.
+      ...(opts.guard ? {} : { "/mcp/:token": (req: any, srv: any) => proxied(req) ? new Response("Forbidden", { status: 403 }) : handleMcp(req, req.params.token, srv.requestIP(req)?.address, local) }),
       ...guardRoutes(opts.guard, {
       "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
 
@@ -786,7 +789,10 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         GET: (req) => {
           const name = basename(decodeURIComponent(req.params.name));
           const f = Bun.file(join(filesDir(), name));
-          return f.size ? new Response(f, { headers: { "content-disposition": `inline; filename="${name.replace(/^\d+-/, "").replace(/"/g, "")}"` } }) : bad("No such file", 404);
+          // Files come from mail, web pages and phones: one opened as a page here would run as Gork's own page. So they
+          // download (pictures still show in an <img>), keep their type, and run nothing.
+          const shown = name.replace(/^\d+-/, "");
+          return f.size ? new Response(f, { headers: { "content-disposition": `attachment; filename="${shown.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(shown).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`, "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'" } }) : bad("No such file", 404);
         },
       },
 
@@ -890,6 +896,7 @@ if (import.meta.main) {
   mkdirSync(dataDir, { recursive: true });
   const db = openDb(join(dataDir, "gork.db"));
   const port = Number(process.env.GORK_PORT ?? 7777);
+  browserConfig.blockPort = port; // a web page open in Gork's own Chrome must not get to press Approve here
   const server = createServer(db, { hostname: process.env.GORK_HOST ?? "127.0.0.1", port });
   console.log(`gorkd ${VERSION} (build ${BUILD}) listening on ${server.url}`);
   warmUp(db);
