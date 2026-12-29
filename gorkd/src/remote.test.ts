@@ -38,7 +38,7 @@ test("a guarded listener refuses strangers with 403 and serves the owner", async
     expect((await fetch(`${server.url}api/bots`)).status).toBe(403);
     ok = true;
     expect((await fetch(`${server.url}api/bots`)).status).toBe(200);
-    expect(await (await fetch(`${server.url}api/remote`)).json()).toEqual({ enabled: false });
+    expect(await (await fetch(`${server.url}api/remote`)).json()).toEqual({ enabled: false, host: expect.any(String) });
   } finally {
     server.stop(true);
   }

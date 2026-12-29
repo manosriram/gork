@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PlanStep } from "../db";
 import { cleanEnv, cliOutput, findCli, lines, stop, tail, toolLabel } from "./proc";
-import type { AgentResult, AgentTurn, Engine, EngineModel, EngineStatus } from "./types";
+import { TOOL_WAIT_MS, type AgentResult, type AgentTurn, type Engine, type EngineModel, type EngineStatus } from "./types";
 
 // ---- OpenCode through `opencode serve` (its v2 HTTP API, /api/*), as T3 Code runs it ----
 // One server for all of gorkd, on loopback with its own password. Each Gork session has its own folder holding an
@@ -91,7 +91,7 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
   async function configure(s: Server, t: AgentTurn) {
     const tools = t.native ? { "*": true } : { "*": false, "gork_*": true };
     const permission = !t.native ? { "*": "deny", "gork_*": "allow" } : t.auto ? { "*": "allow" } : { "*": "ask", "gork_*": "allow" };
-    const json = JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: { gork: { type: "remote", url: t.mcpUrl, enabled: true, oauth: false } }, agent: { gork: { mode: "primary", prompt: t.system, tools, permission } } }, null, 2);
+    const json = JSON.stringify({ $schema: "https://opencode.ai/config.json", mcp: { gork: { type: "remote", url: t.mcpUrl, enabled: true, oauth: false, timeout: TOOL_WAIT_MS } }, agent: { gork: { mode: "primary", prompt: t.system, tools, permission } } }, null, 2);
     mkdirSync(t.cwd, { recursive: true });
     const file = join(t.cwd, "opencode.json");
     let before = written.get(t.cwd);
@@ -105,14 +105,17 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
   return {
     id: "opencode",
     name: "OpenCode",
-    async probe() {
-      if (status && Date.now() - status.at < 60_000) return status.s;
+    async probe(force) {
+      if (!force && status && Date.now() - status.at < 60_000) return status.s;
       const bin = path();
       if (!bin) return (status = { at: Date.now(), s: { installed: false, error: "OpenCode isn't installed on the server." } }).s;
-      const version = (await cliOutput(bin, ["--version"]))?.match(/\d+\.\d+\.\d+/)?.[0];
+      const version = (await cliOutput(bin, ["--version"], { force }))?.match(/\d+\.\d+\.\d+/)?.[0];
+      if (!version) return (status = { at: Date.now(), s: { installed: true, path: bin, flaky: true, error: "OpenCode didn't answer." } }).s;
       const major = Number(version?.split(".")[0] ?? 0);
       if (major < 2) return (status = { at: Date.now(), s: { installed: true, version, path: bin, error: "Gork needs OpenCode 2 or newer (opencode upgrade)." } }).s;
-      return (status = { at: Date.now(), s: { installed: true, version, path: bin } }).s;
+      // Gork's own OpenCode Go key goes in with the server; without one, a sign-in made with `opencode auth login` counts.
+      const signedIn = !!opts.provider || !!(await opts.apiKey()) || !/^\s*$|no authenticated/i.test((await cliOutput(bin, ["auth", "list", "--standalone"], { force: true })) ?? "");
+      return (status = { at: Date.now(), s: { installed: true, version, path: bin, signedIn, ...(signedIn ? {} : { error: "OpenCode needs your OpenCode Go key. Add it in Settings › AI model." }) } }).s;
     },
     async models() {
       if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
@@ -145,6 +148,14 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
     },
     forget(key) {
       sessions.delete(key);
+    },
+    async erase(key, session) {
+      const id = sessions.get(key) ?? session;
+      sessions.delete(key);
+      if (!id) return;
+      const s = await get();
+      const r = await api(s, "DELETE", `/api/session/${id}`, undefined, undefined, AbortSignal.timeout(15_000));
+      if (!r.ok && r.status !== 404) throw new Error(`OpenCode kept session ${id}: ${await fail(r)}`);
     },
     async shutdown() {
       clearTimeout(idle);

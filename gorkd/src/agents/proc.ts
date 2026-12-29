@@ -47,7 +47,7 @@ export function findCli(name: string, envVar: string): string | null {
 
 const versions = new Map<string, { stamp: string; out: string | null }>();
 /** `<cli> <args>` output, cached until the binary changes (T3 Code's probe: path + mtime). */
-export async function cliOutput(path: string, args: string[], timeoutMs = 10_000): Promise<string | null> {
+export async function cliOutput(path: string, args: string[], { timeoutMs = 10_000, force = false } = {}): Promise<string | null> {
   let stamp = "";
   try {
     const s = statSync(path);
@@ -57,7 +57,7 @@ export async function cliOutput(path: string, args: string[], timeoutMs = 10_000
   }
   const key = `${path} ${args.join(" ")}`;
   const hit = versions.get(key);
-  if (hit && hit.stamp === stamp) return hit.out;
+  if (hit && hit.stamp === stamp && !force) return hit.out;
   let out: string | null = null;
   try {
     const p = Bun.spawn([path, ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: cleanEnv() });
@@ -70,10 +70,11 @@ export async function cliOutput(path: string, args: string[], timeoutMs = 10_000
   return out;
 }
 
-/** gorkd's environment without what would make a CLI think it runs inside another agent's session. */
+/** gorkd's environment for a child process: without Gork's own secrets and settings, and without what would make a CLI
+ *  think it runs inside another agent's session. */
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CLAUDECODE|CLAUDE_CODE_|AI_AGENT$|AGENT$)/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(GORK_|CLAUDECODE|CLAUDE_CODE_|AI_AGENT$|AGENT$)/.test(k)) env[k] = v;
   return { ...env, ...extra };
 }
 

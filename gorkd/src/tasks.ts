@@ -1,5 +1,5 @@
 import type { Bot, Db, TaskCard } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { realDay } from "./everyday";
 import { running as replies, type Approval } from "./shell";
 
@@ -51,6 +51,7 @@ export type GorkEvent =
   | { type: "upi_done"; id: string }
   | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> }
   // A bot telling the user something now (notify tool); urgent: a heads-up / time-sensitive notification.
+  | { type: "bots_changed" }
   | { type: "notify"; title: string; body: string; urgent: boolean; bot_id: string; conversation_id: number };
 const listeners = new Set<(e: GorkEvent) => void>();
 export const events = {
@@ -492,7 +493,7 @@ const running = new Set<number>(); // task ids being run right now
 const RETRY_MINUTES = [2, 10, 30]; // a failed run is retried this many times before waiting for its next regular time
 
 /** Runs a bot on `prompt` in a fresh conversation; returns its reply (or error). Injected by main.ts. */
-export type RunBot = (bot: Bot, conversationId: number, taskId: number) => Promise<{ text: string; error?: string; stopped?: boolean }>;
+export type RunBot = (bot: Bot, conversationId: number, taskId: number) => Promise<{ text: string; error?: string; stopped?: boolean; final?: boolean /* an error that isn't retried */ }>;
 
 export function createScheduler(db: Db, runBot: RunBot) {
   const store = taskStore(db);
@@ -514,6 +515,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     }
     let quiet = 0;
     let outcome: TaskRun["outcome"] = null;
+    let final = false;
     let run = q
       .query("INSERT INTO task_runs (task_id, started_at, status, conversation_id, message_id) VALUES (?, ?, 'running', ?, ?) RETURNING *")
       .get(t.id, Date.now(), conversationId, messageId) as TaskRun;
@@ -525,7 +527,8 @@ export function createScheduler(db: Db, runBot: RunBot) {
         if (!bot.enabled) throw new Error(`The ${bot.name} skill is turned off, so this didn't run.`);
         const out = await runBot(bot, conversationId!, t.id);
         summary = out.text || out.error || "Finished without a reply.";
-        if (out.error) status = "error";
+        if (out.error) status = "error", summary = out.final ? out.error : summary;
+        final = !!out.final;
         // ponytail: a stop is saved as an error (the table's CHECK allows no other status); it isn't retried.
         if (out.stopped) { status = "error"; summary = "Stopped by you." }
         // The history and the notification get the bot's own last word on how it went; the chat keeps the reply without it.
@@ -559,7 +562,7 @@ export function createScheduler(db: Db, runBot: RunBot) {
     run = q
       .query("UPDATE task_runs SET finished_at = ?, status = ?, summary = ?, conversation_id = ?, message_id = ?, quiet = ?, outcome = ? WHERE id = ? RETURNING *")
       .get(Date.now(), status, summary.slice(0, 2000), conversationId, messageId, quiet, outcome, run.id) as TaskRun;
-    if (status === "error" && summary !== "Stopped by you." && bot?.enabled) scheduleRetry(t);
+    if (status === "error" && summary !== "Stopped by you." && !final && bot?.enabled) scheduleRetry(t);
     events.emit({ type: "task_run", task: store.task(t.id) ?? t, run });
     events.emit({ type: "tasks_changed" });
     return run;
@@ -598,13 +601,15 @@ export function createScheduler(db: Db, runBot: RunBot) {
     await Promise.all(runs);
   }
 
-  /** Runs left 'running' by a crash or restart are marked failed and retried. */
+  /** Runs left 'running' by a crash or restart are marked failed. Only watch checks go again by themselves: they just
+   *  look. Any other run may have sent, bought or changed something already, so going again is up to the user. */
   function recover() {
     const stale = db.raw.query("SELECT * FROM task_runs WHERE status = 'running'").all() as TaskRun[];
     for (const r of stale) {
-      db.raw.run("UPDATE task_runs SET status = 'error', finished_at = ?, summary = 'Interrupted: gorkd stopped during this run. Retrying.' WHERE id = ?", [Date.now(), r.id]);
       const t = store.task(r.task_id);
-      if (t?.enabled) store.update(t.id, { next_run_at: Date.now() });
+      const again = !!t?.condition && !!t.enabled;
+      db.raw.run("UPDATE task_runs SET status = 'error', finished_at = ?, summary = ? WHERE id = ?", [Date.now(), `Interrupted: Gork restarted during this run.${again ? " Checking again." : " Run it again if it's still needed."}`, r.id]);
+      if (again) store.update(t.id, { next_run_at: Date.now() });
     }
   }
 

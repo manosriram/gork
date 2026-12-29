@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { newFile } from "./filetools";
 import { fileAt, type FileRef } from "./phone";
 import { secrets } from "./secrets";

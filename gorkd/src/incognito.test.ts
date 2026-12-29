@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scripted } from "./agents/fakes/scripted";
 import { openDb } from "./db";
+import { provider } from "./providers";
 import { searchChats } from "./history";
 
 test("an incognito chat stays off the lists and out of search, and erasing it takes its hand-offs too", () => {
@@ -30,14 +32,13 @@ test("incognito chats answer with Grok, whatever model the bot is set to", async
   const { runTurn } = await import("./agent");
   const db = openDb(":memory:", { starters: true });
   const models: string[] = [];
-  const cfgFor = async (b: { model: string | null }) => ({ baseUrl: "http://x", apiKey: "k", model: b.model ?? "default" });
   const chat = async function* (cfg: { model: string }) { models.push(cfg.model); yield { text: "ok" }; } as any;
   for (const incognito of [false, true]) {
     const c = db.createConversation("gork", "New chat", incognito);
     db.addMessage(c.id, "user", "hi");
-    await runTurn({ db, chat, cfgFor: cfgFor as any, bot: db.bot("gork")!, conversationId: c.id, send: () => {} });
+    await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: c.id, send: () => {} });
   }
-  expect(models).toEqual(["default", "grok-4.7"]);
+  expect(models).toEqual([provider(null).defaultModel, "grok-4.7"]);
 });
 
 test("erasing an incognito chat deletes its files and zeroes the rows on disk", async () => {
@@ -90,25 +91,3 @@ test("an ordinary chat goes only when asked for, with its hand-offs; a file anot
   }
 });
 
-test("a new chat gets a short title, unless it was renamed first", async () => {
-  process.env.GORK_API_KEY = "test";
-  const { createServer } = await import("./main");
-  const db = openDb(":memory:", { starters: true });
-  db.setSetting("vision", "off");
-  let rename: number | null = null;
-  const chat = async function* (_: unknown, messages: { content: unknown }[]) {
-    if (!String(messages[0].content).startsWith("Name this chat")) return yield { text: "ok" };
-    if (rename) db.setTitle(rename, "Mine");
-    yield { text: '"Keyboards under 10k"\n' };
-  } as any;
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, chat, titles: true });
-  const say = async (id: number) => { await (await fetch(`${srv.url}api/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content: "Compare the three best keyboards in India" }) })).text(); await Bun.sleep(50); return db.conversation(id)!.title; };
-  try {
-    expect(await say(db.createConversation("gork").id)).toBe("Keyboards under 10k");
-    rename = db.createConversation("gork").id;
-    expect(await say(rename)).toBe("Mine");
-  } finally {
-    srv.stop(true);
-    delete process.env.GORK_API_KEY;
-  }
-});

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runTurn } from "./agent";
 import { openDb, validateBot } from "./db";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { approvals, isReadOnly, runShell, unattended } from "./shell";
 import { events, type GorkEvent } from "./tasks";
 
@@ -76,7 +76,6 @@ const shellModel = (command: string): ChatFn =>
     if (last.role === "tool") return void (yield { text: `Result: ${last.content}` });
     yield { toolCalls: [{ id: "s1", name: "shell", arguments: JSON.stringify({ command, reason: "Testing" }) }] };
   };
-const cfgFor = async () => ({ baseUrl: "", apiKey: "", model: "" });
 
 /** A fresh db with one helper bot that has the Shell skill. */
 const withShellBot = (extra: Record<string, unknown> = {}) => {
@@ -96,7 +95,7 @@ test("no bots are created behind the user's back; Shell-skill bots get the shell
   for (const id of ["gork", "homelab", "mail"]) {
     const convo = db.createConversation(id);
     db.addMessage(convo.id, "user", "hi");
-    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+    await runTurn({ db, engine: scripted(chat), bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
     tools[id] = tools.last;
   }
   expect(tools.homelab).toContain("shell");
@@ -115,7 +114,7 @@ test("Gork is told to use the bots that have the skill, and only the bots that e
   };
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "hi");
-  await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
   expect(system).toContain("delegate to that bot right away");
   expect(system).toContain("don't create or suggest new bots unless the user asks");
 });
@@ -126,13 +125,13 @@ test("auto mode runs changing commands without asking, but key files still need 
   expect(bot.auto_mode).toBe(true);
   const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "make a file");
-  const { message } = await runTurn({ db, chat: shellModel(`touch ${dir}/auto`), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  const { message } = await runTurn({ db, engine: scripted(shellModel(`touch ${dir}/auto`)), bot, conversationId: convo.id, send: () => {} });
   expect(message!.shell![0].status).toBe("done");
   expect(await Bun.file(`${dir}/auto`).exists()).toBe(true);
 
   const c2 = db.createConversation(bot.id);
   db.addMessage(c2.id, "user", "show my key");
-  const turn = runTurn({ db, chat: shellModel("cat ~/.ssh/id_ed25519.pub"), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  const turn = runTurn({ db, engine: scripted(shellModel("cat ~/.ssh/id_ed25519.pub")), bot, conversationId: c2.id, send: () => {} });
   while (!approvals.list().length) await Bun.sleep(5);
   approvals.answer(approvals.list()[0].id, false);
   expect((await turn).message!.shell![0].status).toBe("denied");
@@ -144,7 +143,7 @@ test("turning on auto mode mid-reply OKs the command waiting on you, and the nex
   const { db, bot } = withShellBot();
   const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "make a file");
-  const turn = runTurn({ db, chat: shellModel(`touch ${dir}/a`), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  const turn = runTurn({ db, engine: scripted(shellModel(`touch ${dir}/a`)), bot, conversationId: convo.id, send: () => {} });
   while (!approvals.list().length) await Bun.sleep(5);
   db.updateBot(bot.id, { auto_mode: true }); // what PUT /api/bots/:id does
   approvals.autoApprove(bot.id);
@@ -154,13 +153,13 @@ test("turning on auto mode mid-reply OKs the command waiting on you, and the nex
   // A reply that started before the switch (it holds the old settings) no longer asks.
   const c2 = db.createConversation(bot.id);
   db.addMessage(c2.id, "user", "another");
-  const r = await runTurn({ db, chat: shellModel(`touch ${dir}/b`), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  const r = await runTurn({ db, engine: scripted(shellModel(`touch ${dir}/b`)), bot, conversationId: c2.id, send: () => {} });
   expect(r.message!.shell![0].status).toBe("done");
 
   // Key files still ask, even when auto mode comes on while they wait.
   const c3 = db.createConversation(bot.id);
   db.addMessage(c3.id, "user", "show my key");
-  const t3 = runTurn({ db, chat: shellModel("cat ~/.ssh/id_ed25519.pub"), cfgFor, bot, conversationId: c3.id, send: () => {} });
+  const t3 = runTurn({ db, engine: scripted(shellModel("cat ~/.ssh/id_ed25519.pub")), bot, conversationId: c3.id, send: () => {} });
   while (!approvals.list().length) await Bun.sleep(5);
   approvals.autoApprove(bot.id);
   expect(approvals.list()).toHaveLength(1);
@@ -182,9 +181,9 @@ test("a read-only command runs straight away and its card is saved on the reply"
   const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "say hi");
   const sent: any[] = [];
-  const { message } = await runTurn({ db, chat: shellModel("echo hi"), cfgFor, bot, conversationId: convo.id, send: (e) => sent.push(e) });
+  const { message } = await runTurn({ db, engine: scripted(shellModel("echo hi")), bot, conversationId: convo.id, send: (e) => sent.push(e) });
   expect(message!.content).toBe("Result: exit code: 0\nhi");
-  expect(message!.shell).toEqual([{ id: "s1", command: "echo hi", reason: "Testing", status: "done", exit_code: 0, output: "hi", at: 0 }]);
+  expect(message!.shell).toEqual([{ id: expect.any(String), command: "echo hi", reason: "Testing", status: "done", exit_code: 0, output: "hi", at: 0 }]);
   expect(sent.filter((e) => e.shell).map((e) => e.shell.status)).toEqual(["running", "done"]);
   expect(approvals.list()).toEqual([]);
 });
@@ -198,7 +197,7 @@ test("a command that changes things waits for approval: approve runs it, deny do
     const seen: GorkEvent[] = [];
     const off = events.on((e) => seen.push(e));
     const file = `${dir}/made-${approve}`;
-    const turn = runTurn({ db, chat: shellModel(`touch ${file}`), cfgFor, bot, conversationId: convo.id, send: () => {} });
+    const turn = runTurn({ db, engine: scripted(shellModel(`touch ${file}`)), bot, conversationId: convo.id, send: () => {} });
 
     while (!approvals.list().length) await Bun.sleep(5);
     const [a] = approvals.list();
@@ -220,13 +219,13 @@ test("su is refused without asking; sudo asks like any changing command, and aut
   const { db, bot } = withShellBot();
   const convo = db.createConversation(bot.id);
   db.addMessage(convo.id, "user", "become root");
-  const { message } = await runTurn({ db, chat: shellModel("su -c whoami"), cfgFor, bot, conversationId: convo.id, send: () => {} });
+  const { message } = await runTurn({ db, engine: scripted(shellModel("su -c whoami")), bot, conversationId: convo.id, send: () => {} });
   expect(message!.content).toContain("can't use su or doas");
   expect(approvals.list()).toEqual([]);
 
   const c2 = db.createConversation(bot.id);
   db.addMessage(c2.id, "user", "restart it");
-  const turn = runTurn({ db, chat: shellModel("sudo -n true"), cfgFor, bot, conversationId: c2.id, send: () => {} });
+  const turn = runTurn({ db, engine: scripted(shellModel("sudo -n true")), bot, conversationId: c2.id, send: () => {} });
   while (!approvals.list().length) await Bun.sleep(5);
   expect(approvals.list()[0].command).toBe("sudo -n true");
   approvals.answer(approvals.list()[0].id, false);
@@ -235,14 +234,14 @@ test("su is refused without asking; sudo asks like any changing command, and aut
   const auto = withShellBot({ auto_mode: true });
   const c3 = auto.db.createConversation(auto.bot.id);
   auto.db.addMessage(c3.id, "user", "restart it");
-  const r = await runTurn({ db: auto.db, chat: shellModel("sudo -n true"), cfgFor, bot: auto.bot, conversationId: c3.id, send: () => {} });
+  const r = await runTurn({ db: auto.db, engine: scripted(shellModel("sudo -n true")), bot: auto.bot, conversationId: c3.id, send: () => {} });
   expect(r.message!.shell![0].status).toBe("done"); // ran (sudo itself may fail here without a sudoers rule; it didn't ask)
   expect(approvals.list()).toEqual([]);
 });
 
 test("approval API: answer once, then 404", async () => {
   const { createServer } = await import("./main");
-  const srv = createServer(openDb(":memory:", { starters: true }), { hostname: "127.0.0.1", port: 0, chat: shellModel("x"), scheduler: false });
+  const srv = createServer(openDb(":memory:", { starters: true }), { hostname: "127.0.0.1", port: 0, engine: scripted(shellModel("x")), scheduler: false });
   const { approval, answer } = approvals.request({ bot_id: "homelab", bot_name: "Homelab", command: "brew upgrade", reason: "Update", conversation_id: 1 });
   try {
     const url = `http://127.0.0.1:${srv.port}/api/approvals`;
@@ -267,7 +266,7 @@ test("helper bots are told to stay in their role; Gork isn't", async () => {
     };
     const convo = db.createConversation(id);
     db.addMessage(convo.id, "user", "Hi, what do you do");
-    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+    await runTurn({ db, engine: scripted(chat), bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
   }
   expect(system.homelab).toContain("Stay strictly within your role");
   expect(system.gork).not.toContain("Stay strictly within your role");
@@ -283,7 +282,7 @@ test("the Tools skill: Gork has the utilities until a bot takes the skill, then 
   const turn = async (id: string) => {
     const convo = db.createConversation(id);
     db.addMessage(convo.id, "user", "hi");
-    await runTurn({ db, chat, cfgFor, bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
+    await runTurn({ db, engine: scripted(chat), bot: db.bot(id)!, conversationId: convo.id, send: () => {} });
     return seen;
   };
   expect(await turn("gork")).toContain("image_convert");

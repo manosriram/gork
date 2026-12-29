@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runTurn } from "./agent";
 import { openDb } from "./db";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer } from "./main";
 import { running } from "./shell";
 import { checkSchedule, createScheduler, describe as describeSchedule, events, liveSnapshot, nextCron, runResult, runTaskTool, taskStore, watchVerdict, type GorkEvent } from "./tasks";
@@ -53,7 +53,7 @@ test("a bot schedules a reminder from chat: task saved, card on the reply, call 
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "remind me to pay rent on the 1st every month");
   const events: any[] = [];
-  const { message } = await runTurn({ db, chat, cfgFor: async () => ({ baseUrl: "", apiKey: "", model: "" }), bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
+  const { message } = await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
 
   const [t] = taskStore(db).tasks();
   expect(t).toMatchObject({ bot_id: "gork", title: "Pay rent", action: "remind", cron: "0 9 1 * *", enabled: 1 });
@@ -63,10 +63,9 @@ test("a bot schedules a reminder from chat: task saved, card on the reply, call 
 
   // Next turn: the model sees its earlier schedule_task call and result.
   db.addMessage(convo.id, "user", "thanks");
-  await runTurn({ db, chat: async function* (_c, m) { seen.push(m); yield { text: "np" }; }, cfgFor: async () => ({ baseUrl: "", apiKey: "", model: "" }), bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  await runTurn({ db, engine: scripted(async function* (_c, m) { seen.push(m as any); yield { text: "np" }; }), bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
   const replay = seen.at(-1)!;
-  expect(replay.find((m) => m.tool_calls)?.tool_calls[0].function.name).toBe("schedule_task");
-  expect(replay.find((m) => m.role === "tool")?.content).toContain('Scheduled #1 "Pay rent"');
+  expect(JSON.stringify(replay)).toContain('schedule_task → Scheduled #1'); // a session that starts over is told
 });
 
 test("skill bots can only schedule for themselves; bad schedules come back as errors the model can fix", async () => {
@@ -85,7 +84,7 @@ test("skill bots can only schedule for themselves; bad schedules come back as er
   };
   const convo = db.createConversation("mail");
   db.addMessage(convo.id, "user", "x");
-  await runTurn({ db, chat, cfgFor: async () => ({ baseUrl: "", apiKey: "", model: "" }), bot: db.bot("mail")!, conversationId: convo.id, send: () => {} });
+  await runTurn({ db, engine: scripted(chat), bot: db.bot("mail")!, conversationId: convo.id, send: () => {} });
   expect(results[0]).toContain("only schedule tasks for yourself");
   expect(results[1]).toContain("Invalid cron");
   expect(taskStore(db).tasks()).toHaveLength(0);
@@ -174,7 +173,7 @@ test("tasks API: list, pause/resume, reschedule, run now, today, events stream",
     yield { text: "All done." };
   };
   process.env.GORK_API_KEY = "test";
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat, scheduler: false });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(chat), scheduler: false });
   const api = (path: string, method = "GET", body?: unknown) =>
     fetch(`${srv.url.href}api${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   const store = taskStore(db);
@@ -241,7 +240,7 @@ test("an app that connects mid-run gets the run and its progress so far, and the
     yield { text: "Done." };
   };
   process.env.GORK_API_KEY = "test";
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat, scheduler: false });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(chat), scheduler: false });
   const store = taskStore(db);
   const read = async (until: string) => {
     const ac = new AbortController();

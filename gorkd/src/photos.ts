@@ -1,5 +1,5 @@
 import type { FileRef } from "./phone";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { secrets } from "./secrets";
 
 // ---- Immich photos: find photos by person, what's in them, and date. The apps show what's found as thumbnails

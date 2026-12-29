@@ -17,6 +17,3 @@ export function startTrace(label: Record<string, unknown>, t0 = performance.now(
     end: (extra) => console.log("GORK_TRACE " + JSON.stringify({ ...label, ...extra, total: ms(), marks })),
   };
 }
-
-/** Rough token count (~4 characters a token) for prompt-size logging. */
-export const tokens = (chars: number) => Math.round(chars / 4);

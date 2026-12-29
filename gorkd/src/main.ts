@@ -1,15 +1,18 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import { endProgress, jobOf, noteProgress } from "./jobs";
-import { runTurn, sessionId } from "./agent";
+import { runTurn } from "./agent";
 import { startTrace } from "./trace";
-import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
-import { streamChat, type ChatFn, type ModelConfig } from "./llm";
-import { baseUrl, checkModel, INCOGNITO_MODEL, listModels, provider, PROVIDERS } from "./providers";
-import { agentModels, engineFor, engineStatus, forgetChat, isAgentModel, setupEngines, shutdownEngines } from "./agents/registry";
+import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Conversation, type Db } from "./db";
+import { checkModel, listModels, modelFor, provider, PROVIDERS } from "./providers";
+import { agentModels, chatKey, engine, engineFor, engineProblem, engineStatus, eraseSession, setupEngines, shutdownEngines } from "./agents/registry";
+import { check, clisHealth } from "./agents/health";
+import { install, installing, INSTALLERS } from "./agents/install";
+import { complete } from "./agents/turn";
+import type { Engine } from "./agents/types";
 import { handleMcp, setMcpBase } from "./agents/mcpserve";
 import { disconnectSwiggy, finishSwiggySignIn, startSwiggySignIn, swiggyTools } from "./swiggy";
 import { hasDrive } from "./drive";
@@ -22,6 +25,8 @@ import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet } from "./remote";
 import { proxied, refusal } from "./gate";
+import { goLive, watchLive } from "./live";
+import { webUi } from "./webui";
 import { secrets } from "./secrets";
 import { fileAt, filesDir, phone, saveUpload } from "./phone";
 import { namedPeople, photoImage } from "./photos";
@@ -29,23 +34,11 @@ import { integrations, setImmich } from "./integrations";
 
 const SECRET = "model-api-key";
 
-// Read from the keychain once, then kept in memory: a keychain read costs ~0.1-0.5 s, too much for every message.
+// OpenCode Go's key. Read from the keychain once, then kept in memory: a keychain read costs ~0.1-0.5 s.
 let apiKey: Promise<string | null> | undefined;
 function getApiKey(): Promise<string | null> {
   if (process.env.GORK_API_KEY) return Promise.resolve(process.env.GORK_API_KEY);
   return (apiKey ??= secrets.get(SECRET).catch(() => null)); // no OS keychain (e.g. headless Linux): use GORK_API_KEY
-}
-
-async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig> {
-  const apiKey = await getApiKey();
-  if (!apiKey) throw new Error("No API key set. Add one in Settings › AI model.");
-  const p = provider(db.getSetting("provider"));
-  let model = botModel ?? db.getSetting("model") ?? p.defaultModel;
-  if (isAgentModel(model)) model = p.defaultModel; // titles, drafts and summaries: an agent CLI's model isn't on the API
-  const info = (await listModels(db, p).catch(() => [])).find((m) => m.id === model);
-  // Settings › Pictures: "on" or "off" overrides what the provider says the model takes.
-  const pick = db.getSetting("vision");
-  return { baseUrl: baseUrl(p), model, apiKey, api: info?.api ?? "chat", vision: pick === "on" || (pick !== "off" && !!info?.vision) };
 }
 
 const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot, from its name. Write 3 to 5 short sentences, in the second person, starting "You are <name>." Say what it does for the user, how it should work (what to check, what to ask, what to do on its own), and how it should answer (tone, length, format). Be concrete to what the name suggests; don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
@@ -53,8 +46,6 @@ const DESCRIBE_PROMPT = `You write the instructions for a personal assistant bot
 const TASK_PROMPT = `You write what a personal assistant bot is told each time a scheduled task runs, from the task's title and its current text (which may be rough or empty). Write 2 to 5 short sentences in the second person: what to check or do, and what to report back. Keep every concrete detail from the current text (names, numbers, places, links, accounts). Don't invent tools or accounts. Plain text only: no heading, list, or quotes.`;
 
 const REMINDER_PROMPT = `You write the text of a reminder sent to the user, from its title and its current text (which may be rough or empty). One short, friendly sentence. Keep every concrete detail (names, times, places). Plain text only: no quotes.`;
-
-const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words, the most telling word first ("Keyboards under ₹10k", "Backup and rain"). Don't answer the message. Reply with the name only, no quotes or full stop.`;
 
 const DRAFT_PROMPT = `You design a skill for a personal assistant from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "use_for": what it's for in 3 to 6 plain words ("Flights, stays and trip prices"), "icon": the closest of ${JSON.stringify(ICONS)}, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
@@ -91,48 +82,146 @@ function guardRoutes<T extends Record<string, any>>(guard: Guard | undefined, ro
   return out as T;
 }
 
+/** The state and code in a sign-in address the user pasted, or what's wrong with it. */
+async function pastedReturn(req: Request): Promise<{ state: string; code: string } | string> {
+  const url = ((await req.json().catch(() => null)) as { url?: unknown } | null)?.url;
+  try {
+    const q = new URL(String(url).trim()).searchParams;
+    if (q.get("error")) return q.get("error") === "access_denied" ? "You cancelled the sign-in." : q.get("error")!;
+    if (q.get("state") && q.get("code")) return { state: q.get("state")!, code: q.get("code")! };
+  } catch {}
+  return "That isn't the address the sign-in ended on. Copy the whole address from the browser's address bar: it starts with http://127.0.0.1 or http://localhost.";
+}
+
 /** Erases a chat and everything it left: replies still going, its hand-offs, attached and fetched files, and its
  *  browser tabs. False when there's no such chat; an ordinary one only goes with `ordinary`. */
 export function eraseChat(db: Db, id: number, ordinary = false) {
+  const sessions = new Map(db.chatFamily(id).map((c) => [c, db.agentSession(c)])); // read before their rows go
   const gone = db.eraseChat(id, ordinary);
   if (!gone) return false;
   for (const url of gone.files) {
     const f = fileAt(url);
     if (f) for (const path of [f.path, f.path + ".gork.txt", f.path + ".gork.jpg"]) rmSync(path, { force: true });
   }
-  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); forgetChat(c); }
+  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); void eraseSession(chatKey(c), sessions.get(c)); }
   return true;
 }
 
-export function createServer(db: Db, opts: { hostname: string; port: number; chat?: ChatFn; scheduler?: boolean; guard?: Guard; titles?: boolean /* short chat titles; off by default with a test's own chat */ }) {
-  const chat = opts.chat ?? streamChat;
+export function createServer(db: Db, opts: { hostname: string; port: number; engine?: Engine /* runs every model (tests) */; scheduler?: boolean; guard?: Guard }) {
   setupEngines({ apiKey: getApiKey });
+  if (!opts.guard) approvals.restore(db); // what was waiting for the user when gorkd stopped
+  const own = opts.engine;
+  /** One question to the default model: drafts for the editors. Throws with a reason for the user. */
+  const write = async (system: string, prompt: string, signal: AbortSignal) => {
+    const chosen = modelFor(db);
+    const { engine: e, id } = own ? { engine: own, id: chosen } : engineFor(chosen);
+    const no = own ? null : await engineProblem(e);
+    if (no) throw new Error(no);
+    return complete(e, id, system, prompt, AbortSignal.any([signal, AbortSignal.timeout(120_000)]));
+  };
   const tasks = taskStore(db);
   const scheduler = createScheduler(db, async (bot, conversationId) => {
     // Registered like a chat reply, so the chat's Stop button stops it; its progress goes out as events for the apps.
     const stop = new AbortController();
     running.set(conversationId, stop);
+    const live = goLive(conversationId);
     const send = (e: any) => {
       noteProgress(conversationId, e);
+      live.send(e);
       if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
     };
     try {
-      const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
-      return { text: r.message?.content ?? "", error: r.error, stopped: stop.signal.aborted };
+      const r = await runTurn({ db, engine: own, bot, conversationId, send, signal: stop.signal, scheduled: true });
+      return { text: r.message?.content ?? "", error: r.error, stopped: stop.signal.aborted, final: r.over };
     } finally {
+      live.end();
       if (running.get(conversationId) === stop) { running.delete(conversationId); endProgress(conversationId); }
     }
   });
   if (opts.scheduler !== false) scheduler.start();
-  /** Swaps a new chat's title (the start of its first message) for a short one, so the lists can be told apart. */
-  async function shortTitle(id: number, ask: string, first: string) {
-    let text = "";
-    const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
-    for await (const e of chat(cfg, [{ role: "system", content: TITLE_PROMPT }, { role: "user", content: ask.slice(0, 2000) }], undefined, AbortSignal.timeout(30_000))) if ("text" in e) text += e.text;
-    const title = text.trim().split("\n")[0].replace(/^["'“*]+|["'”*.]+$/g, "").slice(0, 40).trim();
-    if (!title || db.conversation(id)?.title !== first) return; // renamed or deleted meanwhile
-    db.setTitle(id, title);
-    events.emit({ type: "chats_changed" });
+  /** Saves the user's message and starts the reply. Returns its events as a stream; the reply goes on without a reader. */
+  async function reply(convo: Conversation, content: string, files: unknown[], fresh = false): Promise<Response> {
+    const t0 = performance.now();
+    const id = convo.id;
+    const bot = db.bot(convo.bot_id)!;
+    if (!bot.enabled) return bad(`The ${bot.name} skill is turned off. Turn it on in Skills to keep using this chat.`, 409);
+    const no = own ? null : await engineProblem(engineFor(modelFor(db, bot, !!convo.incognito)).engine);
+    if (no) return bad(no, 412);
+    const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
+    approvals.dropRevived(id); // moving on: a question from before a restart isn't waited for any more
+    // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
+    // saved facts about the user still go with it.
+    if (fresh) {
+      running.get(id)?.abort();
+      const last = db.messagePage(id, 1)[0];
+      if (last) db.setSummary(id, "", last.id);
+      const session = db.agentSession(id);
+      db.setAgentSession(id, null);
+      await eraseSession(chatKey(id), session);
+    }
+    const userMsg = db.addMessage(id, "user", content, { files: refs });
+    if (convo.title === "New chat" && db.messagePage(id, 2).length === 1) {
+      const first = (content || refs.map((f) => f.name).join(", ")).split("\n")[0].trim();
+      db.setTitle(id, first.length <= 60 ? first : `${first.slice(0, 59).replace(/\s+\S*$/, "")}…`);
+    }
+
+    const enc = new TextEncoder();
+    // The turn is not tied to the request: if the app disconnects, the bot keeps going and saves its reply.
+    let open = true;
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    const write = (s: string) => {
+      if (!open) return;
+      try {
+        ctrl.enqueue(enc.encode(s));
+      } catch {
+        open = false; // client went away
+      }
+    };
+    const trace = startTrace({ conversation: id, bot: convo.bot_id }, t0);
+    trace.mark("accepted"); // key checked, user message saved
+    let shown = false; // first thing the user sees: text, a step or a hand-off card
+    const live = goLive(id);
+    const send = (obj: any) => {
+      noteProgress(id, obj);
+      live.send(obj);
+      if (!shown && (obj.delta || obj.step || obj.delegate)) (shown = true), trace.mark("first_visible", { kind: obj.delta ? "delta" : obj.step ? "step" : "delegate" });
+      write(`data: ${JSON.stringify(obj)}\n\n`);
+    };
+    const heartbeat = setInterval(() => write(": ping\n\n"), 15_000); // keeps quiet stretches (long tools) alive
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        ctrl = c;
+      },
+      cancel() {
+        open = false;
+      },
+    });
+    send({ user: userMsg });
+    running.get(id)?.abort(); // a new message replaces a reply still running
+    const stop = new AbortController();
+    running.set(id, stop);
+    endProgress(id); // what the reply it replaces was doing
+    // The other apps' job lists move it to Working now, and out of it when it ends.
+    const changed = () => { if (!convo.incognito) events.emit({ type: "chats_changed" }); };
+    changed();
+    runTurn({ db, engine: own, bot, conversationId: id, send, signal: stop.signal, trace })
+      .catch((e) => send({ error: (e as Error).message }))
+      .finally(() => {
+        trace.end();
+        live.end();
+        if (running.get(id) === stop) { running.delete(id); endProgress(id); }
+        changed();
+        clearInterval(heartbeat);
+        if (open) {
+          open = false;
+          try {
+            ctrl.close();
+          } catch {}
+        }
+      });
+    return new Response(stream, {
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+    });
   }
   const taskOr404 = (id: string) => tasks.task(Number(id));
 
@@ -144,7 +233,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     idleTimeout: 0, // streams can be long
     routes: {
       // Gork's tools for agent CLIs on this machine (MCP over HTTP). Only on the local listener, only from this machine, and never through a proxy.
-      ...(opts.guard ? {} : { "/mcp/:token": (req: any, srv: any) => proxied(req) ? new Response("Forbidden", { status: 403 }) : handleMcp(req, req.params.token, srv.requestIP(req)?.address, local) }),
+      "/mcp/:token": (req: any, srv: any): Response | Promise<Response> => opts.guard || proxied(req) ? new Response("Forbidden", { status: 403 }) : handleMcp(req, req.params.token, srv.requestIP(req)?.address, local),
       ...guardRoutes(opts.guard, {
       "/api/health": () => json({ ok: true, version: VERSION, build: BUILD }),
 
@@ -172,12 +261,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const skills = Array.isArray(b?.skills) ? b.skills.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
           let persona = "";
           try {
-            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
-            const ask = [
-              { role: "system" as const, content: DESCRIBE_PROMPT },
-              { role: "user" as const, content: `Name: ${name}` + (skills.length ? `\nIt can use: ${skills.join(", ")}` : "") },
-            ];
-            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) persona += e.text;
+            persona = await write(DESCRIBE_PROMPT, `Name: ${name}` + (skills.length ? `\nIt can use: ${skills.join(", ")}` : ""), req.signal);
           } catch (e) {
             return bad((e as Error).message, 502);
           }
@@ -194,9 +278,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!idea) return bad("Say what the skill should do");
           let text = "";
           try {
-            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
-            const ask = [{ role: "system" as const, content: DRAFT_PROMPT }, { role: "user" as const, content: idea }];
-            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) text += e.text;
+            text = await write(DRAFT_PROMPT, idea, req.signal);
           } catch (e) {
             return bad((e as Error).message, 502);
           }
@@ -225,9 +307,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const now = { name: text("name", 80) || bot.name, persona: text("persona", 4000) || bot.persona, use_for: text("use_for", 120) ?? bot.use_for, skills: known(b!.skills) ?? bot.skills, autonomy: (AUTONOMY as readonly unknown[]).includes(b!.autonomy) ? (b!.autonomy as string) : bot.autonomy };
           let out = "";
           try {
-            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
-            const msgs = [{ role: "system" as const, content: REVISE_PROMPT }, { role: "user" as const, content: `Skill:\n${JSON.stringify(now)}\n\nChange: ${ask}` }];
-            for await (const e of chat(cfg, msgs, undefined, req.signal)) if ("text" in e) out += e.text;
+            out = await write(REVISE_PROMPT, `Skill:\n${JSON.stringify(now)}\n\nChange: ${ask}`, req.signal);
           } catch (e) {
             return bad((e as Error).message, 502);
           }
@@ -300,7 +380,6 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           return json(limit ? db.messagePage(id, limit, Number(q.get("before")) || undefined) : db.messages(id));
         },
         POST: async (req) => {
-          const t0 = performance.now();
           const id = Number(req.params.id);
           const convo = db.conversation(id);
           if (!convo) return bad("Unknown conversation", 404);
@@ -310,78 +389,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!files.every((f: any) => f && typeof f.url === "string" && typeof f.name === "string" && fileAt(f.url))) return bad("An attached file is missing; attach it again");
           if (!content && !files.length) return bad("content is required");
           if (content.length > 20_000) return bad("content is too long");
-
-          const bot = db.bot(convo.bot_id)!;
-          // OpenCode Go's key is needed only when gorkd calls its API itself: agent CLIs bring their own sign-in.
-          const chosen = convo.incognito ? INCOGNITO_MODEL : bot.model ?? db.getSetting("model") ?? provider(db.getSetting("provider")).defaultModel;
-          if (!(await engineFor(db, chosen, !!convo.incognito)) && !(await getApiKey())) return bad("No API key set. Add one in Settings › AI model.", 412);
-          if (!bot.enabled) return bad(`The ${bot.name} skill is turned off. Turn it on in Skills to keep using this chat.`, 409);
-          const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
-          // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
-          // saved facts about the user still go with it.
-          if (body?.fresh === true) { const last = db.messagePage(id, 1)[0]; if (last) db.setSummary(id, "", last.id); }
-          const userMsg = db.addMessage(id, "user", content, { files: refs });
-          if (convo.title === "New chat" && db.messagePage(id, 2).length === 1) {
-            const first = (content || refs.map((f) => f.name).join(", ")).slice(0, 60);
-            db.setTitle(id, first);
-            // Best effort: without it the chat keeps the start of its message.
-            if ((opts.titles ?? !opts.chat) && !convo.incognito && first.length > 24) shortTitle(id, content || first, first).catch(() => {});
-          }
-
-          const enc = new TextEncoder();
-          // The turn is not tied to the request: if the app disconnects, the bot keeps going and saves its reply.
-          let open = true;
-          let ctrl!: ReadableStreamDefaultController<Uint8Array>;
-          const write = (s: string) => {
-            if (!open) return;
-            try {
-              ctrl.enqueue(enc.encode(s));
-            } catch {
-              open = false; // client went away
-            }
-          };
-          const trace = startTrace({ conversation: id, bot: convo.bot_id }, t0);
-          trace.mark("accepted"); // key checked, user message saved
-          let shown = false; // first thing the user sees: text, a step or a hand-off card
-          const send = (obj: any) => {
-            noteProgress(id, obj);
-            if (!shown && (obj.delta || obj.step || obj.delegate)) (shown = true), trace.mark("first_visible", { kind: obj.delta ? "delta" : obj.step ? "step" : "delegate" });
-            write(`data: ${JSON.stringify(obj)}\n\n`);
-          };
-          const heartbeat = setInterval(() => write(": ping\n\n"), 15_000); // keeps quiet stretches (long tools) alive
-          const stream = new ReadableStream<Uint8Array>({
-            start(c) {
-              ctrl = c;
-            },
-            cancel() {
-              open = false;
-            },
-          });
-          send({ user: userMsg });
-          running.get(id)?.abort(); // a new message replaces a reply still running
-          const stop = new AbortController();
-          running.set(id, stop);
-          endProgress(id); // what the reply it replaces was doing
-          // The other apps' job lists move it to Working now, and out of it when it ends.
-          const changed = () => { if (!convo.incognito) events.emit({ type: "chats_changed" }); };
-          changed();
-          runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send, signal: stop.signal, trace })
-            .catch((e) => send({ error: (e as Error).message }))
-            .finally(() => {
-              trace.end();
-              if (running.get(id) === stop) { running.delete(id); endProgress(id); }
-              changed();
-              clearInterval(heartbeat);
-              if (open) {
-                open = false;
-                try {
-                  ctrl.close();
-                } catch {}
-              }
-            });
-          return new Response(stream, {
-            headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
-          });
+          return reply(convo, content, files, body?.fresh === true);
         },
       },
 
@@ -403,6 +411,41 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!eraseChat(db, id, ordinary)) return bad(ordinary ? "Unknown conversation" : "No incognito chat with that id", 404);
           if (ordinary) events.emit({ type: "chats_changed" });
           return json({ ok: true });
+        },
+      },
+
+      "/api/conversations/:id/live": {
+        // The reply in progress as its stream sends it, from its start. 404 when nothing is running.
+        GET: (req) => {
+          const enc = new TextEncoder();
+          let off: (() => void) | null = null;
+          let ping: ReturnType<typeof setInterval>;
+          const end = () => (clearInterval(ping), off?.());
+          let first: Uint8Array[] | null = [];
+          let ctrl: ReadableStreamDefaultController<Uint8Array> | undefined;
+          const put = (s: string) => {
+            if (first && !ctrl) return void first.push(enc.encode(s));
+            try { ctrl!.enqueue(enc.encode(s)); } catch { end(); }
+          };
+          let over = false;
+          off = watchLive(Number(req.params.id), (e) => {
+            if (e) return put(`data: ${JSON.stringify(e)}\n\n`);
+            over = true;
+            clearInterval(ping);
+            try { ctrl?.close(); } catch {}
+          });
+          if (!off) return bad("Nothing is running in this conversation", 404);
+          const stream = new ReadableStream<Uint8Array>({
+            start(c) {
+              ctrl = c;
+              first!.forEach((x) => c.enqueue(x));
+              first = null;
+              if (over) return c.close();
+              ping = setInterval(() => put(": ping\n\n"), 15_000);
+            },
+            cancel: end,
+          });
+          return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
         },
       },
 
@@ -491,12 +534,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           if (!title && !now) return bad("Give the task a title or some text first");
           let prompt = "";
           try {
-            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
-            const ask = [
-              { role: "system" as const, content: b?.action === "remind" ? REMINDER_PROMPT : TASK_PROMPT },
-              { role: "user" as const, content: `Title: ${title}\nCurrent text: ${now || "(none)"}` },
-            ];
-            for await (const e of chat(cfg, ask, undefined, req.signal)) if ("text" in e) prompt += e.text;
+            prompt = await write(b?.action === "remind" ? REMINDER_PROMPT : TASK_PROMPT, `Title: ${title}\nCurrent text: ${now || "(none)"}`, req.signal);
           } catch (e) {
             return bad((e as Error).message, 502);
           }
@@ -564,14 +602,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
 
       "/api/integrations": {
         GET: async () => {
-          const p = provider(db.getSetting("provider"));
-          const key = !!(await getApiKey());
+          const clis = (await engineStatus()).filter((e) => e.installed && !e.error && e.signedIn !== false);
+          const model = modelFor(db), { engine: used } = engineFor(model);
           const own = db.bots().find((b) => b.is_master)?.model;
-          // Agent CLIs that are ready count too: a skill on Claude Code needs no OpenCode Go key.
-          const clis = (await engineStatus()).filter((e) => e.installed && !e.error && e.signedIn !== false && e.id !== "opencode");
-          const ready = key || clis.length > 0;
-          const via = clis.length ? ` · ${clis.map((e) => e.name).join(", ")}` : "";
-          const brain = { id: "brain", name: "AI model", status: ready ? "connected" : "attention", detail: ready ? `${key ? p.name : "No OpenCode Go key"}${via} · ${db.getSetting("model") ?? p.defaultModel} by default${own ? `, ${own} for Gork` : ""}` : `${p.name}: no API key` };
+          const no = clis.some((e) => e.id === used.id) ? null : (await engineStatus()).find((e) => e.id === used.id)?.error ?? `${used.name} isn't ready`;
+          const brain = { id: "brain", name: "AI model", status: no ? "attention" : "connected", detail: `${no ?? clis.map((e) => e.name).join(", ")} · ${model} by default${own ? `, ${own} for Gork` : ""}` };
           return json([brain, ...(await integrations(db))]);
         },
       },
@@ -670,6 +705,33 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      // The web UI on another device: the sign-in ends on a 127.0.0.1 address that doesn't open there, so the user
+      // pastes that address here. {url}: it carries the state and code the callback would have got.
+      "/api/google/finish": {
+        POST: async (req) => {
+          const q = await pastedReturn(req);
+          if (typeof q === "string") return bad(q);
+          try {
+            return json({ ok: true, email: await finishGoogleSignIn(db, q.state, q.code) });
+          } catch (e) {
+            return bad((e as Error).message);
+          }
+        },
+      },
+      "/api/swiggy/finish": {
+        POST: async (req) => {
+          const q = await pastedReturn(req);
+          if (typeof q === "string") return bad(q);
+          try {
+            await finishSwiggySignIn(q.state, q.code);
+            events.emit({ type: "integrations_changed" });
+            return json({ ok: true });
+          } catch (e) {
+            return bad((e as Error).message);
+          }
+        },
+      },
+
       "/api/swiggy/connect": {
         // Returns Swiggy's sign-in page for the app to open. Swiggy only sends it back to http://localhost, so a remote
         // app (the Mac app, over the tailnet) catches it on its own port and passes it to /api/swiggy/callback.
@@ -681,7 +743,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
               if (!/^http:\/\/localhost:\d{1,5}\/[\w/-]*$/.test(own)) return bad("redirect must be http://localhost:<port>/<path>");
               return json({ url: await startSwiggySignIn(own) });
             }
-            if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) return bad("Connect Swiggy from the computer Gork runs on, or from the Mac app.");
+            if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) return bad("Connect Swiggy from the computer Gork runs on, or from Gork's web page.");
             return json({ url: await startSwiggySignIn(`http://localhost:${origin.port}/api/swiggy/callback`) });
           } catch (e) {
             return bad((e as Error).message);
@@ -724,8 +786,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             if (!a) return bad("No such pending approval", 404);
             if (!answer) return bad("answer is empty");
             if (a.options?.length && !a.allow_other && !a.options.includes(answer)) return bad("answer must be one of the options");
-            if (!approvals.answer(a.id, true, answer)) return bad("No such pending approval", 404);
-            return json({ ok: true });
+            if (a.revived) {
+              // The reply that asked ended with a restart: the answer goes in as a message, to the chat the user sees.
+              const convo = db.conversation(db.chatRoot(a.conversation_id));
+              const r = convo ? await reply(convo, `You asked: “${a.command}”\nMy answer: ${answer}`, []) : bad("Unknown conversation", 404);
+              if (!r.ok) return r;
+              void r.body?.cancel();
+              return json({ ok: true });
+            }
+            return approvals.answer(a.id, true, answer) ? json({ ok: true }) : bad("No such pending approval", 404);
           }
           if (typeof body?.approve !== "boolean") return bad("approve must be true or false");
           return approvals.answer(req.params.id, body.approve) ? json({ ok: true }) : bad("No such pending approval", 404);
@@ -818,7 +887,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           // Models of the agent CLIs on this machine ("claude-code:opus", "agy:gemini-4-neon-high"), after OpenCode Go's.
           const [agents, more] = await Promise.all([engineStatus(), agentModels().catch(() => [])]);
           models = [...models, ...more.map(({ id, name, vision, provider }) => ({ id, name, vision, provider }))];
-          const model = db.getSetting("model") ?? p.defaultModel;
+          const model = modelFor(db);
           return json({
             provider: p.id,
             providers: PROVIDERS.map(({ id, name }) => ({ id, name })),
@@ -828,8 +897,6 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             hasApiKey: !!(await getApiKey()),
             vision: db.getSetting("vision") ?? "auto", // auto: whatever the model's list says
             visionModel: !!models.find((m) => m.id === model)?.vision,
-            // How OpenCode Go models run: "opencode" (through `opencode serve` when it's installed) or "direct" (gorkd's own loop).
-            engine: db.getSetting("engine") ?? "opencode",
             agents,
           });
         },
@@ -850,14 +917,11 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
             if (!["auto", "on", "off"].includes(body.vision as string)) return bad("vision must be auto, on or off");
             db.setSetting("vision", body.vision as string);
           }
-          if (body.engine !== undefined) {
-            if (!["opencode", "direct"].includes(body.engine as string)) return bad("engine must be opencode or direct");
-            db.setSetting("engine", body.engine as string);
-          }
           if (typeof body.apiKey === "string" && body.apiKey.trim()) {
             try {
               await secrets.set(SECRET, body.apiKey.trim());
               apiKey = undefined;
+              void clisHealth(true).then(() => events.emit({ type: "integrations_changed" }));
             } catch {
               return bad("Couldn't save the key. Set GORK_API_KEY in gorkd's environment instead.", 500);
             }
@@ -866,10 +930,51 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      // The agent CLIs on this machine: how they're doing, and installing one.
+      "/api/clis/health": { GET: async () => json((await clisHealth()).map((h) => ({ ...h, installing: installing(h.id) }))) },
+      "/api/clis/health/check": {
+        // ?force=1 asks every CLI again (?id= only that one); without it, answers from the last ten minutes do.
+        POST: async (req) => {
+          const q = new URL(req.url).searchParams, force = q.get("force") === "1", id = q.get("id");
+          const one = id ? engine(id) : undefined;
+          if (id && !one) return bad("Unknown CLI", 404);
+          return json((one ? [await check(one, force)] : await clisHealth(force)).map((h) => ({ ...h, installing: installing(h.id) })));
+        },
+      },
+      "/api/clis/:id/install": {
+        // Runs the CLI's own install script; its output comes back as events: {line}…, then {done, ok, error?}.
+        // A second call while one runs joins it. It goes on if the page closes.
+        POST: (req) => {
+          const id = req.params.id as Engine["id"];
+          if (!Object.hasOwn(INSTALLERS, id)) return bad("Unknown CLI", 404);
+          const enc = new TextEncoder();
+          let off = () => {};
+          const stream = new ReadableStream<Uint8Array>({
+            start(ctrl) {
+              let open = true;
+              off = install(id, (e) => {
+                if (!open) return;
+                try {
+                  ctrl.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`));
+                  if ("done" in e) (open = false), ctrl.close(), events.emit({ type: "integrations_changed" });
+                } catch {
+                  open = false;
+                }
+              });
+            },
+            cancel: () => off(),
+          });
+          return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+        },
+      },
+
       "/api/remote": {
         // Whether gorkd is reachable from your other devices, and at which address.
-        GET: () => json(remote ? { enabled: true, ...remote } : { enabled: false }),
+        GET: () => json({ ...(remote ? { enabled: true, ...remote } : { enabled: false }), host: hostname().split(".")[0] }),
       },
+
+      "/api/*": () => bad("Not found", 404),
+      "/*": webUi,
     }),
     },
     fetch: () => bad("Not found", 404),
@@ -878,13 +983,12 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
   return server;
 }
 
-/** At startup: read the API key and refresh the model list, which also opens the TLS connection to the provider
- *  (same host as inference), so the first message pays for neither. */
+/** At startup: read what's slow to read, so the first message doesn't wait for it. */
 export function warmUp(db: Db) {
   void getApiKey();
   void webSecrets.get();
   void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
-  void engineStatus().catch(() => {}); // finds the agent CLIs once, so the first turn doesn't wait for it
+  void clisHealth(true).catch(() => {}); // finds the agent CLIs once, so the first turn doesn't wait for it
   void namedPeople().catch(() => {});
   void hasDrive().catch(() => {});
   void swiggyTools().catch(() => {});

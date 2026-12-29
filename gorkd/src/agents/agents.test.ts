@@ -104,9 +104,8 @@ describe("replies on agent CLIs", () => {
 
   for (const [engine, model] of [["claude-code", "claude-code:sonnet"], ["agy", "agy:fake-2"], ["opencode", "fake-1"]] as const) {
     test(`${engine}: Gork's tools over MCP, a kept session, and the CLI's own tools only when allowed`, async () => {
-      db.setSetting("engine", "opencode");
       bot({ model, native_tools: false, auto_mode: false });
-      expect((await engineFor(db, model, false))?.engine.id).toBe(engine);
+      expect(engineFor(model).engine.id).toBe(engine);
 
       const c = chat();
       const saved = await ask(c, 'call:remember {"fact":"The user likes oak trees."}');
@@ -158,15 +157,6 @@ describe("replies on agent CLIs", () => {
     expect(prompt).toEndWith("what was it?");
   }, 30_000);
 
-  test("plain models stay on gorkd's own loop when the engine setting is direct, or the chat is incognito", async () => {
-    db.setSetting("engine", "direct");
-    expect(await engineFor(db, "fake-1", false)).toBeNull();
-    db.setSetting("engine", "opencode");
-    expect(await engineFor(db, "fake-1", true)).toBeNull();
-    expect((await engineFor(db, "fake-1", false))?.engine.id).toBe("opencode");
-    expect((await engineFor(db, "claude-code:opus", true))?.engine.id).toBe("claude-code"); // chosen by name
-  });
-
   test("settings list the CLIs and their models", async () => {
     let s: any;
     for (let i = 0; i < 20; i++) {
@@ -178,8 +168,6 @@ describe("replies on agent CLIs", () => {
     expect(s.models.find((m: any) => m.id === "claude-code:opus")?.provider).toBe("claude-code");
     expect(s.models.find((m: any) => m.id === "claude-code:opus")?.name).toBe("Claude Opus 5.6");
     expect(s.models.find((m: any) => m.id === "agy:fake-2")?.name).toBe("Fake Two");
-    expect(s.engine).toBe("opencode");
-    expect((await fetch(`${base()}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ engine: "warp" }) })).status).toBe(400);
   });
 
   test("stopping a reply interrupts the CLI", async () => {

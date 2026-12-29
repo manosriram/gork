@@ -52,6 +52,7 @@ export function jobOf(db: Db, c: { id: number; helpers: { id: number }[] }) {
   if (run && run.status !== "running") return is(run.status === "error" || run.outcome === "failed" ? "failed" : "done", firstLine(run.summary));
   if (!last) return is("done", "");
   if (last.role === "user") return is("failed", "Ended without an answer");
+  if (last.interrupted) return is("failed", "Interrupted by a restart");
   if (last.stopped) return is("done", "Stopped");
   return is("done", firstLine(last.content));
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { openDb } from "./db";
-import { chatBody, parseSse, responsesBody, type ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer, firstJson } from "./main";
 import { runBotsTool, runSettingsTool } from "./bots";
 import { clearModelCache } from "./providers";
@@ -10,88 +10,11 @@ import { clearModelCache } from "./providers";
 const NO_MODELS = "http://127.0.0.1:1";
 process.env.GORK_MODELS_URL = NO_MODELS;
 
-const sse = (parts: string[]) =>
-  new ReadableStream({
-    start(c) {
-      for (const p of parts) c.enqueue(new TextEncoder().encode(p));
-      c.close();
-    },
-  });
-const collect = async <T>(gen: AsyncGenerator<T>) => {
-  const out: T[] = [];
-  for await (const x of gen) out.push(x);
-  return out;
-};
-
-test("parseSse yields text across chunk boundaries and stops at [DONE]", async () => {
-  const out = await collect(
-    parseSse(
-      sse([
-        'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\ndata: {"choi',
-        'ces":[{"delta":{"content":"lo"}}]}\n\n: keep-alive\n\n',
-        'data: [DONE]\n\ndata: {"choices":[{"delta":{"content":"ignored"}}]}\n\n',
-      ]),
-    ),
-  );
-  expect(out).toEqual([{ text: "Hel" }, { text: "lo" }]);
-});
-
-test("Responses API: the request maps system, tool calls and results; the stream yields text then whole function calls", async () => {
-  const body = responsesBody("m", [
-    { role: "system", content: "be nice" },
-    { role: "user", content: "hi" },
-    { role: "assistant", content: "Looking.", tool_calls: [{ id: "c1", type: "function", function: { name: "shell", arguments: "{}" } }] },
-    { role: "tool", tool_call_id: "c1", content: "ok" },
-  ], [{ type: "function", function: { name: "shell", description: "run", parameters: { type: "object" } } }]);
-  expect(body).toMatchObject({
-    instructions: "be nice",
-    input: [{ role: "user", content: "hi" }, { role: "assistant", content: "Looking." }, { type: "function_call", call_id: "c1", name: "shell", arguments: "{}" }, { type: "function_call_output", call_id: "c1", output: "ok" }],
-    tools: [{ type: "function", name: "shell", description: "run", parameters: { type: "object" } }],
-  });
-  const e = (o: object) => `event: x\ndata: ${JSON.stringify(o)}\n\n`;
-  const out = await collect(parseSse(sse([
-    e({ type: "response.output_text.delta", delta: "Hel" }), e({ type: "response.output_text.delta", delta: "lo" }),
-    e({ type: "response.function_call_arguments.delta", delta: '{"a"' }),
-    e({ type: "response.output_item.done", item: { type: "function_call", call_id: "c9", name: "shell", arguments: '{"a":1}' } }),
-    e({ type: "response.completed" }),
-  ])));
-  expect(out).toEqual([{ text: "Hel" }, { text: "lo" }, { toolCalls: [{ id: "c9", name: "shell", arguments: '{"a":1}' }] }]);
-});
-
-test("pictures go as image parts in both the chat and the Responses request", () => {
-  const msgs = [{ role: "user" as const, content: [{ type: "text" as const, text: "what's this?" }, { type: "image" as const, url: "data:image/jpeg;base64,AAAA" }] }];
-  expect((chatBody("m", msgs).messages[0] as any).content).toEqual([{ type: "text", text: "what's this?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,AAAA" } }]);
-  expect((responsesBody("m", msgs).input[0] as any).content).toEqual([{ type: "input_text", text: "what's this?" }, { type: "input_image", image_url: "data:image/jpeg;base64,AAAA" }]);
-  expect(chatBody("m", [{ role: "user", content: "plain" }]).messages[0]).toEqual({ role: "user", content: "plain" }); // text stays a string
-});
-
-test("parseSse assembles tool calls split over chunks", async () => {
-  const d = (tc: object) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] })}\n\n`;
-  const out = await collect(
-    parseSse(
-      sse([
-        d({ index: 0, id: "call_a", function: { name: "delegate", arguments: '{"bot":' } }),
-        d({ index: 0, function: { arguments: '"mail","task":"x"}' } }),
-        d({ index: 1, id: "call_b", function: { name: "delegate", arguments: "{}" } }),
-        "data: [DONE]\n\n",
-      ]),
-    ),
-  );
-  expect(out).toEqual([
-    {
-      toolCalls: [
-        { id: "call_a", name: "delegate", arguments: '{"bot":"mail","task":"x"}' },
-        { id: "call_b", name: "delegate", arguments: "{}" },
-      ],
-    },
-  ]);
-});
-
 // Fake model: Gork delegates once, then summarizes; every other bot answers with its name.
-let calls: { system: string; tools: string; session?: string }[] = [];
+let calls: { system: string; tools: string }[] = [];
 const fakeChat: ChatFn = async function* (cfg, messages, tools) {
   const system = (messages[0] as { content: string }).content;
-  calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(","), session: cfg.session });
+  calls.push({ system, tools: (tools ?? []).map((t) => t.function.name).join(",") });
   if (system.startsWith("You design")) {
     yield { text: 'Here you go:\n```json\n{"name": "Trip Buddy", "persona": "You are Trip Buddy. You plan weekend trips.", "skills": ["browser", "payments", "teleport", "browser"], "autonomy": "sometimes"}\n```' };
   } else if (system.startsWith("You are Gork")) {
@@ -112,7 +35,7 @@ const db = openDb(":memory:", { starters: true });
 beforeAll(() => {
   process.env.GORK_API_KEY = "test";
   db.setSetting("vision", "off"); // tool lists below don't depend on what the live model list says about pictures
-  server = createServer(db, { hostname: "127.0.0.1", port: 0, chat: fakeChat });
+  server = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(fakeChat) });
   base = server.url.href.replace(/\/$/, "") + "/api";
 });
 afterAll(() => {
@@ -129,7 +52,7 @@ test("direct chat with a skill bot streams, stores and titles", async () => {
 
   const text = await (await call(`/conversations/${convo.id}/messages`, "POST", { content: "hello" })).text();
   expect(text).toContain('"delta":"You are Mail done"');
-  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history", session: expect.any(String) }]);
+  expect(calls).toEqual([{ system: expect.stringContaining("You are Mail"), tools: "web_fetch,remember,forget,update_memory,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history" }]);
   expect(db.messages(convo.id).map((m) => [m.role, m.content])).toEqual([
     ["user", "hello"],
     ["assistant", "You are Mail done"],
@@ -217,13 +140,13 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_find,browser_scroll,browser_wait,browser_tabs,browser_upload,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget,update_memory"; // web_search joins them once a Brave key is set
   const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,app_settings,search_chats,delegate,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history`; // Gork keeps the Tools skill while no bot has it, but not server_health (Homelab) or phone_* (Android)
-  // Two model calls, not three: Concierge's answer is Gork's reply, with no rewording round after it.
-  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`]);
+  // The third call is Gork ending its turn: what it says then is left out, Concierge's answer is the reply.
+  expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`, all]);
 
   const [, reply] = db.messages(convo.id);
   expect(reply.content).toBe("On it.\n\nYou are Concierge done");
   expect(reply.delegations).toEqual([
-    { id: "c1", bot: "concierge", task: "tickets pls", conversation_id: expect.any(Number), result: "You are Concierge done" },
+    { id: expect.any(String), bot: "concierge", task: "tickets pls", conversation_id: expect.any(Number), result: "You are Concierge done" },
   ]);
   // The sub-run lives in Concierge's own history.
   const sub = db.messages(reply.delegations![0].conversation_id);
@@ -260,35 +183,8 @@ test("bot create / update / delete with validation", async () => {
   expect((await call("/bots/trip-buddy")).status).toBe(404);
 });
 
-// ---- Finishing the job: retries, no step limits, survives disconnects ----
-import { MAX_ROUNDS, runTurn } from "./agent";
-import { ModelError, RETRY_DELAYS, streamChat } from "./llm";
-
-test("streamChat retries 503s, then streams; doesn't retry a bad key", async () => {
-  RETRY_DELAYS.splice(0, RETRY_DELAYS.length, 5, 5, 5, 5, 5);
-  let hits = 0;
-  const srv = Bun.serve({
-    port: 0,
-    fetch: (req) => {
-      hits++;
-      if (req.headers.get("authorization") === "Bearer bad") return new Response("nope", { status: 401 });
-      if (hits < 3) return new Response("busy", { status: 503 });
-      return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
-    },
-  });
-  const cfg = { baseUrl: srv.url.href, apiKey: "good", model: "m" };
-  try {
-    expect(await collect(streamChat(cfg, []))).toEqual([{ text: "ok" }]);
-    expect(hits).toBe(3);
-    hits = 0;
-    const err = await collect(streamChat({ ...cfg, apiKey: "bad" }, [])).catch((e) => e);
-    expect(err).toBeInstanceOf(ModelError);
-    expect(err.message).toContain("rejected the API key");
-    expect(hits).toBe(1);
-  } finally {
-    srv.stop(true);
-  }
-});
+// ---- Finishing the job: an empty answer, survives disconnects ----
+import { runTurn } from "./agent";
 
 const turn = async (chat: ChatFn, botId = "gork") => {
   const tdb = openDb(":memory:", { starters: true });
@@ -297,51 +193,13 @@ const turn = async (chat: ChatFn, botId = "gork") => {
   const events: any[] = [];
   const r = await runTurn({
     db: tdb,
-    chat,
-    cfgFor: async () => ({ baseUrl: "", apiKey: "", model: "" }),
+    engine: scripted(chat),
     bot: tdb.bot(botId)!,
     conversationId: convo.id,
     send: (e) => events.push(e),
   });
   return { ...r, events };
 };
-
-test("a bot that never stops calling tools is asked to wrap up — no step-limit error", async () => {
-  let rounds = 0;
-  const { message, error, events } = await turn(async function* (_c, msgs, tools) {
-    const sys = (msgs[0] as { content: string }).content;
-    if (!sys.startsWith("You are Gork")) return void (yield { text: "did it" });
-    rounds++;
-    if (tools) yield { toolCalls: [{ id: `c${rounds}`, name: "list_tasks", arguments: "{}" }] }; // not delegate: one hand-off ends the turn
-    else yield { text: "All done: here's where things stand." };
-  });
-  expect(error).toBeUndefined();
-  expect(events.some((e) => e.error)).toBe(false);
-  expect(rounds).toBe(MAX_ROUNDS + 1);
-  expect(message!.content).toBe("All done: here's where things stand.");
-});
-
-test("a stream that breaks midway is rewound and re-run", async () => {
-  let calls = 0;
-  const { message, error, events } = await turn(async function* () {
-    calls++;
-    yield { text: "Half an ans" };
-    if (calls === 1) throw new Error("socket hang up");
-    yield { text: "wer, completed." };
-  }, "mail");
-  expect(error).toBeUndefined();
-  expect(events).toContainEqual({ rewind: "" });
-  expect(message!.content).toBe("Half an answer, completed.");
-});
-
-test("an empty reply gets one nudge instead of an empty answer", async () => {
-  let calls = 0;
-  const { message } = await turn(async function* () {
-    if (++calls === 2) yield { text: "Here you go." };
-  }, "mail");
-  expect(calls).toBe(2);
-  expect(message!.content).toBe("Here you go.");
-});
 
 test("the bot keeps working and saves its reply after the app disconnects", async () => {
   const tdb = openDb(":memory:", { starters: true });
@@ -350,7 +208,7 @@ test("the bot keeps working and saves its reply after the app disconnects", asyn
     yield { text: "Finished anyway." };
   };
   process.env.GORK_API_KEY = "test";
-  const srv = createServer(tdb, { hostname: "127.0.0.1", port: 0, chat: slow });
+  const srv = createServer(tdb, { hostname: "127.0.0.1", port: 0, engine: scripted(slow) });
   try {
     const convo = tdb.createConversation("mail");
     const ac = new AbortController();
@@ -416,34 +274,6 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     models.stop(true);
     process.env.GORK_MODELS_URL = NO_MODELS;
     clearModelCache();
-  }
-});
-
-test("each conversation sends its own stable x-opencode-session and a Gork user agent", async () => {
-  const seen: { session: string | null; ua: string | null }[] = [];
-  const srv = Bun.serve({
-    port: 0,
-    fetch: (req) => {
-      seen.push({ session: req.headers.get("x-opencode-session"), ua: req.headers.get("user-agent") });
-      return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
-    },
-  });
-  try {
-    const tdb = openDb(":memory:", { starters: true });
-    const run = async (convId: number) => {
-      tdb.addMessage(convId, "user", "hi");
-      await runTurn({ db: tdb, chat: streamChat, cfgFor: async () => ({ baseUrl: srv.url.href, apiKey: "k", model: "m" }), bot: tdb.bot("mail")!, conversationId: convId, send: () => {} });
-    };
-    const a = tdb.createConversation("mail").id, b = tdb.createConversation("mail").id;
-    await run(a);
-    await run(a);
-    await run(b);
-    expect(seen[0].session).toMatch(/^gork-[0-9a-f-]{36}-\d+$/);
-    expect(seen[1].session).toBe(seen[0].session);
-    expect(seen[2].session).not.toBe(seen[0].session);
-    expect(seen[0].ua).toBe("Gork/0.1");
-  } finally {
-    srv.stop(true);
   }
 });
 
@@ -521,19 +351,12 @@ test("Gork's glass-core avatar is Gork's alone", async () => {
   }
 });
 
-test("DeepSeek is asked not to think; other models get no extra fields", () => {
-  const m = [{ role: "user" as const, content: "hi" }];
-  expect(chatBody("deepseek-v4.1-flash", m)).toEqual({ model: "deepseek-v4.1-flash", messages: m, stream: true, thinking: { type: "disabled" } });
-  expect(chatBody("glm-5.3", m)).toEqual({ model: "glm-5.3", messages: m, stream: true });
-});
-
 test("the editor's wand writes a description from the bot's name, and saves nothing", async () => {
   const before = db.bots().length;
   const r = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: "Trip Buddy", skills: ["browser"] }) });
   expect(r.status).toBe(200);
   expect(((await r.json()) as { persona: string }).persona).toStartWith("You write the instructions");
   expect(calls.at(-1)!.tools).toBe("");
-  expect(calls.at(-1)!.session).toEndWith("-describe"); // OpenCode Go refuses calls without a session id
   expect(db.bots().length).toBe(before);
   const empty = await fetch(`${base}/bots/describe`, { method: "POST", body: JSON.stringify({ name: " " }) });
   expect(empty.status).toBe(400);
@@ -544,7 +367,6 @@ test("the task page's wand writes a task's prompt from its title, a reminder's t
   const r = await ask({ title: "Check the servers", prompt: "look at disk on box1", action: "run" });
   expect(r.status).toBe(200);
   expect(((await r.json()) as { prompt: string }).prompt).toStartWith("You write what a personal assistant bot is told");
-  expect(calls.at(-1)!.session).toEndWith("-describe");
   const remind = await ask({ title: "Call mom", prompt: "", action: "remind" });
   expect(((await remind.json()) as { prompt: string }).prompt).toStartWith("You write the text of a reminder");
   expect((await ask({ title: " ", prompt: "" })).status).toBe(400);
@@ -614,16 +436,16 @@ test("a retried hand-off goes back to the same helper chat, without asking twice
       const tries = messages.filter((m) => m.role === "tool").length;
       if (tries < 2) yield { toolCalls: [{ id: `d${tries}`, name: "delegate", arguments: JSON.stringify({ bot: "concierge" }) }] };
       else yield { text: "done" };
-    } else if (helper++ === 0) throw new ModelError(500, "hiccup"); // not retried inside the helper's turn
+    } else if (helper++ === 0) throw new Error("hiccup");
     else yield { text: "Booked" };
   };
-  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, engine: scripted(chat) });
   const api = s.url.href.replace(/\/$/, "") + "/api";
   const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
   await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "book it" }) })).text();
   s.stop(true);
   const ds = mdb.messages(convo.id).at(-1)!.delegations!;
-  expect(ds.map((d) => d.result)).toEqual(["Error: The model provider refused the request (500): hiccup", "Booked"]);
+  expect(ds.map((d) => d.result)).toEqual(["Error: hiccup", "Booked"]);
   expect(ds[0].conversation_id).toBe(ds[1].conversation_id);
   expect(mdb.messages(ds[1].conversation_id).map((m) => [m.role, m.content])).toEqual([["user", "book it"], ["assistant", "Booked"]]);
 });
@@ -636,17 +458,18 @@ test("a short follow-up goes to the bot as written, and its question is the repl
     const system = (messages[0] as { content: string }).content;
     if (system.startsWith("You are Gork")) {
       gork++;
+      if (messages.at(-1)!.role === "tool") return void (yield { text: "Concierge wants to know which one." });
       const args = { bot: "concierge", part: "Find the receipt around 30 October and resend it; if several, ask me first", context: "They asked to resend the IndiGo receipt." };
       yield { toolCalls: [{ id: "d", name: "delegate", arguments: JSON.stringify(args) }] };
     } else yield { text: "Which one: the itinerary or the overview?" };
   };
-  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, engine: scripted(chat) });
   const api = s.url.href.replace(/\/$/, "") + "/api";
   const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
   await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "around 30th oct" }) })).text();
   s.stop(true);
   const last = mdb.messages(convo.id).at(-1)!;
-  expect(gork).toBe(1); // no rewording call
+  expect(gork).toBe(2);
   expect(last.content).toBe("Which one: the itinerary or the overview?");
   expect(mdb.messages(last.delegations![0].conversation_id)[0].content).toBe("around 30th oct\n\n(Context from the chat with Gork: They asked to resend the IndiGo receipt.)");
 });
@@ -661,7 +484,7 @@ test("a short follow-up split across two bots keeps each bot's part", async () =
     const d = (id: string, bot: string, part: string) => ({ id, name: "delegate", arguments: JSON.stringify({ bot, part, context: "The homelab disk was full." }) });
     yield { toolCalls: [d("a", "concierge", "check its logs"), d("b", "mail", "mail me")] };
   };
-  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, chat });
+  const s = createServer(mdb, { hostname: "127.0.0.1", port: 0, engine: scripted(chat) });
   const api = s.url.href.replace(/\/$/, "") + "/api";
   const convo = await (await fetch(`${api}/bots/gork/conversations`, { method: "POST" })).json();
   await (await fetch(`${api}/conversations/${convo.id}/messages`, { method: "POST", body: JSON.stringify({ content: "check its logs and mail me" }) })).text();

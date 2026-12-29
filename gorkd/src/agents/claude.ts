@@ -1,7 +1,10 @@
 import type { Subprocess } from "bun";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { PlanStep } from "../db";
 import { cleanEnv, cliOutput, dataUrl, findCli, lines, stop, tail, toolLabel } from "./proc";
-import type { AgentResult, AgentTurn, Engine, EngineModel, EngineStatus } from "./types";
+import { TOOL_WAIT_MS, type AgentResult, type AgentTurn, type Engine, type EngineModel, type EngineStatus } from "./types";
 
 // ---- Claude Code over its stream-json control protocol (the Claude Agent SDK's wire protocol), as T3 Code runs it ----
 // One `claude` process per Gork session, kept warm between turns and resumed with --resume when it had to restart.
@@ -73,14 +76,14 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
     const args = [
       "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--include-partial-messages",
       "--permission-prompt-tool", "stdio", "--model", t.model,
-      "--mcp-config", JSON.stringify({ mcpServers: { gork: { type: "http", url: t.mcpUrl } } }), "--strict-mcp-config",
+      "--mcp-config", JSON.stringify({ mcpServers: { gork: { type: "http", url: t.mcpUrl, timeout: TOOL_WAIT_MS } } }), "--strict-mcp-config",
       "--setting-sources", "", "--append-system-prompt", t.system,
       ...(t.native
         ? ["--tools", "default", "--allowedTools", "mcp__gork__*", ...(t.auto ? ["--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions"] : [])]
         : ["--tools", "", "--allowedTools", "mcp__gork__*"]),
       ...(resume ? ["--resume", resume] : []),
     ];
-    const child = Bun.spawn([bin, ...args], { cwd: t.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: cleanEnv({ CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }) });
+    const child = Bun.spawn([bin, ...args], { cwd: t.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: cleanEnv({ CLAUDE_CODE_ENTRYPOINT: "sdk-ts", MCP_TOOL_TIMEOUT: `${TOOL_WAIT_MS}`, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: `${TOOL_WAIT_MS}` }) });
     const p: Proc = { child, sig, session: resume, ready: Promise.resolve(), used: Date.now(), dead: false, stderr: tail(child.stderr), pending: new Map() };
     procs.set(key, p);
     void read(key, p);
@@ -224,11 +227,12 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
   return {
     id: "claude-code",
     name: "Claude Code",
-    async probe() {
-      if (status && Date.now() - status.at < 60_000) return status.s;
+    async probe(force) {
+      if (!force && status && Date.now() - status.at < 60_000) return status.s;
       const bin = path();
       if (!bin) return (status = { at: Date.now(), s: { installed: false, error: "Claude Code isn't installed on the server." } }).s;
-      const version = (await cliOutput(bin, ["--version"]))?.match(/[\d.]+/)?.[0];
+      const version = (await cliOutput(bin, ["--version"], { force }))?.match(/[\d.]+/)?.[0];
+      if (!version) return (status = { at: Date.now(), s: { installed: true, path: bin, flaky: true, error: "Claude Code didn't answer." } }).s;
       let signedIn: boolean | undefined;
       try {
         const p = Bun.spawn([bin, "auth", "status"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: cleanEnv() });
@@ -237,7 +241,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
         clearTimeout(timer);
         signedIn = !!JSON.parse(out).loggedIn;
       } catch {}
-      return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Run `claude` once on the server and sign in." } : {}) } }).s;
+      return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Claude Code isn't signed in on the server." } : signedIn === undefined ? { flaky: true, error: "Couldn't check whether Claude Code is signed in." } : {}) } }).s;
     },
     async models() {
       if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
@@ -283,6 +287,13 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       });
     },
     forget: kill,
+    async erase(key, _session, cwd) {
+      const p = procs.get(key);
+      kill(key);
+      await p?.child.exited; // it writes the transcript until it's gone
+      // Its transcripts: a folder named after the working folder, which is this session's alone.
+      rmSync(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-")), { recursive: true, force: true });
+    },
     async shutdown() {
       for (const k of [...procs.keys()]) kill(k);
     },
@@ -312,5 +323,5 @@ function parseClaudeModels(raw: unknown): EngineModel[] {
 }
 
 function signInHint(text: string | undefined): string | undefined {
-  return text && /not logged in|please run \/login|invalid api key|authentication|oauth token/i.test(text) ? "Claude Code isn't signed in on the server. Run `claude` there once and sign in." : undefined;
+  return text && /not logged in|please run \/login|invalid api key|authentication|oauth token/i.test(text) ? "Claude Code isn't signed in on the server. Settings › AI model says how." : undefined;
 }

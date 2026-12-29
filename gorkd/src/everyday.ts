@@ -1,4 +1,4 @@
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 
 // Small exact answers the model shouldn't guess: arithmetic, units and money, time zones, weather.
 // Currency rates come from Frankfurter (ECB reference rates) and weather from Open-Meteo: both free, no key.

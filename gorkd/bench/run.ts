@@ -40,7 +40,7 @@ const { events } = await import("../src/tasks");
 const db = openDb(dbPath, { starters: true });
 if (model) db.setSetting("model", model);
 log(`model: ${db.getSetting("model") ?? "(provider default)"}`);
-const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, titles: false });
+const server = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false });
 warmUp(db); // what gorkd does at startup
 await Bun.sleep(1500);
 events.on((e: any) => e.type === "approval" && approvals.answer(e.approval.id, false));
@@ -88,21 +88,17 @@ for (let r = 0; r < runs; r++)
       const first = marks.find((m) => m.name === "first_visible");
       const end = marks.findLast((m) => m.name === "turn.end" && m.bot === (c.via ?? "gork"));
       const answeredBy = end?.delegated?.[0] ?? (c.via ?? "gork");
-      const calls = marks.filter((m) => m.name === "model.send");
       const out: Result = {
         id: step ? `${c.id}+${step}` : c.id, kind: step ? `${c.kind}+` : c.kind, run: r,
         ttft: first?.at ?? null, total: tr.total ?? Math.round(clientTotal),
         clientTtft: Math.round(clientFirst), clientTotal: Math.round(clientTotal),
         answeredBy, routedOk: step > 0 || c.bot === "any" || answeredBy === c.bot || answeredBy.startsWith(c.bot + "-"), // "browser-bot" is "browser-bot-2" in some dbs; follow-ups aren't routing checks
-        modelCalls: calls.length,
-        promptTokens: calls.map((m) => m.tokens),
-        cached: marks.filter((m) => m.name === "model.end").map((m) => m.cached ?? null),
         tools: marks.filter((m) => m.name === "tool.start").map((m) => `${m.bot}:${m.tool}`),
         reply, error, marks,
       };
       out.checks = check(step ? c.expectThen?.[step - 1] : c.expect, out, step > 0 ? null : c.bot);
       results.push(out);
-      log(`${(step ? `${c.id}+${step}` : c.id).padEnd(16)} ttft ${String(out.ttft).padStart(6)}ms  total ${String(out.total).padStart(6)}ms  calls ${out.modelCalls}  ${answeredBy}${out.routedOk ? "" : " ✗ (want " + c.bot + ")"}${error ? "  ERROR " + error.slice(0, 80) : ""}`);
+      log(`${(step ? `${c.id}+${step}` : c.id).padEnd(16)} ttft ${String(out.ttft).padStart(6)}ms  total ${String(out.total).padStart(6)}ms  ${answeredBy}${out.routedOk ? "" : " ✗ (want " + c.bot + ")"}${error ? "  ERROR " + error.slice(0, 80) : ""}`);
       for (const k of out.checks.filter((k: Check) => !k.ok)) log(`  ✗ ${k.name}: want ${k.want}, got ${k.got}`);
     }
   }
@@ -129,7 +125,7 @@ const pct = (xs: number[], p: number) => {
   return s.length ? s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] : null;
 };
 const row = (name: string, rs: Result[]) =>
-  `${name.padEnd(10)} n=${String(rs.length).padStart(2)}  ttft p50 ${pct(rs.map((r) => r.ttft), 50)} p90 ${pct(rs.map((r) => r.ttft), 90)}  total p50 ${pct(rs.map((r) => r.total), 50)} p90 ${pct(rs.map((r) => r.total), 90)}  calls p50 ${pct(rs.map((r) => r.modelCalls), 50)}`;
+  `${name.padEnd(10)} n=${String(rs.length).padStart(2)}  ttft p50 ${pct(rs.map((r) => r.ttft), 50)} p90 ${pct(rs.map((r) => r.ttft), 90)}  total p50 ${pct(rs.map((r) => r.total), 50)} p90 ${pct(rs.map((r) => r.total), 90)}`;
 const kinds = [...new Set(results.map((r) => r.kind))];
 const report = [row("all", results), ...kinds.map((k) => row(k, results.filter((r) => r.kind === k))), `routing ${results.filter((r) => r.routedOk).length}/${results.length}`, `behaviour ${results.filter((r) => r.checks.every((k: Check) => k.ok)).length}/${results.length} turns pass`].join("\n");
 log("\n" + report);

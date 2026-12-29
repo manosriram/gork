@@ -1,6 +1,9 @@
 import type { PlanStep } from "../db";
 import type { Mark } from "../trace";
 
+/** How long a CLI waits for one of Gork's tools. An approval stays open for an hour, and a hand-off can take several. */
+export const TOOL_WAIT_MS = 6 * 60 * 60_000;
+
 // ---- What every engine (an agent CLI that runs its own loop) takes and gives back ----
 
 /** One thing the engine reports while a turn runs. Gork's own tools don't show here: they report from exec(). */
@@ -44,21 +47,24 @@ export type AgentTurn = {
 /** `resume`: the CLI's session id, saved for the next turn. `error`: a one-line message for the user. */
 export type AgentResult = { resume?: string; stopped?: boolean; error?: string };
 
-export type EngineStatus = { installed: boolean; version?: string; signedIn?: boolean; error?: string; path?: string };
+/** `error`: why it can't be used, or (with `flaky`) what went wrong with a check that may pass next time. */
+export type EngineStatus = { installed: boolean; version?: string; signedIn?: boolean; error?: string; flaky?: boolean; path?: string };
 
 export type EngineModel = { id: string; name: string; vision?: boolean };
 
 export interface Engine {
   id: "opencode" | "claude-code" | "agy";
   name: string;
-  /** Finds the CLI (cached; cheap after the first call). */
-  probe(): Promise<EngineStatus>;
+  /** The CLI gives up on a tool call after a fixed time: slower ones are answered in parts (see turn.ts). */
+  toolLimitMs?: number;
+  /** Finds the CLI and whether it's signed in. Kept for a minute; `force` asks again. */
+  probe(force?: boolean): Promise<EngineStatus>;
   models(): Promise<EngineModel[]>;
   run(t: AgentTurn): Promise<AgentResult>;
   /** Drops what the engine holds for a Gork session (its process or CLI session). */
   forget(key: string): void;
+  /** Like forget, and deletes what the CLI itself saved of the session on disk (an erased or incognito chat). */
+  erase(key: string, session: string | undefined, cwd: string): Promise<void>;
   /** Stops every process the engine started. */
   shutdown(): Promise<void>;
 }
-
-export class EngineError extends Error {}

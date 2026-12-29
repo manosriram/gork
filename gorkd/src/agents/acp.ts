@@ -1,4 +1,7 @@
 import type { Subprocess } from "bun";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { PlanStep } from "../db";
 import { cleanEnv, cliOutput, dataUrl, findCli, lines, stop, tail, toolLabel } from "./proc";
 import type { AgentResult, AgentTurn, Engine, EngineModel, EngineStatus } from "./types";
@@ -143,15 +146,15 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
     }
   }
 
-  async function fetchModels(bin: string): Promise<{ list: EngineModel[]; signedIn?: boolean }> {
+  async function fetchModels(bin: string): Promise<{ list: EngineModel[]; signedIn?: boolean; error?: string }> {
     try {
       const p = Bun.spawn([bin, "models"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: cleanEnv() });
       const timer = setTimeout(() => p.kill(), 30_000);
       const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
       clearTimeout(timer);
       if (code !== 0) {
-        const signedIn = /sign in|log in|login|not logged in|authentication/i.test(err) ? false : undefined;
-        return { list: [], signedIn };
+        if (/sign in|log in|login|not logged in|authentication/i.test(err)) return { list: [], signedIn: false };
+        return { list: [], error: `Antigravity didn't answer${err.trim() ? `: ${err.trim().split("\n").at(-1)!.slice(0, 200)}` : ""}` };
       }
       const list = out
         .split("\n")
@@ -160,23 +163,24 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
         .map((c) => ({ id: c[0].trim(), name: c[1].trim(), vision: true }));
       if (list.length) modelList = { at: Date.now(), list };
       return { list, signedIn: true };
-    } catch {
-      return { list: [] };
+    } catch (e) {
+      return { list: [], error: `Antigravity didn't start: ${(e as Error).message}` };
     }
   }
 
   return {
     id: "agy",
+    toolLimitMs: 150_000, // it drops a tool call after three minutes
     name: "Antigravity",
-    async probe() {
-      if (status && Date.now() - status.at < 60_000) return status.s;
+    async probe(force) {
+      if (!force && status && Date.now() - status.at < 60_000) return status.s;
       const bin = path();
       if (!bin) return (status = { at: Date.now(), s: { installed: false, error: "Antigravity (agy) isn't installed on the server." } }).s;
-      const version = (await cliOutput(bin, ["--version"]))?.match(/[\d.]+/)?.[0];
-      const acp = await cliOutput(bin, ["acp", "--help"]);
+      const version = (await cliOutput(bin, ["--version"], { force }))?.match(/[\d.]+/)?.[0];
+      const acp = await cliOutput(bin, ["acp", "--help"], { force });
       if (acp === null) return (status = { at: Date.now(), s: { installed: true, version, path: bin, error: "This agy has no ACP server (agy acp). Update it." } }).s;
-      const { signedIn } = await fetchModels(bin);
-      return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Run `agy` once on the server and sign in." } : {}) } }).s;
+      const { signedIn, error } = await fetchModels(bin);
+      return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Antigravity isn't signed in on the server." } : error ? { flaky: true, error } : {}) } }).s;
     },
     async models() {
       if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
@@ -246,6 +250,15 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
     forget(key) {
       sessions.delete(key);
     },
+    async erase(key, session) {
+      const id = sessions.get(key)?.id ?? session;
+      sessions.delete(key);
+      if (!id || !/^[\w-]+$/.test(id)) return;
+      // agy has no command to delete a conversation: remove its files (a database, and a folder of notes and artifacts).
+      const dir = join(homedir(), ".gemini", "antigravity-cli");
+      for (const end of ["", "-wal", "-shm"]) rmSync(join(dir, "conversations", `${id}.db${end}`), { force: true });
+      for (const kind of ["brain", "annotations"]) rmSync(join(dir, kind, id), { recursive: true, force: true });
+    },
     async shutdown() {
       for (const p of procs.values()) clearTimeout(p.idle), stop(p.child);
       procs.clear();
@@ -256,5 +269,5 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
 
 function authHint(e: any): string | undefined {
   const text = `${e?.message ?? ""} ${JSON.stringify(e?.data ?? "")}`;
-  return e?.code === -32000 || /auth|log ?in|sign ?in|credential/i.test(text) ? "Antigravity isn't signed in on the server. Run `agy login` there." : undefined;
+  return e?.code === -32000 || /auth|log ?in|sign ?in|credential/i.test(text) ? "Antigravity isn't signed in on the server. Settings › AI model says how." : undefined;
 }

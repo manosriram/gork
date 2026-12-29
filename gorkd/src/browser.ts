@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Download, type Page } from "playwright-core";
 import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { cardByHandle, handle, hasPayments, openCard } from "./payments";
 import type { Db } from "./db";

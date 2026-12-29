@@ -1,7 +1,6 @@
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Db } from "../db";
 import { acpEngine } from "./acp";
 import { claudeEngine } from "./claude";
 import { opencodeEngine } from "./opencode";
@@ -10,7 +9,7 @@ import type { Engine, EngineModel, EngineStatus } from "./types";
 
 // ---- Which engine runs a model, and what each one offers ----
 // Model ids: "claude-code:<model>" and "agy:<model>" run on those CLIs. Plain ids are OpenCode Go models: they run on
-// `opencode serve` when OpenCode is installed (and the `engine` setting isn't "direct"), else on gorkd's own loop.
+// `opencode serve`.
 
 export type EngineId = Engine["id"];
 const PREFIX: Record<string, EngineId> = { "claude-code": "claude-code", agy: "agy" };
@@ -55,16 +54,20 @@ export function parseModel(model: string): { cli?: EngineId; id: string } {
 }
 export const isAgentModel = (model: string) => !!parseModel(model).cli;
 
-/** The engine that runs `model` for this chat, or null for gorkd's own loop (OpenCode Go's API directly). */
-export async function engineFor(db: Db, model: string, incognito: boolean): Promise<{ engine: Engine; id: string } | null> {
+/** The engine that runs `model`, and the CLI's own id for it. */
+export function engineFor(model: string): { engine: Engine; id: string } {
   const { cli, id } = parseModel(model);
-  if (cli) return { engine: engine(cli)!, id };
-  // OpenCode Go: incognito chats stay on the direct API, so no CLI keeps a copy of them.
-  if (incognito || (db.getSetting("engine") ?? process.env.GORK_ENGINE) === "direct") return null;
-  const oc = engine("opencode");
-  if (!oc) return null;
-  const s = await oc.probe();
-  return s.installed && !s.error ? { engine: oc, id } : null;
+  return { engine: engine(cli ?? "opencode")!, id };
+}
+
+/** Why `e` can't take a message now, or null. Asks the CLI only when what's known is bad or missing, so a message
+ *  doesn't wait for the check; a check that merely failed (`flaky`) doesn't stop it either. */
+export async function engineProblem(e: Engine): Promise<string | null> {
+  const bad = (s?: EngineStatus) => !s || !s.installed || (!!s.error && !s.flaky);
+  let s: EngineStatus | undefined = lastStatus[e.id];
+  if (bad(s)) lastStatus[e.id] = s = await e.probe(true).catch((x) => ({ installed: true, flaky: true, error: (x as Error).message }));
+  else void engineStatus().catch(() => {});
+  return bad(s) ? s!.error ?? `${e.name} can't be used on the server.` : null;
 }
 
 /** Each CLI's status, for the apps. A CLI that's slow to answer shows what it said last time (or "checking"). */
@@ -72,11 +75,12 @@ export async function engineStatus(): Promise<({ id: EngineId; name: string } & 
   return Promise.all(
     engines().map(async (e) => {
       const job = (statusJobs[e.id] ??= e.probe().catch((x) => ({ installed: false, error: (x as Error).message })).finally(() => delete statusJobs[e.id]));
-      const s = await soon(job.then((v) => (lastStatus[e.id] = v)), 2500, lastStatus[e.id] ?? { installed: false, error: "Still checking…" });
+      const s = await soon(job.then((v) => (lastStatus[e.id] = v)), 2500, lastStatus[e.id] ?? { installed: false, flaky: true, error: "Still checking…" });
       return { id: e.id, name: e.name, ...s };
     }),
   );
 }
+export const noteStatus = (id: EngineId, s: EngineStatus) => void (lastStatus[id] = s);
 const statusJobs: Record<string, Promise<EngineStatus>> = {};
 const lastStatus: Record<string, EngineStatus> = {};
 
@@ -112,13 +116,20 @@ export function sessionDir(engineId: string, key: string) {
   return join(process.env.GORK_DATA ?? join(homedir(), ".gork"), "agents", engineId, key.replace(/[^\w.-]+/g, "_"));
 }
 
-/** Forgets everything the engines keep for a chat (it was erased). */
-export function forgetChat(conversationId: number) {
-  const key = `c${conversationId}`;
-  for (const e of list ?? []) e.forget(key);
+/** Drops a session from every engine, with what each CLI saved of it. `session`: the CLI session it had. */
+export async function eraseSession(key: string, session?: { engine: string; id: string } | null) {
   dropToken(key);
-  for (const id of ["opencode", "claude-code", "agy"]) rmSync(sessionDir(id, key), { recursive: true, force: true });
+  await Promise.all(
+    engines().map(async (e) => {
+      const cwd = sessionDir(e.id, key), id = session?.engine === e.id ? session.id : undefined;
+      if (!id && !existsSync(cwd)) return e.forget(key); // this engine never ran it
+      await e.erase(key, id, cwd).catch((x) => console.warn(`${e.name}: couldn't erase a session: ${(x as Error).message}`));
+      rmSync(cwd, { recursive: true, force: true });
+    }),
+  );
 }
+/** The session key of a chat's replies. */
+export const chatKey = (conversationId: number) => `c${conversationId}`;
 
 export async function shutdownEngines() {
   await Promise.all((list ?? []).map((e) => e.shutdown().catch(() => {})));

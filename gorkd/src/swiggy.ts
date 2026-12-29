@@ -1,5 +1,5 @@
 import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { mcpPost, mcpReply } from "./mcp";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";

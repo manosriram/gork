@@ -1,5 +1,5 @@
 import { BLOCKS, COLORS, GORK_BLOCK, ICONS, MOODS, SHAPES, SKILLS, AUTONOMY, iconFor, nextColor, validateBot, type Bot, type BotInput, type Db } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { checkModel, listModels, provider } from "./providers";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { askApproval, type ShellCard } from "./shell";
 import { events } from "./tasks";
 import { realDay } from "./everyday";

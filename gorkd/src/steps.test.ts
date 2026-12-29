@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { runTurn, stepLabel } from "./agent";
 import { openDb } from "./db";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { approvals } from "./shell";
 
-const cfgFor = async () => ({ baseUrl: "", apiKey: "", model: "" });
 const call = (name: string, args: object) => ({ id: "x", name, arguments: JSON.stringify(args) });
 
 test("tool calls read as plain words, before and after", () => {
@@ -26,9 +25,9 @@ test("steps stream live and are saved with the reply", async () => {
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "what's scheduled?");
   const events: any[] = [];
-  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
+  const { message } = await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e) });
   expect(events.filter((e) => e.step).map((e) => e.step.status)).toEqual(["running", "done"]);
-  expect(message!.steps).toEqual([{ id: "t1", label: "Checking your tasks", status: "done" }]);
+  expect(message!.steps).toEqual([{ id: expect.any(String), label: "Checking your tasks", status: "done" }]);
   expect(db.messages(convo.id).at(-1)!.steps).toHaveLength(1);
 });
 
@@ -44,7 +43,7 @@ test("stop ends the reply mid-stream, keeps what was said and marks it stopped",
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "go");
   const events: any[] = [];
-  const { message, error } = await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e), signal: stop.signal });
+  const { message, error } = await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: convo.id, send: (e) => events.push(e), signal: stop.signal });
   expect(error).toBeUndefined();
   expect(events.some((e) => e.error)).toBe(false);
   expect(message).toMatchObject({ content: "Working on it", stopped: true });
@@ -58,7 +57,7 @@ test("stop while waiting for an OK says no to it and ends the reply", async () =
   };
   const convo = db.createConversation("homelab");
   db.addMessage(convo.id, "user", "make a file");
-  const turn = runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, signal: stop.signal });
+  const turn = runTurn({ db, engine: scripted(chat), bot: db.bot("homelab")!, conversationId: convo.id, send: () => {}, signal: stop.signal });
   while (!approvals.list().length) await Bun.sleep(2);
   stop.abort();
   const { message } = await turn;
@@ -79,7 +78,7 @@ test("stop endpoint stops a running reply; 404 when nothing runs", async () => {
     await new Promise((_, rej) => signal!.addEventListener("abort", () => rej(new Error("aborted"))));
   };
   process.env.GORK_API_KEY = "test";
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat, scheduler: false });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(chat), scheduler: false });
   try {
     const u = (p: string) => new URL(p, srv.url);
     const convo = db.createConversation("gork");
@@ -109,7 +108,7 @@ test("Gork can't hand a browser job to a bot without the browser skill", async (
   };
   const convo = db.createConversation("gork");
   db.addMessage(convo.id, "user", "book tickets");
-  await runTurn({ db, chat, cfgFor, bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
+  await runTurn({ db, engine: scripted(chat), bot: db.bot("gork")!, conversationId: convo.id, send: () => {} });
   expect(results[0]).toContain("Concierge can't do this: it doesn't have the browser tool");
   expect(db.conversations("concierge")).toHaveLength(0); // nothing was handed over
 });
@@ -124,7 +123,7 @@ test("a call card keeps where it happened in the reply, so text after it shows b
   const convo = db.createConversation("homelab");
   db.addMessage(convo.id, "user", "what's on the disk?");
   const events: any[] = [];
-  const { message } = await runTurn({ db, chat, cfgFor, bot: db.bot("homelab")!, conversationId: convo.id, send: (e) => events.push(e) });
+  const { message } = await runTurn({ db, engine: scripted(chat), bot: db.bot("homelab")!, conversationId: convo.id, send: (e) => events.push(e) });
   expect(events.find((e) => e.shell)!.shell.at).toBe("  Let me look.".length); // live: offset in the streamed text
   expect(message!.content).toMatch(/^Let me look\.\s+All there\.$/);
   expect(message!.shell![0].at).toBe("Let me look.".length); // saved: offset in the trimmed text

@@ -1,4 +1,4 @@
-import type { Tool } from "./llm";
+import type { Tool } from "./types";
 import { secrets } from "./secrets";
 
 /** Backrest (restic's web UI) on the homelab: a read-only backup report for Gork.

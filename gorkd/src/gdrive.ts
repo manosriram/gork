@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import type { Bot, Db } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { newFile } from "./filetools";
 import { accessToken, driveDenied, ghttp, googleAccounts } from "./google";
 import { mcpPost, mcpReply } from "./mcp";

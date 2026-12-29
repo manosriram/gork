@@ -3,7 +3,7 @@ import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type { Bot, Db } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { askApproval as ask, type ShellCard } from "./shell";
 import { secrets } from "./secrets";
 import { existsSync, statSync } from "node:fs";

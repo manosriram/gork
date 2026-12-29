@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { COLORS, nextColor, openDb } from "./db";
+import { scripted } from "./agents/fakes/scripted";
 import { runBotsTool } from "./bots";
 import { approvals } from "./shell";
 import { tmpdir } from "node:os";
@@ -81,7 +82,7 @@ test("a turned-off skill is never used: not offered to Gork, its chats refuse me
   };
   const c = db.createConversation("gork");
   db.addMessage(c.id, "user", "@Mail anything new?");
-  const { message } = await runTurn({ db, chat: chat as any, cfgFor: async () => ({ baseUrl: "", apiKey: "", model: "" }), bot: db.bot("gork")!, conversationId: c.id, send: () => {} });
+  const { message } = await runTurn({ db, engine: scripted(chat as any), bot: db.bot("gork")!, conversationId: c.id, send: () => {} });
   expect(message!.content).toBe("ok");
   expect(offered).toContain("homelab");
   expect(offered).not.toContain("mail");

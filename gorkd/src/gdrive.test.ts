@@ -6,7 +6,7 @@ import { openDb, type Bot, type Db } from "./db";
 import { appendRequests, gdriveGuide, gdriveTools, runGdriveTool } from "./gdrive";
 import { finishGoogleSignIn, ghttp, googleAccounts, gsecrets, setGoogleClient, startGoogleSignIn } from "./google";
 import { fileAt } from "./phone";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer } from "./main";
 import { approvals } from "./shell";
 
@@ -277,7 +277,7 @@ test("Google Workspace is its own skill: a bot with only Files doesn't get it, a
     yield { text: "ok" };
   };
   process.env.GORK_API_KEY = "test"; // CI has no keychain key
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(chat) });
   try {
     const api = (path: string, body: unknown) => fetch(`${srv.url.href}api${path}`, { method: "POST", body: JSON.stringify(body) });
     const ask = async (bot: string) => {

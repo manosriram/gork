@@ -218,6 +218,9 @@ export function openDb(path: string, { starters = false } = {}) {
     id INTEGER PRIMARY KEY, label TEXT NOT NULL, brand TEXT NOT NULL, last4 TEXT NOT NULL, exp TEXT NOT NULL,
     sealed BLOB NOT NULL, iv BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
 
+  // What waits for the user's answer, so a restart can say so (shell.ts).
+  db.run("CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+
   // Columns added after M1: add them to databases created before.
   const addColumn = (table: string, col: string, def: string) => {
     const cols = db.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -350,7 +353,7 @@ export function openDb(path: string, { starters = false } = {}) {
       db.query("SELECT * FROM conversations c WHERE bot_id = ? AND incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, id DESC").all(botId) as Conversation[],
     /** How a chat stands, for the apps' job lists: its last message, and the task run it belongs to (null when it was asked for). */
     chatEnd: (id: number) => {
-      const last = db.query("SELECT role, substr(content, 1, 2000) AS content, json_extract(meta, '$.stopped') AS stopped FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1").get(id) as { role: string; content: string; stopped: number | null } | null;
+      const last = db.query("SELECT role, substr(content, 1, 2000) AS content, json_extract(meta, '$.stopped') AS stopped, json_extract(meta, '$.shell[0].interrupted') AS interrupted FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1").get(id) as { role: string; content: string; stopped: number | null; interrupted: number | null } | null;
       // A reminder's run points at the chat it was set in, which isn't its own.
       const run = db.query("SELECT r.status, r.outcome, r.summary, t.id AS task_id, t.title FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.conversation_id = ? AND t.action = 'run' ORDER BY r.id DESC LIMIT 1").get(id) as { status: string; outcome: string | null; summary: string; task_id: number; title: string } | null;
       return { last, run };
@@ -409,10 +412,24 @@ export function openDb(path: string, { starters = false } = {}) {
       (db.query("SELECT c.id FROM conversations c WHERE c.incognito = 1 AND max(unixepoch(c.created_at), coalesce((SELECT unixepoch(max(created_at)) FROM messages WHERE conversation_id = c.id), 0)) < ?").all(Math.floor((Date.now() - ms) / 1000)) as { id: number }[]).map((r) => r.id),
     setContext: (messageId: number, context: string) =>
       db.run("UPDATE messages SET meta = json_set(coalesce(meta, '{}'), '$.context', ?) WHERE id = ?", [context, messageId]),
+    savedApprovals: () => (db.query("SELECT data FROM approvals ORDER BY rowid").all() as { data: string }[]).map((r) => JSON.parse(r.data) as unknown),
+    saveApproval: (id: string, a: object) => db.run("INSERT OR REPLACE INTO approvals (id, data) VALUES (?, ?)", [id, JSON.stringify(a)]),
+    dropApproval: (id: string) => db.run("DELETE FROM approvals WHERE id = ?", [id]),
+    /** The chat the user sees: the one that (through others) handed work to this one, or itself. */
+    chatRoot: (id: number): number => {
+      const r = db.query("WITH RECURSIVE up(id, parent_id) AS (SELECT id, parent_id FROM conversations WHERE id = ? UNION SELECT c.id, c.parent_id FROM conversations c JOIN up ON c.id = up.parent_id) SELECT id FROM up WHERE parent_id IS NULL OR parent_id NOT IN (SELECT id FROM conversations)").get(id) as { id: number } | null;
+      return r?.id ?? id;
+    },
+    /** A chat and every chat it handed work to. */
+    chatFamily: (id: number): number[] =>
+      (db.query("WITH RECURSIVE down(id) AS (SELECT id FROM conversations WHERE id = ? UNION SELECT c.id FROM conversations c JOIN down ON c.parent_id = down.id) SELECT id FROM down").all(id) as { id: number }[]).map((r) => r.id),
     frozenMemory: (id: number, build: () => string) => {
       const c = db.query("SELECT memory, memory_upto, summary_upto FROM conversations WHERE id = ?").get(id) as { memory: string | null; memory_upto: number; summary_upto: number } | null;
       if (!c) return build();
-      if (c.memory !== null && c.memory_upto === c.summary_upto) return c.memory;
+      // Changing it starts the CLI's session over, so it only follows new facts once the chat has rested for an hour.
+      const before = db.query("SELECT unixepoch(created_at) AS at FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1 OFFSET 1").get(id) as { at: number } | null;
+      const rested = !!before && Date.now() / 1000 - before.at > 3600;
+      if (c.memory !== null && c.memory_upto === c.summary_upto && !rested) return c.memory;
       const m = build();
       db.run("UPDATE conversations SET memory = ?, memory_upto = ? WHERE id = ?", [m, c.summary_upto, id]);
       return m;

@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import type { Message, PlanStep, Step } from "../db";
 import type { Mark } from "../trace";
-import { attach, mcpReady, mcpUrl, type Toolbox } from "./mcpserve";
-import { sessionDir } from "./registry";
+import { attach, mcpReady, mcpUrl, type Toolbox, type ToolResult } from "./mcpserve";
+import { eraseSession, sessionDir } from "./registry";
 import type { AgentResult, Engine, PermissionAsk } from "./types";
 
 // ---- One reply on an agent CLI: Gork's tools go to it over MCP, and what it does comes back as Gork's events ----
@@ -33,7 +33,7 @@ export type AgentRun = {
 
 export async function runAgent(o: AgentRun): Promise<AgentResult> {
   if (!mcpReady()) return { error: "Gork's tool server isn't up yet. Try again in a moment." };
-  const detach = attach(o.key, o.box);
+  const detach = attach(o.key, o.engine.toolLimitMs ? patient(o.box, o.engine.toolLimitMs) : o.box);
   o.mark?.("agent.start", { engine: o.engine.id, model: o.model });
   const cwd = sessionDir(o.engine.id, o.key);
   try {
@@ -61,6 +61,49 @@ export async function runAgent(o: AgentRun): Promise<AgentResult> {
     return { error: `${o.engine.name}: ${(e as Error).message}` };
   } finally {
     detach();
+  }
+}
+
+const WAIT = "still_waiting";
+/** For a CLI that gives up on slow tool calls: a call that takes longer is answered with a number to ask again with. */
+export function patient(box: Toolbox, limitMs: number): Toolbox {
+  const slow = new Map<string, Promise<ToolResult>>();
+  let n = 0;
+  const upTo = async (id: string, job: Promise<ToolResult>): Promise<ToolResult> => {
+    let timer: ReturnType<typeof setTimeout>;
+    const r = await Promise.race([job, new Promise<null>((done) => (timer = setTimeout(() => done(null), limitMs)))]).finally(() => clearTimeout(timer));
+    if (r) return slow.delete(id), r;
+    slow.set(id, job);
+    return { text: `Not finished yet: it's still running, or waiting for the user's OK. Call ${WAIT} with {"id": "${id}"} now to keep waiting for its result. Don't start it again, and don't end your turn before it's back.` };
+  };
+  return {
+    tools: [...box.tools, { type: "function", function: { name: WAIT, description: "Keeps waiting for a tool call that said it isn't finished yet, and returns its result.", parameters: { type: "object", properties: { id: { type: "string", description: "The id it gave" } }, required: ["id"] } } }],
+    call: async (name, args) => {
+      if (name !== WAIT) return upTo(String(++n), box.call(name, args));
+      let id = "";
+      try { id = String(JSON.parse(args).id); } catch {}
+      const job = slow.get(id);
+      return job ? upTo(id, job) : { text: `Error: nothing is waiting under "${id}"`, error: true };
+    },
+  };
+}
+
+/** One question to a model, without tools or a chat: `system` says what to write, and the answer comes back as text. */
+export async function complete(engine: Engine, model: string, system: string, prompt: string, signal: AbortSignal = AbortSignal.timeout(120_000)): Promise<string> {
+  const key = `once-${crypto.randomUUID().slice(0, 12)}`;
+  let text = "", session: string | undefined;
+  try {
+    const none = async () => false;
+    const r = await runAgent({
+      engine, model, key, system, prompt, signal, box: { tools: [], call: async () => ({ text: "Error: no tools here", error: true }) },
+      native: false, auto: false, scheduled: true, ask: none, onText: (t) => void (text += t), onStep: () => {}, onPlan: () => {},
+    });
+    session = r.resume;
+    if (r.error) throw new Error(r.error);
+    if (r.stopped) throw new Error("Stopped before it answered");
+    return text.trim();
+  } finally {
+    void eraseSession(key, session ? { engine: engine.id, id: session } : null);
   }
 }
 

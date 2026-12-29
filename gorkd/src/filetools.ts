@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { fileAt, filesDir, type FileRef } from "./phone";
 
 // Everyday file work on chat files (attached, from phone_file_get, or made by these tools), with the server's

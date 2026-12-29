@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
-import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Bot, Db } from "./db";
+import type { Tool, ToolCall } from "./types";
 import { events } from "./tasks";
 import { secrets } from "./secrets";
 
@@ -18,6 +18,7 @@ export type ShellCard = {
   output?: string;
   at?: number; // offset in the reply's text where the call happened (UTF-16, like JS strings)
   draft?: object; // skill: the skill as it would be saved, for the app's Edit
+  interrupted?: boolean; // Gork restarted while this waited for the user
   pay_url?: string; // payment: a upi:// link to pay, shown as a QR while the card is running
 };
 export type Approval = {
@@ -31,6 +32,7 @@ export type Approval = {
   allow_other?: boolean;
   conversation_id: number;
   created_at: number;
+  revived?: boolean; // a question from before a restart: its answer starts a new reply
 };
 
 // ---- Which commands may run without asking ----
@@ -122,7 +124,7 @@ export async function runShell(cmd: string, timeoutSec = 60, signal?: AbortSigna
 
 // ---- Approvals: a bot waits here until the user answers in the app ----
 
-// ponytail: pending approvals live in memory; a gorkd restart drops them (the turn waiting on them is gone too).
+// They wait in memory, with a copy in the database so a restart can say what was left hanging (see restore).
 const APPROVAL_TTL = 60 * 60 * 1000;
 const pending = new Map<string, { approval: Approval; resolve: (ok: boolean, choice?: string) => void }>();
 /** Conversation id → its reply in progress, so Stop (in the app or from a bot) can abort it. */
@@ -131,7 +133,29 @@ export const running = new Map<number, AbortController>();
  *  every OK is a yes, and what only the user can do (a choice, a captcha) is a no the bot works around. */
 export const unattended = new Set<number>();
 
+let store: Db | undefined;
+
 export const approvals = {
+  /** At startup. The replies that were waiting are gone. A question can still be answered: the answer becomes a message.
+   *  A yes/no can't (its command, page or payment is gone), so its chat says it was interrupted. */
+  restore(db: Db) {
+    store = db;
+    const cards = new Map<number, ShellCard[]>();
+    for (const a of db.savedApprovals() as Approval[]) {
+      if (!db.conversation(a.conversation_id)) db.dropApproval(a.id);
+      else if (a.kind === "question") pending.set(a.id, { approval: { ...a, revived: true }, resolve: () => {} });
+      else {
+        const chat = db.chatRoot(a.conversation_id);
+        cards.set(chat, [...(cards.get(chat) ?? []), { id: a.id, kind: a.kind, command: a.command, reason: a.reason, status: "stopped", interrupted: true, output: "Interrupted: Gork restarted before you answered, so this didn't run.", at: 0 }]);
+        db.dropApproval(a.id);
+      }
+    }
+    for (const [chat, shell] of cards) db.addMessage(chat, "assistant", "", { shell, stopped: true });
+  },
+  /** The user wrote something else in the chat: its questions from before a restart go. */
+  dropRevived(conversationId: number) {
+    for (const p of [...pending.values()]) if (p.approval.revived && (store?.chatRoot(p.approval.conversation_id) ?? p.approval.conversation_id) === conversationId) approvals.answer(p.approval.id, false);
+  },
   list: () => [...pending.values()].map((p) => p.approval),
   request(a: Omit<Approval, "id" | "created_at">): { approval: Approval; answer: Promise<boolean> } {
     const { approval, reply } = approvals.ask(a);
@@ -145,6 +169,8 @@ export const approvals = {
       const timer = setTimeout(() => approvals.answer(approval.id, false), APPROVAL_TTL);
       pending.set(approval.id, { approval, resolve: (ok, choice) => (clearTimeout(timer), resolve(ok ? (choice ?? "") : null)) });
     });
+    const chat = store?.conversation(a.conversation_id);
+    if (chat && !chat.incognito) store!.saveApproval(approval.id, approval);
     events.emit({ type: "approval", approval });
     return { approval, reply };
   },
@@ -162,6 +188,7 @@ export const approvals = {
     const p = pending.get(id);
     if (!p) return false;
     pending.delete(id);
+    store?.dropApproval(id);
     p.resolve(ok, choice);
     events.emit({ type: "approval_done", id, approved: ok });
     return true;

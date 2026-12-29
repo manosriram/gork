@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { openDb } from "./db";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer } from "./main";
 import { photoImage, photosTool, namedPeople, runPhotosTool } from "./photos";
 
@@ -72,12 +72,13 @@ test("Gork hands photo requests to the bot with the Photos skill, and shows what
     const who = String((messages[0] as { content: string }).content).split(/[ .,]/)[2];
     tools[who] ??= (t ?? []).map((x) => x.function.name);
     const last = messages.at(-1)!;
+    if (who === "Gork" && last.role === "tool") return;
     if (who === "Gork") yield { toolCalls: [{ id: "d", name: "delegate", arguments: JSON.stringify({ bot: "pics", needs: ["photos"] }) }] };
     else if (last.role === "tool") yield { text: "Here are Amma's photos." };
     else yield { toolCalls: [{ id: "p", name: "photos", arguments: JSON.stringify({ people: ["Amma"] }) }] };
   };
   const db = openDb(":memory:", { starters: true });
-  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, chat });
+  const srv = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(chat) });
   try {
     const api = (path: string, body?: unknown) => fetch(srv.url.href + "api" + path, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });
     await api("/bots", { name: "Pics", persona: "You are Pics.", skills: ["photos"] });

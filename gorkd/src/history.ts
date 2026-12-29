@@ -1,5 +1,5 @@
 import type { Db } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 
 // ---- search_chats: full-text search over past chats and what their tools found (messages_fts, see db.ts) ----
 

@@ -1,4 +1,4 @@
-import type { Tool } from "../llm";
+import type { Tool } from "../types";
 
 // ---- Gork's tools as an MCP server, for agent CLIs. Stateless JSON-RPC over HTTP, like mcp.ts on the client side. ----
 // Each agent session has a token in its URL (/mcp/<token>). The token maps to the turn running in that session: its
@@ -36,6 +36,9 @@ export function dropToken(key: string) {
   const t = keys.get(key);
   if (t) tokens.delete(t), keys.delete(key);
 }
+
+/** The turn's tools for a session (undefined between turns). */
+export const boxOf = (key: string): Toolbox | undefined => tokens.get(keys.get(key) ?? "")?.box;
 
 let base = "";
 /** Set once the loopback listener is up: http://127.0.0.1:<port>. */

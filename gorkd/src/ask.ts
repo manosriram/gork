@@ -1,5 +1,5 @@
 import type { Bot } from "./db";
-import type { Tool, ToolCall } from "./llm";
+import type { Tool, ToolCall } from "./types";
 import { approvals, type ShellCard } from "./shell";
 
 // ---- ask_user: a bot stops for a decision only the user can make, shown as buttons ----

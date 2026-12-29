@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { openDb } from "./db";
 import { asks, endProgress, firstLine, jobOf, noteProgress } from "./jobs";
-import type { ChatFn } from "./llm";
+import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer } from "./main";
 import { approvals, running } from "./shell";
 import { events, runMark, taskStore } from "./tasks";
@@ -88,7 +88,7 @@ const db = openDb(":memory:", { starters: true });
 let server: ReturnType<typeof createServer>, base = "";
 beforeAll(() => {
   process.env.GORK_API_KEY = "test";
-  server = createServer(db, { hostname: "127.0.0.1", port: 0, chat: model, scheduler: false });
+  server = createServer(db, { hostname: "127.0.0.1", port: 0, engine: scripted(model), scheduler: false });
   base = server.url.href + "api";
 });
 afterAll(() => { server.stop(true); delete process.env.GORK_API_KEY; });
