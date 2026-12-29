@@ -9,6 +9,8 @@ export type Job = {
 };
 export type Step = { id: string; label: string; status: "running" | "done" | "error"; detail?: string };
 export type FileRef = { name: string; url: string; size: number };
+/** What the message box sends. */
+export type Draft = { content: string; files: FileRef[]; incognito: boolean };
 export type Delegation = { id: string; bot: string; task: string; conversation_id: number; result: string; part?: boolean };
 export type TaskCard = { id: number; title: string; action: string; when: string };
 export type ShellCard = {

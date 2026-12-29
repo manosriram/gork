@@ -1,4 +1,4 @@
-import type { Job, RunMark, ShellCard, Task } from "./types";
+import type { Job, RunMark, ShellCard, Step, Task } from "./types";
 
 /** gorkd's times are UTC without saying so ("2026-12-29 11:12:00"). */
 export const utc = (s: string) => new Date(s.replace(" ", "T") + "Z");
@@ -100,3 +100,7 @@ export function runAsk(text: string): { title: string; prompt: string } | null {
   const m = /^(?:Scheduled|Watch) task "(.*?)":\s*([\s\S]*)$/.exec(text);
   return m && { title: m[1], prompt: m[2].split(/\n\nNo one is watching this run|\nCheck whether this is true now: /)[0].trim() };
 }
+
+/** How a step shows: one still "running" waits for the user, is under way, or was cut off when its reply ended. */
+export const stepState = (s: Step, last: boolean, live: boolean, waiting: boolean): Step["status"] | "waiting" =>
+  s.status !== "running" ? s.status : waiting && last ? "waiting" : live ? "running" : "error";

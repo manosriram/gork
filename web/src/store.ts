@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { shallowReactive } from "vue";
 import { api } from "./api";
 import type { Approval, Bot, Cli, Integration, Job, Settings, Task } from "./types";
 
@@ -10,11 +10,7 @@ type State = {
   jobs: Job[] | null; approvals: Approval[]; bots: Bot[] | null; tasks: Task[] | null; clis: Cli[] | null; settings: Settings | null; integrations: Integration[] | null;
   toast: { text: string; bad?: boolean; job?: number; n: number } | null;
 };
-let s: State = { online: null, host: "", jobs: null, approvals: [], bots: null, tasks: null, clis: null, settings: null, integrations: null, toast: null };
-const subs = new Set<() => void>();
-const set = (p: Partial<State>) => ((s = { ...s, ...p }), subs.forEach((f) => f()));
-export const useStore = <T,>(pick: (s: State) => T): T => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => pick(s));
-export const state = () => s;
+export const store = shallowReactive<State>({ online: null, host: "", jobs: null, approvals: [], bots: null, tasks: null, clis: null, settings: null, integrations: null, toast: null });
 
 let limit = 80;
 /** Loads one list. Calls close together become one, and one that fails leaves what's shown. */
@@ -22,7 +18,7 @@ const loader = <K extends keyof State>(key: K, path: () => string) => {
   let going: Promise<void> | null = null, again = false;
   return (): Promise<void> => {
     if (going) return (again = true), going;
-    const once = (): Promise<void> => api<State[K]>(path()).then((v) => set({ [key]: v } as Pick<State, K>), () => {}).then(() => (again ? ((again = false), once()) : undefined));
+    const once = (): Promise<void> => api<State[K]>(path()).then((v) => void ((store as State)[key] = v), () => {}).then(() => (again ? ((again = false), once()) : undefined));
     return (going = once().finally(() => (going = null)));
   };
 };
@@ -37,15 +33,15 @@ export const load = {
 };
 export const moreJobs = () => ((limit += 100), load.jobs());
 export const jobLimit = () => limit;
-export const setClis = (list: Cli[]) => set({ clis: s.clis ? s.clis.map((c) => list.find((x) => x.id === c.id) ?? c) : list });
+export const setClis = (list: Cli[]) => void (store.clis = store.clis?.map((c) => list.find((x) => x.id === c.id) ?? c) ?? list);
 
 let toasts = 0, hide: ReturnType<typeof setTimeout>;
 export function toast(text: string, o: { bad?: boolean; job?: number } = {}) {
-  set({ toast: { text, ...o, n: ++toasts } });
+  store.toast = { text, ...o, n: ++toasts };
   clearTimeout(hide);
-  hide = setTimeout(() => set({ toast: null }), o.bad || o.job ? 8000 : 4000);
+  hide = setTimeout(closeToast, o.bad || o.job ? 8000 : 4000);
 }
-export const closeToast = () => set({ toast: null });
+export const closeToast = () => void (store.toast = null);
 /** Runs an action and says so when it fails. True when it worked. */
 export const attempt = (job: Promise<unknown>) => job.then(() => true, (e: Error) => (toast(e.message, { bad: true }), false));
 
@@ -60,10 +56,10 @@ function tell(title: string, body: string, job: number | null) {
 }
 
 export function connect(): () => void {
-  void api<{ host?: string }>("/remote").then((r) => set({ host: r.host ?? "" }), () => {});
+  void api<{ host?: string }>("/remote").then((r) => void (store.host = r.host ?? ""), () => {});
   const es = new EventSource("/api/events");
-  es.onopen = () => (set({ online: true }), everything());
-  es.onerror = () => set({ online: false }); // it keeps trying by itself
+  es.onopen = () => ((store.online = true), everything());
+  es.onerror = () => void (store.online = false); // it keeps trying by itself
   es.onmessage = (m) => {
     const e = JSON.parse(m.data);
     switch (e.type) {
@@ -84,6 +80,6 @@ export function connect(): () => void {
     }
   };
   // A working job's note ("Reading mail…") moves without an event.
-  const t = setInterval(() => s.online && document.visibilityState === "visible" && s.jobs?.some((j) => j.state === "working" || j.state === "waiting") && void load.jobs(), 3000);
+  const t = setInterval(() => store.online && document.visibilityState === "visible" && store.jobs?.some((j) => j.state === "working" || j.state === "waiting") && void load.jobs(), 3000);
   return () => (es.close(), clearInterval(t));
 }

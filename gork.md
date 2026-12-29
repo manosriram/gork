@@ -10,7 +10,7 @@ Personal agent harness, à la Grok bot. One master bot routes work to skill bots
 |---|---|---|
 | Backend | TypeScript on **Bun**, daemon `gorkd` (`Bun.serve` for HTTP + WebSocket) | Always-on, runs on any machine in the tailnet. All agent logic lives here. Best ecosystem for agents (Playwright, Google APIs, MCP, model SDKs). Ships as one binary via `bun build --compile`. |
 | DB | SQLite via built-in `bun:sqlite` (WAL mode) | One file, zero ops, no extra dependency. |
-| Web page | **React + Tailwind**, built with Vite, served by gorkd | Works on every device on the tailnet with nothing to install. Thin client: the same HTTP API and event streams as the Android app. |
+| Web page | **Vue + Tailwind**, built with Vite, served by gorkd | Works on every device on the tailnet with nothing to install. Thin client: the same HTTP API and event streams as the Android app. |
 | Thinking | **Claude Code, Antigravity, OpenCode** | Your own subscriptions, and their loops instead of ours. Gork adds its tools over MCP, its skills and its approvals. |
 | Android (later) | Kotlin + Jetpack Compose | Needs deep system access (SMS, notification listener, accessibility) — only native gets that. Same API as mac. |
 | Browser tool | Playwright driving real Chrome, persistent profile | Auto-waiting, handles iframes and popups, keeps your logins/cookies so bookings don't hit login walls. |

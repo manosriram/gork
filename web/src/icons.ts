@@ -1,5 +1,5 @@
 // 16×16 line icons. Skills pick theirs by the names in gorkd's ICONS.
-const P = {
+export const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
   repeat: '<path d="M3 7V6a2 2 0 0 1 2-2h8M11 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H3M5 14l-2-2 2-2"/>',
   spark: '<path d="M8 2.2 9.6 6.4 13.8 8 9.6 9.6 8 13.8 6.4 9.6 2.2 8 6.4 6.4z"/>',
@@ -46,8 +46,6 @@ const P = {
   term: '<rect x="2" y="3" width="12" height="10" rx="1.500"/><path d="m4.800 6.200 2 1.800-2 1.800M8.500 10h2.700"/>',
 } satisfies Record<string, string>;
 
-export type IconName = keyof typeof P;
-export const isIcon = (n: string): n is IconName => Object.hasOwn(P, n);
-export function Icon({ n, className = "" }: { n: IconName; className?: string }) {
-  return <svg className={`i ${className}`} viewBox="0 0 16 16" aria-hidden="true" dangerouslySetInnerHTML={{ __html: P[n] }} />;
-}
+export type IconName = keyof typeof ICONS;
+/** A skill's icon, by the name gorkd gave it. */
+export const iconOf = (b?: { icon?: string }): IconName => (b?.icon && Object.hasOwn(ICONS, b.icon) ? (b.icon as IconName) : "spark");

@@ -1,8 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { shallowReactive } from "vue";
 import { api, stream } from "./api";
-import type { Draft } from "./composer";
 import { load } from "./store";
-import type { Delegation, FileRef, Job, Message, PlanStep, ShellCard, Step, TaskCard } from "./types";
+import type { Delegation, Draft, FileRef, Job, Message, PlanStep, ShellCard, Step, TaskCard } from "./types";
 
 // Each open job's messages, and the reply being written in it. Kept outside the page, so a reply goes on while you look
 // at another one.
@@ -15,10 +14,10 @@ export type Live = {
 export type Chat = { info?: Job & { incognito: boolean }; messages?: Message[]; more: boolean; live?: Live; error?: string; gone?: boolean };
 
 const PAGE = 40;
-const chats = new Map<number, Chat>(), readers = new Map<number, AbortController>(), subs = new Set<() => void>();
+const chats = shallowReactive(new Map<number, Chat>()), readers = new Map<number, AbortController>();
 const none: Chat = { more: false };
-const put = (id: number, p: Partial<Chat>) => (chats.set(id, { ...(chats.get(id) ?? none), ...p }), subs.forEach((f) => f()));
-export const useChat = (id: number) => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => chats.get(id) ?? none);
+const put = (id: number, p: Partial<Chat>) => void chats.set(id, { ...(chats.get(id) ?? none), ...p });
+export const chatOf = (id: number): Chat => chats.get(id) ?? none;
 /** Incognito jobs of this tab: erased when left. */
 export const secret = new Set<number>();
 

@@ -1,12 +1,12 @@
 import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 // `bun run dev` proxies the API to a gorkd running here (GORK_URL to pick another).
 const gorkd = process.env.GORK_URL ?? "http://127.0.0.1:7777";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [vue({ features: { optionsAPI: false } }), tailwindcss()],
   build: { target: "es2022", assetsInlineLimit: 0 },
   server: {
     proxy: {
