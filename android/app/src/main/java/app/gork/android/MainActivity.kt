@@ -458,9 +458,10 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
 private fun JobHeader(bot: Bot, bots: List<Bot>, s: ChatState, run: LiveRun?, status: Status, back: () -> Unit, new: () -> Unit, incognito: (Boolean) -> Unit, onAbout: () -> Unit, onBrowser: () -> Unit, onEdit: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val now = when (status) { Status.Waiting -> "waiting for you"; Status.Working -> "working"; Status.Ready -> "" }
-    val at = s.plan.indexOfFirst { it.status != "done" }
+    val plan = s.plan.ifEmpty { s.messages.lastOrNull { it.plan.isNotEmpty() }?.plan.orEmpty() } // the kept one, if the reply isn't streaming here
+    val at = plan.indexOfFirst { it.status != "done" }
     val far = when {
-        at >= 0 && now.isNotEmpty() -> "Step ${at + 1} of ${s.plan.size}, $now"
+        at >= 0 && now.isNotEmpty() -> "Step ${at + 1} of ${plan.size}, $now"
         now.isNotEmpty() -> now.replaceFirstChar { it.uppercase() }
         s.incognito || s.conversation == null -> if (bot.isMaster) "With Gork" else "With ${bot.name}"
         else -> s.messages.firstOrNull()?.takeIf { !s.hasOlder }?.time(androidx.compose.ui.platform.LocalContext.current)?.let { "Started $it" } ?: bot.name
