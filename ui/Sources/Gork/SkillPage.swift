@@ -13,6 +13,11 @@ final class SkillModel: ObservableObject {
     @Published var describingIt: Bool
     @Published var idea = ""
     @Published var drafting = false
+    /// "Change it by talking": what's asked, what Gork says it changed, and the form as it was before, for Undo.
+    @Published var ask = ""
+    @Published var revising = false
+    @Published var said: String?
+    private var before: BotDraft?
     private let start: BotDraft
 
     init(bot: Bot?, others: [Bot]) {
@@ -78,29 +83,47 @@ final class SkillModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    /// Works a change in plain words into the form. Nothing is saved until Save.
+    func revise() async {
+        struct Ask: Encodable { let ask, name, persona, use_for, autonomy: String; let skills: [String] }
+        guard let original else { return }
+        revising = true
+        defer { revising = false }
+        let was = draft
+        do {
+            let r: SkillRevision = try await API.send("POST", "api/bots/\(original.id)/revise", body: Ask(ask: ask, name: was.name, persona: was.persona, use_for: was.use_for, autonomy: was.autonomy, skills: was.skills))
+            draft.persona = r.persona; draft.use_for = r.use_for; draft.autonomy = r.autonomy; draft.skills = r.skills
+            before = was; said = r.said; ask = ""; error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+    func undo() {
+        if let before { draft = before }
+        before = nil; said = nil
+    }
+
     func toggle(_ tool: String) {
         if let i = draft.skills.firstIndex(of: tool) { draft.skills.remove(at: i) } else { draft.skills.append(tool) }
         if !draft.skills.contains("browser") { draft.skills.removeAll { $0 == "payments" } } // payments goes through the browser
     }
 
-    func save() async -> Bool {
+    /// Returns the skill as saved; nil if it wasn't.
+    func save() async -> Bot? {
         saving = true
         defer { saving = false }
         var body = draft
         do {
             if let original {
-                let _: Bot = try await API.send("PUT", "api/bots/\(original.id)", body: body)
+                return try await API.send("PUT", "api/bots/\(original.id)", body: body)
             } else {
                 let s = draft.name.lowercased().unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0x7FFFFFFF }
                 body.shape = Clay.shapes[s % Clay.shapes.count].0
                 body.mood = Clay.faces[(s / 3) % Clay.faces.count].0
                 body.tone = Clay.tones[(s / 33) % Clay.tones.count].hex
-                let _: Bot = try await API.send("POST", "api/bots", body: body)
+                return try await API.send("POST", "api/bots", body: body)
             }
-            return true
         } catch {
             self.error = error.localizedDescription
-            return false
+            return nil
         }
     }
 }
@@ -134,7 +157,7 @@ struct Wand: View {
     }
 }
 
-/// A skill's page: what it's for and how it works on the left, how to ask for it and where it was last used on the right.
+/// A skill's page: what it's for and how it works, and beside that changing it by talking, how to ask for it and where it was last used.
 /// Also Gork's own page, which has no look, tools or switch, and a new skill's, which starts with a sentence.
 struct SkillPage: View {
     let id: String
@@ -152,29 +175,31 @@ struct SkillPage: View {
     private var master: Bool { model.original?.isMaster == true }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button { root.route = .skills } label: {
-                        Label("Skills", systemImage: "chevron.left").font(.ui(size: TextSize.meta, weight: .medium)).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).pointerCursor().foregroundStyle(t.link)
+        let beside = !model.isNew && width >= 760
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
                     header
+                    if let error = model.error {
+                        Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).textSelection(.enabled)
+                    }
+                    if model.describingIt { describe } else { form }
+                    if !model.isNew && !beside { aside }
                 }
-                if let error = model.error {
-                    Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).textSelection(.enabled)
-                }
-                if model.describingIt { describe } else if model.isNew { form } else if width >= 720 {
-                    HStack(alignment: .top, spacing: 40) { form; aside.frame(width: 240) }
-                } else { form; aside }
+                .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 36)
+                .frame(maxWidth: 640 + 56)
+                .frame(maxWidth: .infinity)
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
-            .padding(.horizontal, 32).padding(.vertical, 36)
-            .frame(maxWidth: 880 + 64)
-            .frame(maxWidth: .infinity)
+            .thinScrollbar()
+            if beside {
+                ScrollView { aside.padding(18).padding(.top, 2) }
+                    .thinScrollbar()
+                    .frame(width: 280)
+                    .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
+            }
         }
-        .thinScrollbar()
-        .task { await model.loadModels() }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .task(id: ObjectIdentifier(model)) { await model.loadModels() } // a saved skill gets a fresh form
         .task(id: root.chatsTick) {
             guard !model.isNew, !master else { return }
             if let list: [Conversation] = try? await API.get("api/bots/\(id)/conversations") { uses = Array(list.prefix(6)) }
@@ -194,7 +219,7 @@ struct SkillPage: View {
             Text(model.original?.name ?? "New skill").font(.ui(size: TextSize.title, weight: .semibold)).lineLimit(1)
             Spacer(minLength: 8)
             if model.isNew {
-                Button("Cancel") { root.closeEditor(id); root.route = .skills }.buttonStyle(SecondaryButton(height: 28))
+                if !root.skills.isEmpty { Button("Cancel") { root.closeEditor(id); root.route = .skills }.buttonStyle(SecondaryButton(height: 28)) }
             } else if !master, let b = model.original {
                 Text(model.draft.enabled ? "On" : "Off").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
                 Toggle("", isOn: $model.draft.enabled).toggleStyle(SwitchStyle()).accessibilityLabel("\(b.name) on")
@@ -213,10 +238,10 @@ struct SkillPage: View {
 
     private func save() {
         Task {
-            guard await model.save() else { return }
+            guard let saved = await model.save() else { return }
+            root.closeEditor(id) // before the reload, which draws the page again from what was saved
             await root.load()
-            root.closeEditor(id)
-            root.route = .skills
+            if root.route == .skill(id) || root.route == .skills { root.route = .skill(saved.id) }
         }
     }
 
@@ -260,7 +285,7 @@ struct SkillPage: View {
                         .font(.ui(size: TextSize.label)).boxed().accessibilityLabel("Use it for")
                 }
             }
-            field(master ? "How Gork works" : "What to do") {
+            field(master ? "How Gork works" : "How to do it") {
                 editor($model.draft.persona, height: 150, label: "What to do", prompt: "How you want it done, step by step")
                     .overlay(alignment: .bottomTrailing) { if !master { wand } }
             }
@@ -326,35 +351,74 @@ struct SkillPage: View {
 
     // MARK: Beside the form
 
-    @ViewBuilder private var aside: some View {
-        if master {
-            Text("Gork answers anything no skill covers. These are its own instructions, model and limits; each skill keeps its own.")
-                .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-        } else {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Ask for it by name").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
-                    Text("@\(model.original?.name ?? "")").font(.code(size: TextSize.meta, weight: .medium)).textSelection(.enabled)
-                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                        .background(t.selected, in: RoundedRectangle(cornerRadius: 6))
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Last used").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).padding(.bottom, 6)
-                    if let uses {
-                        ForEach(uses) { c in
-                            Button { root.open(bot: id, conversation: c.id) } label: {
-                                HStack(spacing: 8) {
-                                    Text(c.title).font(.ui(size: TextSize.label)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(c.day).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+    private var aside: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            talk
+            if master {
+                Text("Gork answers anything no skill covers. These are its own instructions, model and limits; each skill keeps its own.")
+                    .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+            } else {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Ask for it by name").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
+                        Text("@\(model.original?.name ?? "")").font(.code(size: TextSize.meta, weight: .medium)).textSelection(.enabled)
+                            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                            .background(t.selected, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Last used").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted).padding(.bottom, 6)
+                        if let uses {
+                            ForEach(uses) { c in
+                                Button { root.open(bot: id, conversation: c.id) } label: {
+                                    HStack(spacing: 8) {
+                                        Text(c.title).font(.ui(size: TextSize.label)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(c.day).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                                    }
+                                    .frame(height: 38).contentShape(Rectangle())
                                 }
-                                .frame(height: 38).contentShape(Rectangle())
+                                .buttonStyle(.plain).pointerCursor().help(c.title)
+                                .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
                             }
-                            .buttonStyle(.plain).pointerCursor().help(c.title)
-                            .overlay(alignment: .top) { Rectangle().fill(t.line).frame(height: 1) }
-                        }
-                        if uses.isEmpty { Text("Not used yet").font(.ui(size: TextSize.label)).foregroundStyle(t.muted) }
-                    } else { Spinner(size: 12) }
+                            if uses.isEmpty { Text("Not used yet").font(.ui(size: TextSize.label)).foregroundStyle(t.muted) }
+                        } else { Spinner(size: 12) }
+                    }
                 }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Never pick red-eyes": Gork works it into the form, for you to look over and save, or undo.
+    private var talk: some View {
+        let empty = model.ask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Change it by talking").font(.ui(size: TextSize.subhead, weight: .semibold))
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("", text: $model.ask, prompt: Text("Tell Gork what to change").foregroundStyle(t.muted), axis: .vertical)
+                    .textFieldStyle(.plain).font(.ui(size: TextSize.label)).lineLimit(1...6).padding(.vertical, 6)
+                    .onSubmit { if !empty, !model.revising { Task { await model.revise() } } }
+                    .accessibilityLabel("Tell Gork what to change")
+                Button { Task { await model.revise() } } label: {
+                    Group { if model.revising { Spinner(size: 12) } else { Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(t.onAccent) } }
+                        .frame(width: 30, height: 30).background(model.revising ? t.soft : t.accent, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain).pointerCursor().disabled(empty || model.revising).opacity(empty && !model.revising ? 0.5 : 1)
+                .help("Change it (↩)").accessibilityLabel("Change it")
+            }
+            .padding(.leading, 10).padding(.trailing, 5).padding(.vertical, 5)
+            .background(t.card, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+            if let said = model.said {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(said).font(.ui(size: TextSize.label)).textSelection(.enabled)
+                    HStack {
+                        Text("Not saved yet").font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
+                        Spacer()
+                        Button("Undo", action: model.undo).buttonStyle(SecondaryButton(height: 28))
+                    }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(t.selected, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }

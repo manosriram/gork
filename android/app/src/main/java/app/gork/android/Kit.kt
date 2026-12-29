@@ -41,20 +41,21 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.floor
 
-// ---- The pieces of the Today-first screens: colours, type, icons, faces and cards. Sizes are the design's, in dp. ----
+// ---- The pieces of the screens: colours, type, icons, faces and cards. Sizes are the design's, in dp. ----
 
 /** Colours Material has no slot for. */
-val ColorScheme.bar @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF0C0C0E) else Color(0xFFEEEEF0)
-val ColorScheme.selected @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF26262B) else Color(0xFFDFE0E5)
-val ColorScheme.link @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF5AA9FF) else Color(0xFF0A6CDB)
-val ColorScheme.okText @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) OK else Color(0xFF237032)
-val OK = Color(0xFF2F9E44)
-val ATTENTION = Color(0xFFD08A2E)
+val ColorScheme.link @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF8FC1F7) else Color(0xFF1F5FA8)
+val ColorScheme.okText @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF3CC9B8) else Color(0xFF0B6B5F)
+/** The ground of anything waiting on you. */
+val ColorScheme.warn @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF2E2812) else Color(0xFFFFF6D6)
+// Status, the same as on the Mac: on or done, needs you, failed.
+val OK = Color(0xFF0E9384)
+val ATTENTION = Color(0xFFFFC72E)
+val ON_ATTENTION = Color(0xFF2B2100)
 val FAILED = Color(0xFFE03131)
 
 /** DM Sans at a size and line height, its line centred like the design's. */
@@ -72,10 +73,9 @@ private fun stroke(d: String, width: Float) = ImageVector.Builder(defaultWidth =
 
 /** The design's line icons. */
 object Glyph {
-    val home = stroke("M4 11l8-7 8 7v9h-5v-6H9v6H4z", 1.8f)
     val chat = stroke("M4 5h16v11H10l-4 4v-4H4z", 1.8f)
-    val bot = stroke("M5 8h14v11H5zM12 4v4M9.5 13v.01M14.5 13v.01", 1.8f)
     val clock = stroke("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0M12 7.5V12l3 2", 1.8f)
+    val spark = stroke("M12 3.5c1 5.5 3 7.5 8.5 8.5-5.5 1-7.5 3-8.5 8.5-1-5.5-3-7.5-8.5-8.5 5.5-1 7.5-3 8.5-8.5z", 1.8f)
     val settings = stroke("M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", 1.8f)
     val back = stroke("M19 12H5M11 6l-6 6 6 6", 1.8f)
     val plus = stroke("M12 5v14M5 12h14", 1.8f)
@@ -181,10 +181,6 @@ fun daysFromToday(at: Long): Int {
     return java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(zone), java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()).toInt()
 }
 
-/** Today, the time ("2:00 AM"); tomorrow, "Tomorrow 2:00 AM"; further off, the day ("Dec 23"). */
-@Composable
-fun soon(at: Long): String = when (daysFromToday(at)) { in Int.MIN_VALUE..0 -> clock(at); 1 -> "Tomorrow ${clock(at)}"; else -> day(at) }
-
 /** "Today 6:00 PM", "Tomorrow 8:00 AM", "Mon 9:00 AM", or "Jan 1" past a week. */
 @Composable
 fun friendly(at: Long): String = when (val d = daysFromToday(at)) {
@@ -198,5 +194,3 @@ fun friendly(at: Long): String = when (val d = daysFromToday(at)) {
 /** For a list grouped by day: the time today and yesterday, the day before that. */
 @Composable
 fun stamp(at: Long): String = if (daysFromToday(at) >= -1) clock(at) else day(at)
-
-fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }

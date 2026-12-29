@@ -104,6 +104,13 @@ settings(key, value)
 
 ## 9. Screens (mac)
 
-Onboarding → Home (master chat) → Bots (grid) → Create bot → Bot chat → Tasks → Task run history → Activity/approvals → Payment approval sheet → Browser live view → Machines → Settings (models, theme, cards, connections).
+A dark rail with four pages, the same four the Android app has along its bottom:
+
+- **Jobs**: every chat as a job, grouped Needs you, Working, Done today, Yesterday, Earlier. `GET /api/conversations` gives each its `state`, a one-line `note`, the repeat that started it and its plan (`gorkd/src/jobs.ts`). Open one for its chat with the job sheet beside it: plan, money, files, skill, what it ran.
+- **Repeats**: scheduled tasks, set up from a sentence, each with how its last ten runs went (`recent`).
+- **Skills**: the bots, each with its form and "Change it by talking" (`POST /api/bots/:id/revise`, which saves nothing).
+- **Settings**: connections, looks, where Gork runs, what it remembers.
+
+Plus onboarding (phone), the quick bar and the browser live view (Mac).
 
 Designs: https://claude.ai/artifact/9LeyEh5zJ5yHkiS6RrqtAa

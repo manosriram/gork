@@ -232,7 +232,7 @@ class NeedsWidget : GlanceAppWidget() {
                         Column {
                             Text("All clear", style = text(W.ink, 18, true))
                             val done = s.doneToday.firstOrNull()
-                            Text(if (done != null) "Nothing is waiting on you. ${s.bots.firstOrNull { it.id == done.botId }?.name ?: "A bot"} finished “${done.title}”." else "Nothing is waiting on you.",
+                            Text(if (done != null) "Nothing is waiting on you. ${s.bots.firstOrNull { it.id == done.botId }?.name ?: "Gork"} finished “${done.title}”." else "Nothing is waiting on you.",
                                 style = text(W.muted, 13), maxLines = 2)
                         }
                     }
@@ -347,7 +347,7 @@ class TodayWidget : GlanceAppWidget() {
                 Column(GlanceModifier.fillMaxWidth().padding(top = 10.dp)) {
                     Text("DONE TODAY", style = text(W.muted, 11, true), modifier = GlanceModifier.padding(bottom = 4.dp))
                     val done = s.doneToday.firstOrNull()
-                    Text(if (done == null) "Nothing yet" else "${s.bots.firstOrNull { it.id == done.botId }?.name ?: "A bot"}: ${done.lastSummary ?: done.title}",
+                    Text(if (done == null) "Nothing yet" else "${s.bots.firstOrNull { it.id == done.botId }?.name ?: "Gork"}: ${done.lastSummary ?: done.title}",
                         style = text(W.muted, 14), maxLines = 1)
                 }
                 Spacer(GlanceModifier.defaultWeight())

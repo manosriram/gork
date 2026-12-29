@@ -21,7 +21,7 @@ final class ThemeTests: XCTestCase {
             var pairs = [p.bg, p.sidebar, p.card, p.soft, p.panel, p.selected].flatMap { ground in
                 [p.ink, p.muted, p.link, s.ok, s.attention, s.danger].map { ($0, ground) }
             }
-            pairs += [(p.ink, p.bubble), (p.muted, p.bubble), (p.ink, warn), (p.muted, warn), (s.attention, warn), ("#FFFFFF", p.accent)]
+            pairs += [(p.ink, warn), (p.muted, warn), (s.attention, warn), ("#FFFFFF", p.accent)]
             for (text, ground) in pairs { XCTAssertGreaterThan(contrast(text, ground), 4.5, "\(p.name) \(p.dark ? "dark" : "light"): \(text) on \(ground)") }
         }
     }

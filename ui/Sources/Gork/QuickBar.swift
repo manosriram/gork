@@ -207,7 +207,7 @@ final class QuickModel: ObservableObject {
                 // A new ask goes to the Quick chat with a fresh context; a follow-up or a picked chat keeps its own.
                 if let into { id = into } else { id = try await quickChat(for: bot) }
                 conversation = id
-                // Without a bot: Today's Running list is for handoffs and task runs, not quick asks.
+                // Without a bot: nothing needs to know whose it is.
                 root.helperLive[id] = .init(task: text, startedAt: Date(), quick: true)
                 defer { root.unfollow(live); root.helperLive[id] = nil } // before the saved reply loads, so it never shows twice
                 if openWhenReady { openInGork() }

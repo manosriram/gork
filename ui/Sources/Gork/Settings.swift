@@ -44,11 +44,10 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-/// The Mac's own Settings window: General, Server and Shortcuts as toolbar tabs, each a grouped form
-/// with the label on the left and its control on the right, as System Settings draws them.
-struct SettingsWindow: View {
+/// The half of Settings about Gork itself: how it looks, where it runs, its own instructions, what it remembers and the shortcuts.
+struct GorkSettings: View {
     @EnvironmentObject private var root: RootModel
-    @CurrentTheme private var t
+    @Environment(\.theme) private var t
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("lightTheme") private var lightTheme = "sky"
     @AppStorage("darkTheme") private var darkTheme = "sky"
@@ -56,77 +55,69 @@ struct SettingsWindow: View {
     @AppStorage("otherServer") private var otherServer = "" // the last address that wasn't this Mac
     @State private var remote = false // "Another computer" picked; the app moves only once an address is connected
     @State private var address = "" // as typed, until Connect
+    @State private var facts: [Fact]?
+    @State private var looking = false
 
     var body: some View {
-        TabView {
-            Form {
-                Picker("Appearance", selection: $appearance) {
-                    Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
-                }
-                .pickerStyle(.segmented).fixedSize()
+        VStack(alignment: .leading, spacing: 0) {
+            SettingRow("Appearance", "Follows your Mac on System") {
+                Segmented(options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], selected: $appearance)
+            }
+            VStack(alignment: .leading, spacing: 14) {
                 ThemePicker(title: "Light theme", dark: false, picked: $lightTheme)
                 ThemePicker(title: "Dark theme", dark: true, picked: $darkTheme)
-                if let gork = root.master {
-                    LabeledContent("Gork") {
-                        HStack(spacing: 10) {
-                            AvatarView(size: 44, idle: true)
-                            Button("Instructions, model and limits…") { root.edit(gork); NSApp.windows.first { $0.canBecomeMain && $0.title == "Gork" }?.makeKeyAndOrderFront(nil) }
-                        }
-                    }
+            }
+            .padding(.vertical, 12).hairline(t)
+            SettingRow("Runs on", remote ? "A Gork server on another computer" : "Built into this app. Keeps going when you quit it; after restarting your Mac, open Gork to start it again.") {
+                Segmented(options: [("here", "This Mac"), ("there", "Another computer")], selected: Binding { remote ? "there" : "here" } set: { place.wrappedValue = $0 == "there" })
+            }
+            if remote { addressBox }
+            SettingRow("Server", nil) { ServerStatus(url: serverURL) }
+            RemoteAccess().id(serverURL)
+            if let gork = root.master {
+                SettingRow("Gork itself", "Its instructions, model and how much it asks") {
+                    Button("Change") { root.edit(gork) }.buttonStyle(SecondaryButton(height: 30))
                 }
             }
-            .tabItem { Label("General", systemImage: "gearshape") }
-            Form {
-                Picker("Gork runs on", selection: place) {
-                    Text("This Mac").tag(false); Text("Another computer").tag(true)
+            if let facts {
+                SettingRow("What Gork remembers", facts.isEmpty ? "Nothing yet. Tell it something to keep in mind." : "\(facts.count) fact\(facts.count == 1 ? "" : "s"), kept for every chat") {
+                    Button("Look through") { looking = true }.buttonStyle(SecondaryButton(height: 30)).disabled(facts.isEmpty)
                 }
-                .pickerStyle(.segmented).fixedSize()
-                if remote {
-                    LabeledContent("Address") {
-                        HStack(spacing: 8) {
-                            TextField("", text: $address, prompt: Text("100.x.y.z:7777"))
-                                .labelsHidden().font(.code(size: TextSize.meta)).frame(width: 200)
-                                .onSubmit(connect)
-                            Button("Connect", action: connect)
-                                .disabled(API.serverAddress(address).map { $0 == serverURL || $0 == LocalServer.url } ?? true)
-                        }
-                    }
-                    if !address.isEmpty, API.serverAddress(address) == nil {
-                        Text("That isn't an address. Try the server's Tailscale address, like 100.101.102.103 or my-server:7777.")
-                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText)
-                    } else if serverURL == LocalServer.url {
-                        Text("Type the server's address and press Connect. Until then Gork stays on this Mac.")
-                            .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                    }
-                } else {
-                    Text("Built into this app. It keeps running when you quit Gork. After restarting your Mac, open Gork to start it again.")
-                        .font(.ui(size: TextSize.meta)).foregroundStyle(t.muted)
-                }
-                LabeledContent("Status") { ServerStatus(url: serverURL) }
-                RemoteAccess().id(serverURL)
             }
-            .tabItem { Label("Server", systemImage: "server.rack") }
-            .onAppear {
-                remote = serverURL != LocalServer.url
-                address = remote ? (API.serverAddress(serverURL) ?? serverURL) : otherServer
-            }
-            Form {
-                shortcut("Quick bar", "Opens the quick bar from any app", "⌥ Space")
-                shortcut("Quick bar", "The same, while Gork is in front", "⌘ K")
-                shortcut("New chat", "Asks Gork; type @ to choose a skill", "⌘ N")
-                shortcut("New incognito chat", "Not saved, and erased when you close it", "⇧ ⌘ N")
-                shortcut("Light or dark", "Switches between your two themes", "⇧ ⌘ L")
-                shortcut("Stop", "Stops the reply in the open chat", "Esc")
-            }
-            .tabItem { Label("Shortcuts", systemImage: "command") }
+            Text("Shortcuts").font(.ui(size: TextSize.subhead, weight: .semibold)).padding(.top, 28).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+            shortcut("Quick bar", "From any app", "⌥ Space")
+            shortcut("Quick bar", "While Gork is in front", "⌘ K")
+            shortcut("New job", "Type @ to choose a skill", "⌘ N")
+            shortcut("New incognito chat", "Not saved, and erased when you close it", "⇧ ⌘ N")
+            shortcut("Light or dark", "Switches between your two themes", "⇧ ⌘ L")
+            shortcut("Stop", "Stops the job that's open", "Esc")
         }
-        .formStyle(.grouped)
-        .font(.ui(size: TextSize.label)) // the app's font, like every other page
-        .scrollDisabled(true)
-        .frame(width: 540)
-        .fixedSize(horizontal: false, vertical: true)
-        .tint(t.accent)
-        .environment(\.theme, t)
+        .onAppear {
+            remote = serverURL != LocalServer.url
+            address = remote ? (API.serverAddress(serverURL) ?? serverURL) : otherServer
+        }
+        .task(id: serverURL) { facts = try? await API.get("api/memory") }
+        .sheet(isPresented: $looking) { FactsSheet(facts: Binding { facts ?? [] } set: { facts = $0 }).environment(\.theme, t) }
+    }
+
+    /// The other computer's address, typed and then connected to.
+    private var addressBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("", text: $address, prompt: Text("100.x.y.z:7777").foregroundStyle(t.muted))
+                    .font(.code(size: TextSize.meta)).boxed().accessibilityLabel("Address")
+                    .onSubmit(connect)
+                Button("Connect", action: connect).buttonStyle(PrimaryButton(height: 30))
+                    .disabled(API.serverAddress(address).map { $0 == serverURL || $0 == LocalServer.url } ?? true)
+            }
+            if !address.isEmpty, API.serverAddress(address) == nil {
+                Text("That isn't an address. Try the server's Tailscale address, like 100.101.102.103 or my-server:7777.").foregroundStyle(t.dangerText)
+            } else if serverURL == LocalServer.url {
+                Text("Type the server's address and press Connect. Until then Gork stays on this Mac.").foregroundStyle(t.muted)
+            }
+        }
+        .font(.ui(size: TextSize.meta))
+        .padding(.vertical, 12).hairline(t)
     }
 
     /// "This Mac" switches back at once. "Another computer" reconnects to the last one, or waits for an address.
@@ -151,18 +142,86 @@ struct SettingsWindow: View {
     }
 
     private func shortcut(_ name: String, _ what: String, _ keys: String) -> some View {
-        LabeledContent {
+        SettingRow(name, what) {
             Text(keys).font(.ui(size: TextSize.meta, weight: .medium))
                 .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
-        } label: {
-            Text(name)
-            Text(what)
+                .background(t.selected, in: RoundedRectangle(cornerRadius: 5))
         }
     }
 }
 
-/// The themes for one mode as small windows: sidebar, page, a line of text and a button, in each theme's own colours.
+/// One line of Settings: what it is, a word on it, and its control on the right.
+struct SettingRow<C: View>: View {
+    @Environment(\.theme) private var t
+    let title: String
+    let detail: String?
+    let control: C
+    init(_ title: String, _ detail: String?, @ViewBuilder control: () -> C) { self.title = title; self.detail = detail; self.control = control() }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.ui(size: TextSize.label, weight: .semibold))
+                if let detail { Text(detail).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control.fixedSize()
+        }
+        .padding(.vertical, 8).frame(minHeight: 60)
+        .hairline(t)
+    }
+}
+
+extension View {
+    func hairline(_ t: Theme) -> some View { overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) } }
+}
+
+/// A fact Gork keeps in mind in every chat.
+struct Fact: Decodable, Identifiable { let id: Int; let text: String }
+
+/// Everything Gork remembers, each with a way to forget it.
+private struct FactsSheet: View {
+    @Environment(\.theme) private var t
+    @Environment(\.dismiss) private var dismiss
+    @Binding var facts: [Fact]
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What Gork remembers").font(.ui(size: TextSize.heading, weight: .semibold))
+            if let error { Text(error).font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText) }
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(facts) { f in
+                        HStack(spacing: 12) {
+                            Text(f.text).font(.ui(size: TextSize.label)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Forget") { forget(f) }.buttonStyle(SecondaryButton(height: 28)).fixedSize().accessibilityLabel("Forget: \(f.text)")
+                        }
+                        .padding(.vertical, 10).hairline(t)
+                    }
+                    if facts.isEmpty { Text("Nothing now.").font(.ui(size: TextSize.label)).foregroundStyle(t.muted).padding(.vertical, 20) }
+                }
+            }
+            .thinScrollbar()
+            HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(PrimaryButton(height: 32)).keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 560, height: 480)
+        .foregroundStyle(t.ink).background(t.bg)
+        .onExitCommand { dismiss() }
+    }
+
+    private func forget(_ f: Fact) {
+        Task {
+            do {
+                let _: [String: Bool] = try await API.send("DELETE", "api/memory/\(f.id)")
+                facts.removeAll { $0.id == f.id }
+                error = nil
+            } catch { self.error = "Couldn't forget that: \(error.localizedDescription)" }
+        }
+    }
+}
+
+/// The themes for one mode as small windows: the list, page, a line of text and a button, in each theme's own colours.
 private struct ThemePicker: View {
     @Environment(\.theme) private var t
     let title: String
@@ -172,8 +231,8 @@ private struct ThemePicker: View {
     var body: some View {
         let current = Palette.named(picked, dark: dark).id
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-            HStack(spacing: 8) {
+            Text(title).font(.ui(size: TextSize.label, weight: .semibold))
+            HStack(spacing: 4) {
                 ForEach(Palette.choices(dark: dark)) { p in
                     let on = p.id == current
                     Button { picked = p.id } label: {
@@ -244,16 +303,10 @@ private struct RemoteAccess: View {
 
     var body: some View {
         // No switch: gorkd turns this on by itself when Tailscale is running.
-        LabeledContent {
-            Circle().fill(info?.enabled == true ? Theme.ok : t.muted).frame(width: 7, height: 7)
-        } label: {
-            Text("Remote access")
-            if let info, info.enabled, let url = info.url {
-                Text("Reachable over your tailnet at \(url)").textSelection(.enabled)
-            } else {
-                Text(info == nil ? "Checking…" : "Only this computer. Start Tailscale to reach it from your phone.")
-            }
+        SettingRow("Remote access", info.map { i in i.enabled ? "Reachable over your tailnet at \(i.url ?? "")" : "Only this computer. Start Tailscale to reach it from your phone." } ?? "Checking…") {
+            Circle().fill(info?.enabled == true ? Theme.ok : t.muted).frame(width: 9, height: 9).accessibilityHidden(true)
         }
+        .textSelection(.enabled)
         .task {
             while !Task.isCancelled {
                 info = try? await API.get("api/remote")
@@ -301,7 +354,7 @@ private func modelSource(_ model: String, fallback: String) -> String {
     return fallback
 }
 
-/// The AI model Gork and its skills think with (gorkd's settings). Shown in Integrations.
+/// The AI model Gork and its skills think with (gorkd's settings). Shown in Settings.
 struct BrainSettings: View {
     @Environment(\.theme) private var t
     @StateObject private var m = SettingsModel()
@@ -446,7 +499,7 @@ struct AgentCLIs: View {
     }
 }
 
-/// A titled card, the building block of Settings and Integrations.
+/// A titled card, the building block of what Settings opens.
 struct SettingsSection<C: View>: View {
     @Environment(\.theme) private var t
     let title: String

@@ -2,7 +2,7 @@ import AppKit
 import Network
 import SwiftUI
 
-// MARK: - Google (Integrations › Google): OAuth client + connected accounts for Calendar and Drive
+// MARK: - Google (Settings › Google): OAuth client + connected accounts for Calendar and Drive
 
 private struct GoogleState: Codable {
     struct Account: Codable, Hashable, Identifiable { let email: String; var needs_reconnect: Bool? = nil; var drive: Bool? = nil; var storage: String? = nil; var id: String { email } }

@@ -43,7 +43,7 @@ fun WelcomeScreen(next: () -> Unit) {
         subtitle = "Your own team of helpers. They read your mail, keep your calendar, book things and remind you, and they live on your computer, not someone else's cloud.",
         button = "Get started", onButton = next,
     ) {
-        Feature(Icons.Outlined.Forum, "Chat with Gork and your bots", "Ask for anything; Gork hands it to the right helper.")
+        Feature(Icons.Outlined.Forum, "Give Gork jobs", "Ask for anything; Gork hands it to the right helper.")
         Feature(Icons.Outlined.Fingerprint, "You stay in charge", "Anything that pays, sends or deletes waits for your fingerprint.")
         Feature(Icons.Outlined.Notifications, "Updates on your phone", "Reminders, finished tasks and requests come in as notifications.")
     }
@@ -89,7 +89,7 @@ fun PermissionsScreen(done: () -> Unit) {
     OnboardingPage(
         step = 3,
         title = "Let Gork help on this phone",
-        subtitle = "Turn on what you want your bots to use. Each one is optional and you can change it later in Settings.",
+        subtitle = "Turn on what you want Gork to use. Each one is optional and you can change it later in Settings.",
         button = "Continue", onButton = done, secondary = "Not now", onSecondary = done,
     ) { PermissionList() }
 }

@@ -3,6 +3,7 @@ import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { endProgress, jobOf, noteProgress } from "./jobs";
 import { runTurn, sessionId } from "./agent";
 import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Db } from "./db";
@@ -36,7 +37,7 @@ function getApiKey(): Promise<string | null> {
 
 async function modelConfig(db: Db, botModel: string | null): Promise<ModelConfig> {
   const apiKey = await getApiKey();
-  if (!apiKey) throw new Error("No API key set. Add one in Integrations › AI model.");
+  if (!apiKey) throw new Error("No API key set. Add one in Settings › AI model.");
   const p = provider(db.getSetting("provider"));
   let model = botModel ?? db.getSetting("model") ?? p.defaultModel;
   if (isAgentModel(model)) model = p.defaultModel; // titles, drafts and summaries: an agent CLI's model isn't on the API
@@ -57,6 +58,10 @@ const TITLE_PROMPT = `Name this chat from the user's first message: 2 to 4 words
 const DRAFT_PROMPT = `You design a skill for a personal assistant from the user's one-line idea. Answer with one JSON object and nothing else:
 {"name": short friendly name, 1 to 3 words, "persona": 3 to 5 short sentences in the second person starting "You are <name>.", saying what it does, how it works (what to check, what to ask, what to do on its own) and how it answers, "use_for": what it's for in 3 to 6 plain words ("Flights, stays and trip prices"), "icon": the closest of ${JSON.stringify(ICONS)}, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying)}.
 Pick only skills the idea needs (files is the home file server, google is Google Drive, Docs and Sheets). Don't invent tools or accounts.`;
+
+const REVISE_PROMPT = `You edit one skill of a personal assistant the way its user asks. You get the skill as JSON and the change they want. Answer with one JSON object and nothing else:
+{"persona": the whole instructions with the change worked in, "use_for": what it's for in 3 to 6 plain words, "skills": the ones it needs from ${JSON.stringify(SKILLS)}, "autonomy": "ask" (checks before every action), "balanced" (asks before anything big) or "auto" (just does it, asks before paying), "said": one short sentence to the user saying what you changed}.
+Change only what they ask for: every other instruction stays word for word, and so do the fields the change doesn't touch. Don't invent tools or accounts. If it can't be done by editing the skill, change nothing and say why in "said".`;
 
 /** The first JSON object in a model's answer (it may wrap it in a code fence or a sentence), or null. */
 export function firstJson(text: string): Record<string, unknown> | null {
@@ -105,13 +110,14 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
     const stop = new AbortController();
     running.set(conversationId, stop);
     const send = (e: any) => {
+      noteProgress(conversationId, e);
       if (e.delta !== undefined || e.rewind !== undefined || e.step) events.emit({ type: "task_progress", conversation_id: conversationId, delta: e.delta, rewind: e.rewind, step: e.step });
     };
     try {
       const r = await runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId, send, signal: stop.signal, scheduled: true });
       return { text: r.message?.content ?? "", error: r.error, stopped: stop.signal.aborted };
     } finally {
-      if (running.get(conversationId) === stop) running.delete(conversationId);
+      if (running.get(conversationId) === stop) { running.delete(conversationId); endProgress(conversationId); }
     }
   });
   if (opts.scheduler !== false) scheduler.start();
@@ -203,6 +209,36 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
         },
       },
 
+      // "Change it by talking": the skill as it's being edited, with a change in plain words worked in. Not saved here.
+      "/api/bots/:id/revise": {
+        POST: async (req) => {
+          const bot = db.bot(req.params.id);
+          if (!bot) return bad("Unknown bot", 404);
+          const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+          const ask = typeof b?.ask === "string" ? b.ask.trim().slice(0, 1000) : "";
+          if (!ask) return bad("Say what to change");
+          const text = (k: string, max: number) => (typeof b![k] === "string" ? (b![k] as string).trim().slice(0, max) : undefined);
+          const known = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is (typeof SKILLS)[number] => (SKILLS as readonly unknown[]).includes(x)))] : undefined);
+          const now = { name: text("name", 80) || bot.name, persona: text("persona", 4000) || bot.persona, use_for: text("use_for", 120) ?? bot.use_for, skills: known(b!.skills) ?? bot.skills, autonomy: (AUTONOMY as readonly unknown[]).includes(b!.autonomy) ? (b!.autonomy as string) : bot.autonomy };
+          let out = "";
+          try {
+            const cfg = { ...(await modelConfig(db, null)), session: sessionId(db, "describe") }; // OpenCode Go refuses calls without one
+            const msgs = [{ role: "system" as const, content: REVISE_PROMPT }, { role: "user" as const, content: `Skill:\n${JSON.stringify(now)}\n\nChange: ${ask}` }];
+            for await (const e of chat(cfg, msgs, undefined, req.signal)) if ("text" in e) out += e.text;
+          } catch (e) {
+            return bad((e as Error).message, 502);
+          }
+          const d = firstJson(out);
+          const str = (k: string, max: number) => (typeof d?.[k] === "string" ? (d[k] as string).trim().slice(0, max) : "");
+          if (!str("persona", 4000)) return bad("The change didn't come through; try again", 502);
+          const skills = bot.is_master ? now.skills : known(d!.skills) ?? now.skills; // Gork has every tool
+          return json({
+            persona: str("persona", 4000), use_for: str("use_for", 120) || now.use_for, skills: skills.filter((s) => s !== "payments" || skills.includes("browser")),
+            autonomy: (AUTONOMY as readonly unknown[]).includes(d!.autonomy) ? d!.autonomy : now.autonomy, said: str("said", 300) || "Changed.",
+          });
+        },
+      },
+
       "/api/bots/:id": {
         GET: (req) => {
           const bot = db.bot(req.params.id);
@@ -246,7 +282,8 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
       "/api/conversations": {
         GET: (req) => {
           const p = new URL(req.url).searchParams;
-          return json(db.recentConversations(Math.min(Math.max(Number(p.get("limit")) || 20, 1), 1000), { q: p.get("q")?.trim() || undefined, bot: p.get("bot") || undefined }));
+          const list = db.recentConversations(Math.min(Math.max(Number(p.get("limit")) || 20, 1), 1000), { q: p.get("q")?.trim() || undefined, bot: p.get("bot") || undefined });
+          return json(list.map((c) => ({ ...c, ...jobOf(db, c) })));
         },
       },
 
@@ -274,7 +311,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           const bot = db.bot(convo.bot_id)!;
           // OpenCode Go's key is needed only when gorkd calls its API itself: agent CLIs bring their own sign-in.
           const chosen = convo.incognito ? INCOGNITO_MODEL : bot.model ?? db.getSetting("model") ?? provider(db.getSetting("provider")).defaultModel;
-          if (!(await engineFor(db, chosen, !!convo.incognito)) && !(await getApiKey())) return bad("No API key set. Add one in Integrations › AI model.", 412);
+          if (!(await engineFor(db, chosen, !!convo.incognito)) && !(await getApiKey())) return bad("No API key set. Add one in Settings › AI model.", 412);
           if (!bot.enabled) return bad(`The ${bot.name} skill is turned off. Turn it on in Skills to keep using this chat.`, 409);
           const refs = files.map((f: any) => ({ name: String(f.name).slice(0, 200), url: f.url, size: fileAt(f.url)!.size }));
           // The quick bar's first ask: the model's context starts here. Earlier messages stay in the chat, out of the prompt;
@@ -304,6 +341,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           trace.mark("accepted"); // key checked, user message saved
           let shown = false; // first thing the user sees: text, a step or a hand-off card
           const send = (obj: any) => {
+            noteProgress(id, obj);
             if (!shown && (obj.delta || obj.step || obj.delegate)) (shown = true), trace.mark("first_visible", { kind: obj.delta ? "delta" : obj.step ? "step" : "delegate" });
             write(`data: ${JSON.stringify(obj)}\n\n`);
           };
@@ -320,11 +358,16 @@ export function createServer(db: Db, opts: { hostname: string; port: number; cha
           running.get(id)?.abort(); // a new message replaces a reply still running
           const stop = new AbortController();
           running.set(id, stop);
+          endProgress(id); // what the reply it replaces was doing
+          // The other apps' job lists move it to Working now, and out of it when it ends.
+          const changed = () => { if (!convo.incognito) events.emit({ type: "chats_changed" }); };
+          changed();
           runTurn({ db, chat, cfgFor: (b) => modelConfig(db, b.model), bot, conversationId: id, send, signal: stop.signal, trace })
             .catch((e) => send({ error: (e as Error).message }))
             .finally(() => {
               trace.end();
-              if (running.get(id) === stop) running.delete(id);
+              if (running.get(id) === stop) { running.delete(id); endProgress(id); }
+              changed();
               clearInterval(heartbeat);
               if (open) {
                 open = false;

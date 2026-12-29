@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Brand logos for the Integrations cards: Simple Icons 16.41.0 (simpleicons.org, CC0), one path each, drawn in the text colour like the other cards' icons.
+// Brand logos for the Settings' connections: Simple Icons 16.41.0 (simpleicons.org, CC0), one path each, drawn in the text colour like the other cards' icons.
 enum BrandLogo {
     private static let svgs: [String: String] = [
         // The AI model: ours, not a brand. A large sparkle with a small one, curved in towards each centre.

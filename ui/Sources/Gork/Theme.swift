@@ -5,22 +5,22 @@ import SwiftUI
 struct Palette: Identifiable {
     let id, name: String
     let dark: Bool
-    let bg, sidebar, line, card, soft, panel, ink, muted, accent, selected, bubble, link: String
+    let bg, sidebar, line, card, soft, panel, ink, muted, accent, selected, link: String
 
     /// Sky first in each mode: Gork's own blue, and what an unknown name falls back to.
     static let all = [
-        Palette(id: "sky", name: "Sky", dark: false, bg: "#F6FAFF", sidebar: "#E0EEFD", line: "#CFDFF0", card: "#FFFFFF", soft: "#EBF3FC", panel: "#EFF6FE", ink: "#122033", muted: "#4E6078", accent: "#1F5FA8", selected: "#D9E8F9", bubble: "#C6DFFA", link: "#1F5FA8"),
-        Palette(id: "linen", name: "Linen", dark: false, bg: "#FCF9F5", sidebar: "#F4EBDE", line: "#E6DBCC", card: "#FFFDFB", soft: "#F6F1E9", panel: "#F9F4EE", ink: "#281E0C", muted: "#6A5C48", accent: "#855030", selected: "#EFE5D6", bubble: "#EADAC2", link: "#855030"),
-        Palette(id: "sage", name: "Sage", dark: false, bg: "#F7FBF7", sidebar: "#E4F0E4", line: "#D4E1D4", card: "#FCFEFC", soft: "#EDF4ED", panel: "#F1F7F1", ink: "#152416", muted: "#526452", accent: "#436A44", selected: "#DDEADD", bubble: "#CEE3CD", link: "#436A44"),
-        Palette(id: "lavender", name: "Lavender", dark: false, bg: "#FAF9FE", sidebar: "#EDEAF9", line: "#DEDAEB", card: "#FEFEFE", soft: "#F2F1F9", panel: "#F5F4FC", ink: "#211C2E", muted: "#605B71", accent: "#624EA1", selected: "#E7E4F4", bubble: "#DDD8F2", link: "#624EA1"),
-        Palette(id: "rose", name: "Rose", dark: false, bg: "#FDF8F9", sidebar: "#F7E8EB", line: "#E9D8DB", card: "#FFFDFE", soft: "#F8EFF1", panel: "#FBF3F4", ink: "#2B1A1E", muted: "#6E585C", accent: "#923D5F", selected: "#F2E1E4", bubble: "#EED4D9", link: "#923D5F"),
-        Palette(id: "mist", name: "Mist", dark: false, bg: "#F8FAFB", sidebar: "#E8EDF0", line: "#D8DEE2", card: "#FFFFFF", soft: "#F0F2F4", panel: "#F3F5F7", ink: "#1B2025", muted: "#596065", accent: "#486376", selected: "#E2E7EB", bubble: "#D5DDE4", link: "#486376"),
-        Palette(id: "sky", name: "Sky", dark: true, bg: "#10151C", sidebar: "#0B1017", line: "#253140", card: "#17202B", soft: "#1E2937", panel: "#131A23", ink: "#F0F5FB", muted: "#9AA9BC", accent: "#2A6FC2", selected: "#243347", bubble: "#1D3B5E", link: "#7DB8F7"),
-        Palette(id: "midnight", name: "Midnight", dark: true, bg: "#12141E", sidebar: "#0D0F19", line: "#2B2E45", card: "#1B1E2F", soft: "#23263B", panel: "#161826", ink: "#F2F4FD", muted: "#A0A6C2", accent: "#5B63C4", selected: "#2B2F4D", bubble: "#2F3369", link: "#A0ACFE"),
-        Palette(id: "forest", name: "Forest", dark: true, bg: "#101713", sidebar: "#0B120E", line: "#25342C", card: "#17221C", soft: "#1E2C24", panel: "#131C17", ink: "#F0F6F3", muted: "#9AADA2", accent: "#467E56", selected: "#23372C", bubble: "#1B432F", link: "#93C09E"),
-        Palette(id: "plum", name: "Plum", dark: true, bg: "#181218", sidebar: "#130D13", line: "#382B38", card: "#251C25", soft: "#2F2430", panel: "#1E171E", ink: "#F8F3F8", muted: "#B1A2B2", accent: "#8C579C", selected: "#3C2C3D", bubble: "#4B2E4C", link: "#CDA0DB"),
-        Palette(id: "cocoa", name: "Cocoa", dark: true, bg: "#191310", sidebar: "#140F0B", line: "#392D26", card: "#261D18", soft: "#30261F", panel: "#1F1814", ink: "#F8F3F1", muted: "#B3A49B", accent: "#9B5E3A", selected: "#3D2F25", bubble: "#4D3322", link: "#DCA688"),
-        Palette(id: "graphite", name: "Graphite", dark: true, bg: "#141516", sidebar: "#0F1011", line: "#2F3032", card: "#1E1F21", soft: "#27282A", panel: "#19191B", ink: "#F4F4F5", muted: "#A6A7AA", accent: "#59728C", selected: "#313235", bubble: "#373A3E", link: "#A1B6CC"),
+        Palette(id: "sky", name: "Sky", dark: false, bg: "#F6FAFF", sidebar: "#E0EEFD", line: "#CFDFF0", card: "#FFFFFF", soft: "#EBF3FC", panel: "#EFF6FE", ink: "#122033", muted: "#4E6078", accent: "#1F5FA8", selected: "#D9E8F9", link: "#1F5FA8"),
+        Palette(id: "linen", name: "Linen", dark: false, bg: "#FCF9F5", sidebar: "#F4EBDE", line: "#E6DBCC", card: "#FFFDFB", soft: "#F6F1E9", panel: "#F9F4EE", ink: "#281E0C", muted: "#6A5C48", accent: "#855030", selected: "#EFE5D6", link: "#855030"),
+        Palette(id: "sage", name: "Sage", dark: false, bg: "#F7FBF7", sidebar: "#E4F0E4", line: "#D4E1D4", card: "#FCFEFC", soft: "#EDF4ED", panel: "#F1F7F1", ink: "#152416", muted: "#526452", accent: "#436A44", selected: "#DDEADD", link: "#436A44"),
+        Palette(id: "lavender", name: "Lavender", dark: false, bg: "#FAF9FE", sidebar: "#EDEAF9", line: "#DEDAEB", card: "#FEFEFE", soft: "#F2F1F9", panel: "#F5F4FC", ink: "#211C2E", muted: "#605B71", accent: "#624EA1", selected: "#E7E4F4", link: "#624EA1"),
+        Palette(id: "rose", name: "Rose", dark: false, bg: "#FDF8F9", sidebar: "#F7E8EB", line: "#E9D8DB", card: "#FFFDFE", soft: "#F8EFF1", panel: "#FBF3F4", ink: "#2B1A1E", muted: "#6E585C", accent: "#923D5F", selected: "#F2E1E4", link: "#923D5F"),
+        Palette(id: "mist", name: "Mist", dark: false, bg: "#F8FAFB", sidebar: "#E8EDF0", line: "#D8DEE2", card: "#FFFFFF", soft: "#F0F2F4", panel: "#F3F5F7", ink: "#1B2025", muted: "#596065", accent: "#486376", selected: "#E2E7EB", link: "#486376"),
+        Palette(id: "sky", name: "Sky", dark: true, bg: "#10151C", sidebar: "#0B1017", line: "#253140", card: "#17202B", soft: "#1E2937", panel: "#131A23", ink: "#F0F5FB", muted: "#9AA9BC", accent: "#2A6FC2", selected: "#243347", link: "#7DB8F7"),
+        Palette(id: "midnight", name: "Midnight", dark: true, bg: "#12141E", sidebar: "#0D0F19", line: "#2B2E45", card: "#1B1E2F", soft: "#23263B", panel: "#161826", ink: "#F2F4FD", muted: "#A0A6C2", accent: "#5B63C4", selected: "#2B2F4D", link: "#A0ACFE"),
+        Palette(id: "forest", name: "Forest", dark: true, bg: "#101713", sidebar: "#0B120E", line: "#25342C", card: "#17221C", soft: "#1E2C24", panel: "#131C17", ink: "#F0F6F3", muted: "#9AADA2", accent: "#467E56", selected: "#23372C", link: "#93C09E"),
+        Palette(id: "plum", name: "Plum", dark: true, bg: "#181218", sidebar: "#130D13", line: "#382B38", card: "#251C25", soft: "#2F2430", panel: "#1E171E", ink: "#F8F3F8", muted: "#B1A2B2", accent: "#8C579C", selected: "#3C2C3D", link: "#CDA0DB"),
+        Palette(id: "cocoa", name: "Cocoa", dark: true, bg: "#191310", sidebar: "#140F0B", line: "#392D26", card: "#261D18", soft: "#30261F", panel: "#1F1814", ink: "#F8F3F1", muted: "#B3A49B", accent: "#9B5E3A", selected: "#3D2F25", link: "#DCA688"),
+        Palette(id: "graphite", name: "Graphite", dark: true, bg: "#141516", sidebar: "#0F1011", line: "#2F3032", card: "#1E1F21", soft: "#27282A", panel: "#19191B", ink: "#F4F4F5", muted: "#A6A7AA", accent: "#59728C", selected: "#313235", link: "#A1B6CC"),
     ]
     static func choices(dark: Bool) -> [Palette] { all.filter { $0.dark == dark } }
     static func named(_ id: String, dark: Bool) -> Palette { let c = choices(dark: dark); return c.first { $0.id == id } ?? c[0] }
@@ -38,7 +38,7 @@ struct CurrentTheme: DynamicProperty {
 /// The colours the app draws with. Skills bring their own (SkillLook); in every theme yellow means "needs you"
 /// and teal-green "on, running or done".
 struct Theme {
-    let bg, sidebar, line, card, soft, ink, muted, accent, warn, selected, bubble: Color
+    let bg, sidebar, line, card, soft, ink, muted, accent, warn, selected: Color
     /// The accent as text. In dark mode it's a lighter shade: the button colour is too dim on a dark card.
     let link: Color
     let isDark: Bool
@@ -47,10 +47,10 @@ struct Theme {
         isDark = p.dark
         bg = Color(hex: p.bg); sidebar = Color(hex: p.sidebar); line = Color(hex: p.line); card = Color(hex: p.card)
         soft = Color(hex: p.soft); ink = Color(hex: p.ink); muted = Color(hex: p.muted)
-        accent = Color(hex: p.accent); selected = Color(hex: p.selected); bubble = Color(hex: p.bubble); link = Color(hex: p.link)
+        accent = Color(hex: p.accent); selected = Color(hex: p.selected); link = Color(hex: p.link)
         warn = Color(hex: Self.warnHex(p.dark))
     }
-    static func warnHex(_ dark: Bool) -> String { dark ? "#2E2812" : "#FFF8E3" }
+    static func warnHex(_ dark: Bool) -> String { dark ? "#2E2812" : "#FFF6D6" }
 
     /// Status colours, the same in both modes: running/connected/on, needs you (approvals, warnings), failed/destructive.
     static let ok = Color(hex: "#0E9384"), attention = Color(hex: "#E0A100"), danger = Color(hex: "#E03131")
@@ -60,6 +60,9 @@ struct Theme {
     var okText: Color { Color(hex: Self.textHex(isDark).ok) }
     var attentionText: Color { Color(hex: Self.textHex(isDark).attention) }
     var dangerText: Color { Color(hex: Self.textHex(isDark).danger) }
+
+    /// The row you're on, in the list beside the rail: white on the theme's tint, a lighter shade of it in the dark.
+    var picked: Color { isDark ? selected : card }
 
     /// Text on top of the accent colour: white on every theme's accent passes 4.5:1.
     var onAccent: Color { .white }

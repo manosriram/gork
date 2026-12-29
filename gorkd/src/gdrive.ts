@@ -35,7 +35,7 @@ export function gdriveGuide(db: Db): string | undefined {
   if (!on.length && !off.length) return;
   return [
     on.length ? `Google Drive accounts: ${on.join(", ")}. "Google Drive", "my Drive", Docs, Sheets and Slides mean the gdrive_* tools; the drive tool, if you have it, is the home file server. When it's unclear which one a file is on, look in both if you can.` : "",
-    off.length ? `Google Drive isn't allowed yet for ${off.join(", ")}: if the user wants it, tell them to click Connect Google again in Integrations › Google on the Mac and tick the Drive box.` : "",
+    off.length ? `Google Drive isn't allowed yet for ${off.join(", ")}: if the user wants it, tell them to click Connect Google again in Settings › Google on the Mac and tick the Drive box.` : "",
   ].filter(Boolean).join("\n");
 }
 
@@ -80,7 +80,7 @@ export const isGdriveTool = (name: string) => name.startsWith("gdrive_");
 function refused(db: Db, email: string, error: string) {
   if (!/insufficient.*scope/i.test(error)) return new Error(`Google Drive: ${error}`);
   driveDenied(db, email);
-  return new Error(`${email} didn't allow Google Drive. The user needs to click Connect Google again in Integrations › Google on the Mac and tick the Drive box.`);
+  return new Error(`${email} didn't allow Google Drive. The user needs to click Connect Google again in Settings › Google on the Mac and tick the Drive box.`);
 }
 
 // Google counts storage in 1024s: a free account's "15 GB" is 15 × 1024³ bytes.

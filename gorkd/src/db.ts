@@ -259,6 +259,7 @@ export function openDb(path: string, { starters = false } = {}) {
   addColumn("conversations", "incognito", "INTEGER NOT NULL DEFAULT 0"); // off the lists and out of search; erased when closed or left idle
   addColumn("conversations", "parent_id", "INTEGER"); // set on helper chats delegated from another chat
   db.run("CREATE INDEX IF NOT EXISTS conversations_parent ON conversations(parent_id)");
+  db.run("CREATE INDEX IF NOT EXISTS task_runs_conv ON task_runs(conversation_id)");
   // Backfill parent_id once for delegated helper chats created before this column existed.
   db.run(`UPDATE conversations SET parent_id = (
     SELECT m.conversation_id FROM messages m, json_each(m.meta, '$.delegations') d
@@ -347,6 +348,13 @@ export function openDb(path: string, { starters = false } = {}) {
     /** A bot's chats, the one with the latest message first: opening a bot shows that one, so it's where work is going on. */
     conversations: (botId: string) =>
       db.query("SELECT * FROM conversations c WHERE bot_id = ? AND incognito = 0 ORDER BY coalesce((SELECT max(id) FROM messages WHERE conversation_id = c.id), 0) DESC, id DESC").all(botId) as Conversation[],
+    /** How a chat stands, for the apps' job lists: its last message, and the task run it belongs to (null when it was asked for). */
+    chatEnd: (id: number) => {
+      const last = db.query("SELECT role, substr(content, 1, 2000) AS content, json_extract(meta, '$.stopped') AS stopped FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1").get(id) as { role: string; content: string; stopped: number | null } | null;
+      // A reminder's run points at the chat it was set in, which isn't its own.
+      const run = db.query("SELECT r.status, r.outcome, r.summary, t.id AS task_id, t.title FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.conversation_id = ? AND t.action = 'run' ORDER BY r.id DESC LIMIT 1").get(id) as { status: string; outcome: string | null; summary: string; task_id: number; title: string } | null;
+      return { last, run };
+    },
     /** Every bot's chats, the ones with the latest message first, and when that was: the apps' recent chats.
      *  A chat Gork handed work to is left out: it shows as one of its parent's helpers instead (bot, chat and title).
      *  q keeps chats whose title or messages hold it; bot keeps that bot's chats and the ones it helped with. */

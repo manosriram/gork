@@ -85,19 +85,23 @@ object Api {
 // ---- What the app shows, read from gorkd's JSON ----
 
 data class Bot(val id: String, val name: String, val isMaster: Boolean, val skills: List<String> = emptyList(),
-               val persona: String = "", val autonomy: String = "auto", val color: String = "", val icon: String = "") {
+               val persona: String = "", val autonomy: String = "auto", val color: String = "", val icon: String = "",
+               val useFor: String = "", val enabled: Boolean = true) {
     companion object {
         fun of(j: JSONObject) = Bot(j.getString("id"), j.getString("name"), j.optInt("is_master") == 1,
-            j.optJSONArray("skills")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), j.optString("persona"), j.optString("autonomy", "auto"), j.optString("color"), j.optString("icon"))
+            j.optJSONArray("skills")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), j.optString("persona"), j.optString("autonomy", "auto"), j.optString("color"), j.optString("icon"),
+            j.optString("use_for"), j.optBoolean("enabled", true))
     }
 }
 
 /** [lastAt]: when its latest message came (only in the list of every bot's chats). */
-/** [helpers]: the chats Gork handed work to from this one (recent chats only). */
-data class Conversation(val id: Int, val title: String, val createdAt: String, val botId: String = "", val lastAt: Long? = null, val helpers: List<Helper> = emptyList()) {
+/** [helpers]: the chats Gork handed work to from this one (recent chats only).
+ *  [state] and [note]: how it stands (waiting, working, done, failed) and one line on it, for the Jobs list; "done" and none from a gorkd that doesn't say. */
+data class Conversation(val id: Int, val title: String, val createdAt: String, val botId: String = "", val lastAt: Long? = null, val helpers: List<Helper> = emptyList(),
+                        val state: String = "done", val note: String = "") {
     companion object {
         fun of(j: JSONObject) = Conversation(j.getInt("id"), j.optString("title", "New chat"), j.optString("created_at"), j.optString("bot_id"), utc(j.optString("last_at").ifEmpty { j.optString("created_at") }),
-            j.optJSONArray("helpers").list(Helper::of))
+            j.optJSONArray("helpers").list(Helper::of), j.optString("state", "done"), j.optString("note"))
     }
 }
 
@@ -118,6 +122,11 @@ data class PlanStep(val title: String, val status: String) {
     companion object { fun of(j: JSONObject) = PlanStep(j.optString("title"), j.optString("status", "pending")) }
 }
 
+/** A command a bot ran, or something it did or paid for: [kind] is null for a command. */
+data class ShellCard(val command: String, val status: String, val kind: String?) {
+    companion object { fun of(j: JSONObject) = ShellCard(j.optString("command"), j.optString("status"), j.optString("kind").ifEmpty { null }) }
+}
+
 /** A file attached to a chat message, stored on gorkd at [url] (/api/files/…). */
 data class FileRef(val name: String, val url: String, val size: Long) {
     fun json() = JSONObject().put("name", name).put("url", url).put("size", size)
@@ -133,14 +142,18 @@ data class Delegation(val id: String, val bot: String, val task: String, val con
 private fun utc(s: String) = runCatching { java.time.LocalDateTime.parse(s.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
 
 data class Msg(val role: String, val content: String, val steps: List<Step> = emptyList(), val stopped: Boolean = false, val files: List<FileRef> = emptyList(), val id: Int = 0, val at: Long? = null,
-               val delegations: List<Delegation> = emptyList(), val plan: List<PlanStep> = emptyList()) {
-    /** When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise. */
+               val delegations: List<Delegation> = emptyList(), val plan: List<PlanStep> = emptyList(), val shell: List<ShellCard> = emptyList()) {
+    /** What a scheduled run was told, when this message is that (gorkd's runPrompt writes both lines matched here). */
+    val runPrompt: String? get() = if (role == "user" && (content.startsWith("Scheduled task \"") || content.startsWith("Watch task \"")))
+        content.substringBefore("\n\nNo one is watching this run", "").ifEmpty { null } else null
+
+    /** When it was sent, beside its name: "3:42 PM" today, with the day before it otherwise. */
     fun time(c: android.content.Context): String? = at?.let {
         if (android.text.format.DateUtils.isToday(it)) android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(it))
         else android.text.format.DateUtils.formatDateTime(c, it, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_ALL)
     }
     companion object {
-        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of), j.optJSONArray("plan").list(PlanStep::of))
+        fun of(j: JSONObject) = Msg(j.getString("role"), j.getString("content"), j.optJSONArray("steps").list(Step::of), j.optBoolean("stopped"), j.optJSONArray("files").list(FileRef::of), j.optInt("id"), utc(j.optString("created_at")), j.optJSONArray("delegations").list(Delegation::of), j.optJSONArray("plan").list(PlanStep::of), j.optJSONArray("shell").list(ShellCard::of))
     }
 }
 
@@ -156,7 +169,7 @@ data class Approval(val id: String, val botName: String, val command: String, va
 data class TaskItem(
     val id: Int, val title: String, val botId: String, val whenText: String, val enabled: Boolean, val remind: Boolean,
     val prompt: String, val nextRunAt: Long?, val running: Boolean, val lastStatus: String?, val lastSummary: String?, val lastAt: Long?,
-    val repeats: Boolean,
+    val repeats: Boolean, val recent: List<String> = emptyList(), // how its last runs went, oldest first
 ) {
     /** A one-time task that has already fired. */
     val finished get() = !repeats && nextRunAt == null && lastStatus != null
@@ -166,7 +179,8 @@ data class TaskItem(
             val last = j.optJSONObject("last")
             return TaskItem(j.getInt("id"), j.getString("title"), j.getString("bot_id"), j.optString("when"), j.optInt("enabled") == 1, j.optString("action") == "remind",
                 j.optString("prompt"), j.optLong("next_run_at").takeIf { it > 0 }, j.optBoolean("running"),
-                last?.optString("status"), last?.optString("summary")?.ifBlank { null }, last?.optLong("started_at")?.takeIf { it > 0 }, !j.isNull("cron"))
+                last?.optString("status"), last?.optString("summary")?.ifBlank { null }, last?.optLong("started_at")?.takeIf { it > 0 }, !j.isNull("cron"),
+                j.optJSONArray("recent")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
         }
     }
 }

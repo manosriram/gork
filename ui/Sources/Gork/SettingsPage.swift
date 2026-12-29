@@ -1,17 +1,19 @@
 import SwiftUI
 
-// MARK: - Integrations: what Gork is connected to (gorkd's /api/integrations), at a glance
+// MARK: - Settings: what Gork is connected to (gorkd's /api/integrations), and Gork itself
 
 struct Integration: Decodable, Identifiable {
     let id, name, status, detail: String
 }
 
-struct IntegrationsPage: View {
+/// One page: connections on the left, Gork on the right; one under the other in a narrow window.
+struct SettingsPage: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     @State private var items: [Integration] = []
     @State private var error: String?
     @State private var editing: Integration?
+    @State private var width: CGFloat = 1100
 
     // Filled, to match the solid brand logos (BrandLogo) on the other cards.
     private static let icons = ["email": "envelope.fill", "backrest": "externaldrive.fill.badge.checkmark", "cards": "creditcard.fill", "gatus": "waveform.path.ecg", "copyparty": "folder.fill"]
@@ -20,32 +22,24 @@ struct IntegrationsPage: View {
     private static let editable: Set<String> = ["brain", "google", "email", "immich", "web", "cards", "swiggy"]
 
     var body: some View {
-        // Trouble first, so anything that needs a look is at the top; then connected; then not set up.
-        let rank = ["attention": 0, "connected": 1]
-        let sorted = items.enumerated().sorted { (rank[$0.element.status] ?? 2, $0.offset) < (rank[$1.element.status] ?? 2, $1.offset) }.map(\.element)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Integrations").font(.display(size: TextSize.title)).frame(height: 28)
-                if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled)
-                }
-                if !sorted.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(Array(sorted.enumerated()), id: \.element.id) { n, i in
-                            row(i).overlay(alignment: .bottom) {
-                                if n < sorted.count - 1 { Rectangle().fill(t.isDark ? t.line : t.soft).frame(height: 1) }
-                            }
-                        }
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Settings").font(.ui(size: TextSize.display, weight: .bold)).accessibilityAddTraits(.isHeader)
+                let pair = width >= 900 ? AnyLayout(HStackLayout(alignment: .top, spacing: 48)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
+                pair {
+                    connections.frame(maxWidth: .infinity, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Gork").font(.ui(size: TextSize.subhead, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                        GorkSettings()
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(t.card, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(t.line))
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
-            .padding(.horizontal, 32).padding(.vertical, 40)
-            .frame(maxWidth: 880 + 64)
+            .padding(.horizontal, 32).padding(.vertical, 36)
+            .frame(maxWidth: 1080 + 64)
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .thinScrollbar()
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { i in editor(i) }
         // Reload on open, when Google changes, and every 30s while shown (the phone comes and goes).
@@ -54,6 +48,19 @@ struct IntegrationsPage: View {
                 await load()
                 try? await Task.sleep(for: .seconds(30))
             }
+        }
+    }
+
+    private var connections: some View {
+        // Trouble first, so anything that needs a look is at the top; then connected; then not set up.
+        let rank = ["attention": 0, "connected": 1]
+        let sorted = items.enumerated().sorted { (rank[$0.element.status] ?? 2, $0.offset) < (rank[$1.element.status] ?? 2, $1.offset) }.map(\.element)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Connections").font(.ui(size: TextSize.subhead, weight: .semibold)).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").font(.ui(size: TextSize.label)).foregroundStyle(t.attentionText).textSelection(.enabled).padding(.vertical, 8)
+            }
+            ForEach(sorted) { row($0).hairline(t) }
         }
     }
 
@@ -116,7 +123,6 @@ struct IntegrationsPage: View {
                     Text(statusWord(i.status)).fontWeight(.medium)
                         .foregroundStyle(i.status == "connected" ? t.okText : i.status == "attention" ? t.attentionText : t.muted)
                         .fixedSize()
-                    Rectangle().fill(t.line).frame(width: 1, height: 14).padding(.horizontal, 4).accessibilityHidden(true)
                     Text(detail).foregroundStyle(t.muted)
                         .lineLimit(1).truncationMode(.middle).help(detail).textSelection(.enabled)
                 }
@@ -124,18 +130,18 @@ struct IntegrationsPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if here {
-                // Set up is filled: it's the next step there.
-                if i.status == "off" {
-                    Button { editing = i } label: { Text("Set up").frame(width: 66) }
-                        .buttonStyle(PrimaryButton(height: 30)).accessibilityLabel("Set up \(i.name)")
+                // Set up and Fix are filled: they're the next step there.
+                if i.status != "connected" {
+                    let word = i.status == "attention" ? "Fix" : "Set up"
+                    Button { editing = i } label: { Text(word).frame(width: 60) }
+                        .buttonStyle(PrimaryButton(height: 30)).accessibilityLabel("\(word) \(i.name)")
                 } else {
-                    Button { editing = i } label: { Text("Manage").frame(width: 66) }
+                    Button { editing = i } label: { Text("Manage").frame(width: 60) }
                         .buttonStyle(SecondaryButton(height: 30)).accessibilityLabel("Manage \(i.name)")
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 62)
+        .frame(minHeight: 60)
         .accessibilityElement(children: .contain)
     }
 

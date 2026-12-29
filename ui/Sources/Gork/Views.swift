@@ -2,10 +2,11 @@ import SwiftUI
 
 // MARK: - Chat
 
-/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 26pt face and its 10pt gap.
+/// One set of numbers for a bot's reply, so its pieces line up: content starts right of the 28pt face and its 10pt gap.
 /// Commands and their output fill the rest of the chat column; the small cards (a task, a hand-off, an ask) stay compact.
 enum Reply {
-    static let indent: CGFloat = 44 + 10
+    static let face: CGFloat = 28
+    static let indent: CGFloat = face + 10
     static let column: CGFloat = 760 // about 80 characters a line at 15pt
     static let cardWidth: CGFloat = column - indent
     static let compact: CGFloat = 500
@@ -117,10 +118,10 @@ final class ChatModel: ObservableObject {
     /// A new chat, incognito or not.
     func toggleIncognito() { let on = !incognito; newChat(); incognito = on }
 
-    /// The chat on screen, or the one about to be. No name while that isn't known yet: "New chat" would be wrong.
+    /// The chat on screen, or the one about to be. No name while that isn't known yet: "New job" would be wrong.
     var title: String {
         if incognito { return "Incognito chat" }
-        guard let id = root?.pendingConversation ?? opening ?? current else { return loading ? "" : "New chat" }
+        guard let id = root?.pendingConversation ?? opening ?? current else { return loading ? "" : "New job" }
         return root?.titles[id] ?? conversations.first { $0.id == id }?.title ?? ""
     }
 
@@ -175,6 +176,15 @@ final class ChatModel: ObservableObject {
             if mine == visit { ending = nil }
             if mine == visit, !Task.isCancelled { self.error = error.localizedDescription }
         }
+    }
+
+    /// The chat was answered from another device, or by a run: show what's new. Nothing while a reply is on its way here.
+    func refresh() async {
+        guard let id = current, opening == nil, ending == nil, !replying, root?.helperLive[id] == nil else { return }
+        let mine = visit
+        guard let latest: [Message] = try? await API.get("api/conversations/\(id)/messages?limit=\(Self.pageSize)"),
+              mine == visit, !replying, latest.last?.id != messages.last?.id else { return }
+        await open(id)
     }
 
     func loadOlder() {
@@ -436,10 +446,54 @@ struct ChatView: View {
     /// Questions and OKs Gork is stopped on here.
     private var asks: Int { approvalsHere.count + (model.reply?.shell ?? []).filter { $0.status == "pending" }.count }
 
-    /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and its live hand-offs'.
+    /// Approvals this chat shows inline: its own (when it isn't streaming them itself) and those of the chats it handed work to.
     private var approvalsHere: [Approval] {
         guard let cur = model.current else { return [] }
-        return root.approvals.filter { a in (!model.replying && a.conversation_id == cur) || ((model.reply?.live ?? []) + (helpers.live[cur]?.handoffs ?? [])).contains { $0.conversation_id == a.conversation_id } }
+        let theirs = Set(((model.reply?.live ?? []) + (helpers.live[cur]?.handoffs ?? [])).map(\.conversation_id) + (job?.helpers ?? []).map(\.id))
+        return root.approvals.filter { a in a.conversation_id == cur ? !model.replying : theirs.contains(a.conversation_id) }
+    }
+
+    /// The open job as the Jobs list has it.
+    private var job: Conversation? { model.current.flatMap { root.known[$0] } }
+    /// Being worked on: here, or by a run or another device.
+    private var busy: Bool { model.replying || helper != nil || model.current.map(root.running) == true || job?.state == "working" }
+    /// The skill Gork put on it last, as in the Jobs list; Gork while it's done it all itself.
+    private var skill: Bot {
+        let now = model.reply?.live.last?.bot ?? helper?.handoffs.last?.bot
+        let before = model.messages.last(where: { $0.delegations?.isEmpty == false })?.delegations?.last?.bot
+        return (now ?? before).flatMap(root.bot) ?? bot
+    }
+    /// Its checklist: as it stands while it's working, else the last one it kept.
+    private var plan: [PlanStep] {
+        let now = model.reply?.plan ?? (busy ? job?.plan : nil) ?? []
+        return now.isEmpty ? model.messages.last(where: { $0.plan?.isEmpty == false })?.plan ?? [] : now
+    }
+
+    /// Under the job's name: "Step 2 of 4, waiting for you", "Started 9:58 AM, working", "Started 9:58 AM".
+    private var status: String {
+        let now = asks > 0 ? "waiting for you" : busy ? "working" : ""
+        if !now.isEmpty, let at = plan.firstIndex(where: { $0.status != "done" }) { return "Step \(at + 1) of \(plan.count), \(now)" }
+        let created = job?.created_at ?? model.conversations.first(where: { $0.id == model.current })?.created_at
+        let from: String? = if let task = job?.task { "Started by “\(task.title)”" }
+            else if let d = created.flatMap({ Message.utc.date(from: $0) }) { "Started \(Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : friendlyTime(d))" }
+            else { nil }
+        guard let from else { return now.prefix(1).uppercased() + now.dropFirst() }
+        return now.isEmpty ? from : "\(from), \(now)"
+    }
+
+    @State private var width: CGFloat = 0
+    /// The job's sheet stays beside the chat when there's room; narrower, it opens over it.
+    @AppStorage("jobSheet") private var showsSheet = true
+    @State private var sheetOver = false
+    private var roomy: Bool { width >= 860 }
+    private var started: Bool { !model.messages.isEmpty || model.replying }
+
+    private var sheet: some View {
+        let cards = model.messages.flatMap { $0.shell ?? [] } + (model.reply?.shell ?? [])
+        var files: [FileRef] = []
+        for f in model.messages.flatMap({ $0.files ?? [] }) where !files.contains(where: { $0.url == f.url }) { files.append(f) }
+        return JobSheet(plan: plan, waiting: asks > 0, cards: cards, files: files, skill: skill, chat: bot,
+                        asked: bot.isMaster && !busy ? model.messages.last { $0.role == "user" && $0.runPrompt == nil } : nil)
     }
 
     var body: some View {
@@ -561,14 +615,21 @@ struct ChatView: View {
                     }
                     .font(.ui(size: TextSize.meta)).padding(.horizontal, 12)
                 }
-                Composer(placeholder: bot.isMaster ? "Message Gork, or type @ to choose a skill…" : "Message Gork…", skills: bot.isMaster ? root.skills : [], text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.replying || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: { model.stop() })
+                Composer(placeholder: started ? "Reply, or change what this job should do" : bot.isMaster ? "What do you need? Type @ to choose a skill…" : "What do you need?", skills: bot.isMaster ? root.skills : [], text: $model.input, files: $model.attachments, uploading: model.uploading, attach: model.attach, busy: model.replying || quick, history: model.messages.filter { $0.role == "user" }.map(\.content), send: model.send, stop: { model.stop() })
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 4)
             .frame(maxWidth: Reply.column + 48)
             .frame(maxWidth: .infinity)
         }
+        if roomy, showsSheet, started {
+            ScrollView { sheet.padding(18) }.thinScrollbar()
+                .frame(width: 280)
+                .overlay(alignment: .leading) { Rectangle().fill(t.line).frame(width: 1) }
         }
-        // Which chat is on screen, for Recent chats in the sidebar.
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: root.chatsTick) { Task { await model.refresh() } }
+        // Which chat is on screen, for the Jobs list.
         .onChange(of: model.current, initial: true) { root.openChat = model.current }
         .task {
             model.root = root
@@ -604,30 +665,16 @@ struct ChatView: View {
         }
     }
 
-    /// One 44pt line above the chat: the way back to Today in the corner it's always in, then which chat this is
-    /// (its topic, since that's what you look for) and with whom, then New chat and the menu where Mac toolbars keep actions.
+    /// Above the chat: the skill on the job, its name, how it stands, then what you can do with it.
     private var header: some View {
         HStack(spacing: 8) {
-            Button { root.route = .home } label: {
-                Hovering { hover in
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        Text("Today").font(.ui(size: TextSize.label, weight: .medium))
-                    }
-                    .padding(.horizontal, 10).frame(height: 28)
-                    .background(hover ? t.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                }
+            SkillIcon(bot: skill, size: 34).help(skill.isMaster ? "" : "This job uses the \(skill.name) skill")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.title).font(.ui(size: TextSize.subhead, weight: .semibold)).lineLimit(1).help(model.title)
+                Text(status).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1)
             }
-            .buttonStyle(.plain).pointerCursor()
-            .help("Back to Today")
-            Rectangle().fill(t.line).frame(width: 1, height: 18)
-            Text(model.title).font(.ui(size: TextSize.label, weight: .semibold)).lineLimit(1).help(model.title)
-            // A chat a skill has to itself: a task's run, its part of another chat, or one from when skills were bots.
-            if !bot.isMaster {
-                HStack(spacing: 6) { SkillIcon(bot: bot, size: 20); Text(bot.name).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1).fixedSize() }
-                    .help("This chat uses the \(bot.name) skill")
-            }
+            .padding(.leading, 4)
+            .accessibilityElement(children: .combine)
             if root.bot(bot.id)?.auto_mode == true {
                 HStack(spacing: 3) {
                     Image(systemName: "bolt.fill").font(.ui(size: TextSize.glyph, weight: .bold))
@@ -641,49 +688,151 @@ struct ChatView: View {
                 .help("Auto mode: runs commands without asking. Change it on this skill's page.")
             }
             // Empty header drags the window, like a title bar.
-            Color.clear.frame(minWidth: 16, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(WindowDragGesture())
-            // New chat, then one menu for the rest. The menu pulses while a bot in this chat is using the browser.
-            let chatPage = model.pageChat == model.current ? model.page : nil
-            Button { root.newChat() } label: { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
-                .buttonStyle(IconButton(size: 28)).help("New chat (⌘N)").accessibilityLabel("New chat")
+            Color.clear.frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).gesture(WindowDragGesture())
+            // There while this job has a page open; the menu opens the browser any time.
+            if let page = chatPage {
+                Button { browser(page) } label: { HStack(spacing: 6) { Image(systemName: "globe"); Text("Browser"); if model.replying { PulseDot() } } }
+                    .buttonStyle(SecondaryButton(height: 30)).fixedSize()
+            }
+            if busy, model.current != nil {
+                Button { model.stop() } label: { Label("Stop", systemImage: "stop") }.buttonStyle(SecondaryButton(height: 30)).fixedSize().help("Stop this job")
+            }
+            if started {
+                Button { if roomy { showsSheet.toggle() } else { sheetOver = true } } label: { Image(systemName: "sidebar.right").font(.system(size: 14, weight: .medium)) }
+                    .buttonStyle(IconButton(size: 30))
+                    .help(roomy && showsSheet ? "Hide the plan, files and skill" : "Plan, files and skill").accessibilityLabel("About this job")
+                    .popover(isPresented: $sheetOver, arrowEdge: .bottom) {
+                        ScrollView { sheet.padding(18) }.frame(width: 300).frame(maxHeight: 480).background(t.card)
+                            .foregroundStyle(t.ink).environment(\.theme, t).environmentObject(root)
+                    }
+            }
             Menu {
                 Button(model.incognito ? "Close incognito chat" : "Incognito chat", action: model.toggleIncognito).disabled(model.replying)
-                Menu("Past chats") {
-                    // The quick bar's chat for this bot sits on top, marked: it's in use more than its age says.
-                    let quick = QuickModel.quickChats[bot.id]
-                    if let c = model.conversations.first(where: { $0.id == quick }) {
-                        Button { Task { await model.open(c.id) } } label: { Label(c.title, systemImage: "bolt.fill") }
-                        Divider()
-                    }
-                    ForEach(model.conversations.filter { $0.id != quick }) { c in
-                        Button(c.title) { Task { await model.open(c.id) } }
-                    }
-                }
-                .disabled(model.conversations.isEmpty)
+                Button("Browser") { browser(chatPage) }
                 Divider()
-                Button(model.replying && chatPage != nil ? "Browser (in use)" : "Browser") {
-                    if let chatPage { BrowserViewer.shared.show(chatPage, nil) }
-                    Task { await BrowserViewer.shared.loadTabs(prefer: chatPage?.conversation_id) }
-                    openWindow(id: "browser")
-                }
                 Button(bot.isMaster ? "Edit Gork" : "Edit the \(bot.name) skill") { root.edit(bot) }
             } label: {
                 Image(systemName: "ellipsis").font(.ui(size: TextSize.body, weight: .semibold))
-                    .overlay(alignment: .topTrailing) {
-                        if model.replying && chatPage != nil { PulseDot().offset(x: 6, y: -5) }
-                    }
             }
             .menuStyle(.button)
-            .buttonStyle(IconButton(size: 28))
+            .buttonStyle(IconButton(size: 30))
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Incognito, past chats, browser, edit")
-            .accessibilityLabel("Chat menu")
+            .help("Incognito, browser, edit")
+            .accessibilityLabel("Job menu")
             .pointerCursor()
         }
-        .padding(.horizontal, 12)
-        .frame(height: 52)
+        .padding(.leading, 20).padding(.trailing, 12)
+        .frame(height: 60)
         .overlay(alignment: .bottom) { Rectangle().fill(t.line).frame(height: 1) }
+    }
+
+    /// The browser tab this job has open.
+    private var chatPage: BrowserLive? { model.pageChat == model.current ? model.page : nil }
+    private func browser(_ page: BrowserLive?) {
+        if let page { BrowserViewer.shared.show(page, nil) }
+        Task { await BrowserViewer.shared.loadTabs(prefer: page?.conversation_id) }
+        openWindow(id: "browser")
+    }
+}
+
+/// Beside a job: its plan, what it paid or wants to, its files, the skill on it and the commands it ran, from the messages loaded so far.
+private struct JobSheet: View {
+    @EnvironmentObject private var root: RootModel
+    @Environment(\.theme) private var t
+    let plan: [PlanStep]
+    let waiting: Bool
+    let cards: [ShellCard]
+    let files: [FileRef]
+    let skill: Bot
+    let chat: Bot
+    /// What to ask again with another skill; nil while that isn't on offer.
+    let asked: Message?
+    @State private var switching = false
+
+    var body: some View {
+        let money = cards.filter { $0.kind == "payment" && ["pending", "running", "done"].contains($0.status) }
+        let ran = cards.filter { $0.kind == nil && $0.status != "pending" }
+        VStack(alignment: .leading, spacing: 24) {
+            if !plan.isEmpty {
+                part("Plan") { ForEach(Array(plan.enumerated()), id: \.offset) { _, s in step(s) } }
+            }
+            if !money.isEmpty {
+                part("Money") {
+                    ForEach(money) { c in
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(c.command.split(separator: "\n").first.map(String.init) ?? c.command).font(.ui(size: TextSize.label, weight: .medium)).lineLimit(3)
+                            Text(c.status == "done" ? c.output ?? "Done" : c.status == "pending" ? "Waiting for you" : "Paying…")
+                                .font(.ui(size: TextSize.meta)).foregroundStyle(c.status == "pending" ? t.attentionText : t.muted).lineLimit(2)
+                        }
+                    }
+                }
+            }
+            if !files.isEmpty {
+                part("Files") {
+                    ForEach(files, id: \.url) { f in
+                        Button { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "doc").font(.system(size: 13)).foregroundStyle(t.muted).frame(width: 16)
+                                Text(f.name).font(.ui(size: TextSize.label)).foregroundStyle(t.link).lineLimit(1).truncationMode(.middle)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).pointerCursor().help("Open \(f.name)")
+                    }
+                }
+            }
+            part("Skill") {
+                HStack(spacing: 10) {
+                    SkillIcon(bot: skill)
+                    Text(skill.isMaster ? "None, just Gork" : skill.name).font(.ui(size: TextSize.label, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let asked {
+                        Button("Change") { switching = true }.buttonStyle(SecondaryButton(height: 28)).help("Ask again with a different skill")
+                            .popover(isPresented: $switching, arrowEdge: .bottom) {
+                                SkillSwitch(used: skill.isMaster ? nil : skill, asked: asked, chat: chat, open: $switching).environment(\.theme, t).environmentObject(root)
+                            }
+                    }
+                }
+            }
+            if !ran.isEmpty {
+                part("What it ran") {
+                    ForEach(ran.suffix(20)) { c in
+                        let ok = c.status == "done" && c.exit_code == 0
+                        HStack(spacing: 8) {
+                            Image(systemName: ok ? "checkmark" : c.status == "running" ? "ellipsis" : "xmark").font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(ok ? t.okText : t.muted).frame(width: 14).accessibilityLabel(ok ? "Done" : c.status == "running" ? "Running" : "Didn't finish")
+                            Text(c.command.split(separator: "\n").first.map(String.init) ?? c.command).font(.code(size: TextSize.meta)).lineLimit(1).truncationMode(.tail)
+                        }
+                        .help(c.command)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title).font(.ui(size: TextSize.meta, weight: .semibold)).foregroundStyle(t.muted).accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+
+    private func step(_ s: PlanStep) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Group {
+                switch s.status {
+                case "done": Image(systemName: "checkmark").fontWeight(.bold).foregroundStyle(t.okText)
+                case "doing": Image(systemName: "circle.fill").foregroundStyle(waiting ? Theme.attention : Theme.ok)
+                default: Image(systemName: "circle").foregroundStyle(t.muted)
+                }
+            }
+            .font(.system(size: 11)).frame(width: 14)
+            Text(s.title).font(.ui(size: TextSize.label, weight: s.status == "doing" ? .semibold : .regular)).foregroundStyle(s.status == "pending" ? t.muted : t.ink)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(s.title), \(s.status == "done" ? "done" : s.status == "doing" ? "now" : "to do")")
     }
 }
 
@@ -734,7 +883,7 @@ private struct RunPrompt: View {
             Button { withAnimation(Motion.hover) { open.toggle() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold))
-                    Text("Task instructions").font(.ui(size: TextSize.meta, weight: .medium))
+                    Text("What this repeat was told").font(.ui(size: TextSize.meta, weight: .medium))
                 }
                 .foregroundStyle(t.muted).contentShape(Rectangle())
             }
@@ -797,7 +946,7 @@ private struct MessageRow: View {
     /// Stopped on a yes or no from the user: the avatar rests instead of working.
     var waiting = false
     var startedAt: Date? = nil // set while the reply is live
-    var time: String? = nil // shown in the bottom-right corner; nil while the reply is live
+    var time: String? = nil // shown beside the name; nil while the reply is live
     var retry: Message? = nil // the message to send again, on a reply that offers it
     var asked: Message? = nil // the question behind a reply that used a skill
     @State private var hovered = false
@@ -827,71 +976,68 @@ private struct MessageRow: View {
     }
 
     var body: some View {
-        if role == "user" {
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(files, id: \.url) { f in
-                    FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+        let mine = role == "user"
+        HStack(alignment: .top, spacing: Reply.gap) {
+            if mine {
+                Image(systemName: "person.fill").font(.system(size: 13)).foregroundStyle(t.muted)
+                    .frame(width: Reply.face, height: Reply.face).background(t.selected, in: RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+            } else {
+                AvatarView(size: Reply.face, working: working && !waiting, waiting: waiting, idle: false, botId: bot.id)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(mine ? "You" : "Gork").font(.ui(size: TextSize.label, weight: .semibold))
+                    if let time { Text(time).font(.ui(size: TextSize.meta)).monospacedDigit().foregroundStyle(t.muted) }
+                    if !mine, startedAt == nil { ReplyActions(bot: bot, text: text, retry: retry, shown: hovered) }
                 }
-                if !text.isEmpty {
-                    HStack {
-                        Spacer(minLength: 160)
-                        TextAndTime {
-                            Text(text)
-                                .font(.ui(size: TextSize.label))
-                                .lineSpacing(3)
-                                .textSelection(.enabled)
-                            Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().opacity(0.72)
-                        }
-                        .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, time == nil ? 7 : 5)
-                            .background(t.bubble, in: RoundedRectangle(cornerRadius: 12))
-                            .foregroundStyle(t.ink)
-                    }
+                .frame(minHeight: Reply.face)
+                if mine { said } else { reply }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+    }
+
+    /// What you wrote, and the files with it.
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !text.isEmpty { Text(text).font(.ui(size: TextSize.label)).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            ForEach(files, id: \.url) { f in
+                FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
+            }
+        }
+    }
+
+    private var reply: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !plan.isEmpty { PlanView(plan: plan) }
+            if !steps.isEmpty { StepsView(steps: steps, live: working) }
+            // Text and call cards in the order they happened: the text after a call shows below its card.
+            ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
+                switch p {
+                case .text(let s): MarkdownText(text: working ? MarkdownBlock.settled(s) : s)
+                case .card(let c): ShellCardView(card: c)
+                case .done(let cs): CommandList(cards: cs)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        } else {
-            HStack(alignment: .top, spacing: Reply.gap) {
-                AvatarView(size: 40, working: working && !waiting, waiting: waiting, idle: false, botId: bot.id)
-                    .frame(width: Reply.indent - Reply.gap, height: 40)
-                TextAndTime(leading: true) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if !plan.isEmpty { PlanView(plan: plan) }
-                        if !steps.isEmpty { StepsView(steps: steps, live: working) }
-                        // Text and call cards in the order they happened: the text after a call shows below its card.
-                        ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
-                            switch p {
-                            case .text(let s): MarkdownText(text: working ? MarkdownBlock.settled(s) : s).padding(.top, 4)
-                            case .card(let c): ShellCardView(card: c)
-                            case .done(let cs): CommandList(cards: cs)
-                            }
-                        }
-                        let photos = files.filter { $0.url.hasPrefix("/api/photos/") }
-                        if !photos.isEmpty { PhotoGrid(photos: photos) }
-                        // Files a tool made (a converted picture, a PDF, a zip…): open like an attachment.
-                        ForEach(files.filter { !$0.url.hasPrefix("/api/photos/") }, id: \.url) { f in
-                            FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
-                        }
-                        ForEach(delegations) { d in
-                            HandoffCard(botId: d.bot, task: d.task, status: d.result.hasPrefix("Error") ? "error" : "done", conversation: d.conversation_id)
-                        }
-                        if startedAt == nil, let asked, let d = delegations.first { UsedSkill(skill: d.bot, asked: asked, chat: bot) }
-                        ForEach(tasks) { TaskChip(card: $0) }
-                        if let startedAt {
-                            ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
-                        }
-                        if stopped {
-                            Label("Stopped", systemImage: "stop.circle").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
-                        }
-                    }
-                    HStack(spacing: 6) {
-                        Text(time ?? "").font(.ui(size: TextSize.meta)).monospacedDigit().foregroundStyle(t.muted)
-                        if startedAt == nil { ReplyActions(bot: bot, text: text, retry: retry, shown: hovered) }
-                    }
-                }
-                Spacer(minLength: 0)
+            let photos = files.filter { $0.url.hasPrefix("/api/photos/") }
+            if !photos.isEmpty { PhotoGrid(photos: photos) }
+            // Files a tool made (a converted picture, a PDF, a zip…): open like an attachment.
+            ForEach(files.filter { !$0.url.hasPrefix("/api/photos/") }, id: \.url) { f in
+                FileChip(file: f).tappable { if let u = API.fileURL(f) { NSWorkspace.shared.open(u) } }.pointerCursor()
             }
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
+            ForEach(delegations) { d in
+                HandoffCard(botId: d.bot, task: d.task, status: d.result.hasPrefix("Error") ? "error" : "done", conversation: d.conversation_id)
+            }
+            if startedAt == nil, let asked, let d = delegations.first { UsedSkill(skill: d.bot, asked: asked, chat: bot) }
+            ForEach(tasks) { TaskChip(card: $0) }
+            if let startedAt {
+                ActivityLine(since: startedAt, phase: !text.isEmpty ? "Writing" : steps.contains { $0.status == "running" } ? "Working" : "Thinking")
+            }
+            if stopped {
+                Label("Stopped", systemImage: "stop.circle").font(.ui(size: TextSize.meta, weight: .medium)).foregroundStyle(t.muted)
+            }
         }
     }
 }
@@ -1149,10 +1295,10 @@ private struct Composer: View {
             }
             row
         }
-        // A 40pt pill at one line (6 + 28 + 6); it grows into a rounded box as the text wraps.
-        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 6)
-        .background(t.card, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(t.line))
+        // 48pt at one line; it grows as the text wraps.
+        .padding(.leading, 10).padding(.trailing, 9).padding(.vertical, 9)
+        .background(t.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(t.line))
         .shadow(color: .black.opacity(t.isDark ? 0 : 0.04), radius: 1, y: 1)
     }
 
@@ -1190,8 +1336,8 @@ private struct Composer: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.ui(size: TextSize.label, weight: .bold))
-                        .frame(width: 28, height: 28)
-                        .background(t.accent, in: Circle()).foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(t.accent, in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.white)
                 }
                 .buttonStyle(.plain).pointerCursor()
                 .help("Send when the reply is done (↩)").accessibilityLabel("Send when the reply is done")
@@ -1199,8 +1345,8 @@ private struct Composer: View {
             Button(action: busy ? stop : send) {
                 Image(systemName: busy ? "stop.fill" : "arrow.up")
                     .font(.ui(size: busy ? TextSize.caption : TextSize.label, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .background(busy ? t.ink : t.accent, in: Circle())
+                    .frame(width: 30, height: 30)
+                    .background(busy ? t.ink : t.accent, in: RoundedRectangle(cornerRadius: 8))
                     .foregroundStyle(busy ? t.bg : .white)
             }
             .buttonStyle(.plain).pointerCursor()
@@ -1255,30 +1401,7 @@ private struct FileChip: View {
     }
 }
 
-/// A message (bubble text, or a bot's whole reply) with its time under it on the right: as wide as the wider of the two (never wider than offered),
-/// so a short message stays a small bubble and a long one still wraps. An empty time takes no room.
-private struct TextAndTime: Layout {
-    private let gap: CGFloat = 4
-    var leading = false // a reply's time sits under where it starts; a bubble's in its corner
-    private func sizes(_ width: CGFloat?, _ s: Subviews) -> (CGSize, CGSize) {
-        let time = s[1].sizeThatFits(.unspecified)
-        return (s[0].sizeThatFits(.init(width: width, height: nil)), time.width > 0 ? time : .zero)
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (text, time) = sizes(proposal.width, subviews)
-        return CGSize(width: min(max(text.width, time.width), proposal.width ?? .infinity), height: text.height + (time.height > 0 ? gap + time.height : 0))
-    }
-    // No alignment guides of its own: its parents align it by its edges, never by text baselines. The default walks every subview.
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
-    func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (text, time) = sizes(r.width, subviews)
-        subviews[0].place(at: r.origin, proposal: .init(width: r.width, height: text.height))
-        subviews[1].place(at: CGPoint(x: leading ? r.minX : r.maxX - time.width, y: r.minY + text.height + gap), proposal: .init(time))
-    }
-}
-
-/// "Pay rent · Monthly on the 1st" when a bot schedules something: one 32pt line. View opens it on the Tasks page.
+/// "Pay rent · Monthly on the 1st" when a bot schedules something: one 32pt line. View opens it in Repeats.
 private struct TaskChip: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -1303,43 +1426,36 @@ private struct TaskChip: View {
             }
         }
         .buttonStyle(.plain).pointerCursor()
-        .accessibilityLabel("\(card.title), \(card.when). View task")
+        .accessibilityLabel("\(card.title), \(card.when). View it in Repeats")
     }
 }
 
 /// A run this chat isn't streaming itself (a hand-off, a scheduled task) waiting on your OK, asked in line,
-/// where it happened in the story. The amber outline is the one "needs you" mark everywhere.
+/// on the yellow that means "needs you" everywhere.
 private struct AskCard: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
     let ask: Approval
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if let b = root.bot(ask.bot_id) { SkillIcon(bot: b) }
-                Text(ask.kind == nil ? "\(ask.bot_name) wants to run a command" : ask.kind == "question" ? "\(ask.bot_name) asks" : "\(ask.bot_name) wants your OK")
-                    .font(.ui(size: TextSize.label, weight: .semibold))
+        // What it wants, first; then the exact command or the details, and the answers.
+        let pay = ask.command.hasPrefix("Pay "), question = ask.kind == "question"
+        let title = ask.kind == nil ? "Run this?" : question ? ask.command : pay ? "\(ask.asks)?" : ask.reason.isEmpty ? "\(ask.bot_name) needs your OK" : ask.reason
+        let detail = question ? "" : pay ? ask.command.split(separator: "\n").dropFirst().joined(separator: "\n") : ask.kind == nil ? ask.reason : ask.command
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(.ui(size: TextSize.subhead, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if let b = root.bot(ask.bot_id), !b.isMaster { Text(b.name).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).lineLimit(1) }
             }
-            if !ask.reason.isEmpty {
-                Text(ask.reason).font(.ui(size: TextSize.meta)).foregroundStyle(t.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Text(ask.kind == nil ? "$ \(ask.command)" : ask.command)
-                .font(ask.kind == nil ? .code(size: TextSize.meta) : .ui(size: TextSize.label))
-                .lineSpacing(2).lineLimit(ask.kind == nil ? 6 : 14).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 6)) // amber on the amber card, whatever the theme
-            if ask.kind == "question" {
-                ApprovalButtons(id: ask.id, kind: ask.kind, options: ask.options, allowOther: ask.allow_other == true)
-            } else {
-                HStack { Spacer(minLength: 0); ApprovalButtons(id: ask.id, kind: ask.kind, height: 26) }
-            }
+            if ask.kind == nil { CommandText(command: ask.command, pending: true) }
+            if !detail.isEmpty { Text(detail).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).lineLimit(14).textSelection(.enabled) }
+            ApprovalButtons(id: ask.id, kind: ask.kind, options: ask.options, allowOther: ask.allow_other == true, height: 30)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: Reply.compact, alignment: .leading)
-        .background(t.warn, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.attention, lineWidth: 1))
+        .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
+        .frame(maxWidth: Reply.cardWidth, alignment: .leading)
+        .background(t.warn, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.attention.opacity(0.5)))
     }
 }
 
@@ -1405,8 +1521,8 @@ struct ShellCardView: View {
         }
         .padding(.horizontal, Reply.padH).padding(.vertical, Reply.padV)
         .frame(maxWidth: Reply.cardWidth, alignment: .leading)
-        .background(card.status == "pending" ? t.warn : t.card, in: RoundedRectangle(cornerRadius: Radius.xl))
-        .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(card.status == "pending" ? Theme.attention : t.line))
+        .background(card.status == "pending" ? t.warn : t.card, in: RoundedRectangle(cornerRadius: Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(card.status == "pending" ? Theme.attention.opacity(0.5) : t.line))
     }
 }
 
@@ -1495,7 +1611,7 @@ struct CommandText: View {
 /// The chat's height and how far its bottom is below the view: enough to tell growth from the user scrolling.
 private struct ChatGeometry: Equatable { var height: CGFloat; var gap: CGFloat }
 
-/// Yes / no for a pending command or email action. Used in chat and on Today.
+/// Yes / no for a pending command or email action. Used in chat and the quick bar.
 struct ApprovalButtons: View {
     @EnvironmentObject private var root: RootModel
     @Environment(\.theme) private var t
@@ -1506,15 +1622,13 @@ struct ApprovalButtons: View {
     /// A drafted skill: Edit opens it on its own page instead of saving it as it is.
     var draft: SkillDraft? = nil
     var height: CGFloat = 32
-    /// The one-line form (Today's Needs you): short labels.
-    var short = false
     @State private var answered = false
     @State private var failed: String?
     @State private var other = ""
 
     private var labels: (String, String) {
         switch kind {
-        case nil: return ("Run it", short ? "Don't" : "Don't run")
+        case nil: return ("Run it", "Don't run")
         case "handoff": return ("I'm done", "Cancel")
         case "payment": return ("Pay", "Don't pay")
         case "email": return ("Send", "Don't send")
@@ -1524,18 +1638,14 @@ struct ApprovalButtons: View {
     }
 
     var body: some View {
-        if short {
-            HStack(spacing: 8) { if failed != nil { problem }; yesNo }
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                if kind == "question" { question } else { yesNo }
-                if failed != nil { problem }
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            if kind == "question" { question } else { yesNo }
+            if failed != nil { problem }
         }
     }
 
     private var problem: some View {
-        Text(short ? "Not sent, try again" : "Couldn't send your answer: \(failed ?? "")")
+        Text("Couldn't send your answer: \(failed ?? "")")
             .font(.ui(size: TextSize.meta)).foregroundStyle(t.dangerText).help(failed ?? "")
     }
 
@@ -1578,10 +1688,10 @@ struct ApprovalButtons: View {
         }.buttonStyle(PrimaryButton(height: height))
         let no = Button(labels.1) { send(false) }.buttonStyle(SecondaryButton(height: height))
         return HStack(spacing: 8) {
-            no
-            if let draft { Button("Edit") { send(false); root.edit(nil, draft: draft) }.buttonStyle(SecondaryButton(height: height)) }
             yes
-        } // the Mac's order: the default action on the right
+            if let draft { Button("Edit") { send(false); root.edit(nil, draft: draft) }.buttonStyle(SecondaryButton(height: height)) }
+            no
+        }
         .disabled(answered)
     }
 }

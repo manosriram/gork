@@ -41,6 +41,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -109,7 +112,7 @@ class MainActivity : FragmentActivity() {
                             if (locked.value) LockScreen { if (confirm("Unlock Gork")) locked.value = false }
                             else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                                 App(chats, onDisconnect = {
-                                    Incognito.eraseAll(); chats.states.clear() // they belong to the server you just left
+                                    Incognito.eraseAll(); chats.states.clear(); chats.current = null // they belong to the server you just left
                                     prefs.edit().remove("server").apply(); server = ""; EventService.stop(this@MainActivity)
                                 }, confirm = ::confirm, link = link.value, linkDone = { link.value = null })
                             }
@@ -184,24 +187,41 @@ object Incognito {
     fun eraseAll() = open.toList().forEach(::erase)
 }
 
-/** The chats, and the replies being received into them. Outlives the screen, so opening Tasks, locking or a theme change
- *  doesn't cut off a reply or lose what you've typed. */
+/** The jobs being received or typed in, each with its own chat, so they run side by side. Outlives the screen, so opening Repeats,
+ *  locking or a theme change doesn't cut off a reply or lose what you've typed. */
 class Chats : androidx.lifecycle.ViewModel() {
-    val states = mutableStateMapOf<String, ChatState>()
+    val states = mutableStateListOf<ChatState>()
     val scope get() = viewModelScope
+    /** The job on screen, or behind the page that's over it. */
+    var current by mutableStateOf<ChatState?>(null)
+
+    /** Puts [s] on screen. The one it replaces stays only while it's working or has something typed in it. */
+    fun show(s: ChatState) { if (current !== s) leave(); if (s !in states) states.add(s); current = s }
+    /** Off the screen. An incognito chat is erased. */
+    fun leave() {
+        val s = current ?: return
+        current = null
+        if (s.incognito) { s.conversation?.let(Incognito::erase); states.remove(s) }
+        else if (!s.busy && s.input.isBlank() && s.attachments.isEmpty() && s.uploading == 0) states.remove(s)
+    }
+    /** Jobs that ended off screen, with nothing left to send, aren't kept. */
+    fun tidy() = states.removeAll { it !== current && !it.busy && it.input.isBlank() && it.attachments.isEmpty() && it.uploading == 0 }
 }
 
-class ChatState {
+class ChatState(val bot: String) {
     var conversation by mutableStateOf<Int?>(null)
     var incognito by mutableStateOf(false) // this chat is erased when you leave it
-    /** Shows chat [id] (null: a new one), erasing the incognito chat it replaces. The chat screen loads its messages. */
-    fun show(id: Int?, title: String = "New chat", incognito: Boolean = false) {
-        if (this.incognito) conversation?.let(Incognito::erase)
+    /** Shows chat [id] (null: a new one). The chat screen loads its messages. */
+    fun show(id: Int?, title: String = "New job", incognito: Boolean = false) {
         conversation = id; this.title = title; this.incognito = incognito
         messages.clear(); error = null; loaded = id == null; hasOlder = false
     }
     val handoffs = mutableStateListOf<LiveHandoff>()
-    var title by mutableStateOf("New chat")
+    /** The chats it handed work to before now: what they ask is asked here too. */
+    var helpers = emptySet<Int>()
+    /** The approvals that are this job's. */
+    fun mine(a: Approval) = a.conversationId == conversation || a.conversationId in helpers || handoffs.any { it.d.conversation == a.conversationId }
+    var title by mutableStateOf("New job")
     var loaded by mutableStateOf(false) // an unloaded chat isn't an empty one
     val messages = mutableStateListOf<Msg>()
     var streaming by mutableStateOf("")
@@ -220,7 +240,7 @@ class ChatState {
 }
 
 /** The bottom bar's four pages, then the ones that open over them. */
-enum class Page { Today, Chats, Bots, Tasks, Chat, Settings, Edit, Browser }
+enum class Page { Jobs, Repeats, Skills, Settings, Chat, Edit, Browser }
 
 /** A scheduled task's run in progress, fed by gorkd's task_progress events; keyed by the run's chat. */
 class LiveRun(val botId: String, val title: String, val startedAt: Long = System.currentTimeMillis()) {
@@ -232,19 +252,16 @@ class LiveRun(val botId: String, val title: String, val startedAt: Long = System
 @Composable
 private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String) -> Boolean, link: Uri?, linkDone: () -> Unit) {
     var bots by remember { mutableStateOf<List<Bot>>(emptyList()) }
-    var sel by rememberSaveable { mutableStateOf<String?>(null) }
-    var page by rememberSaveable { mutableStateOf(Page.Today) } // survives the restart a theme change causes
-    var tab by rememberSaveable { mutableStateOf(Page.Today) } // the page to go back to from a chat or Settings
-    if (page <= Page.Tasks) tab = page
+    var page by rememberSaveable { mutableStateOf(Page.Jobs) } // survives the restart a theme change causes
+    var tab by rememberSaveable { mutableStateOf(Page.Jobs) } // the page to go back to from a job or a skill
+    if (page <= Page.Settings) tab = page
     var asking by rememberSaveable { mutableStateOf(false) }
     var askText by rememberSaveable { mutableStateOf("") } // kept if you close the ask box
-    var openTask by remember { mutableStateOf<Int?>(null) } // for Tasks to open once it shows
     var tick by remember { mutableIntStateOf(0) } // bumped when tasks change or run, or a chat is answered, so the pages reload
     var loadError by remember { mutableStateOf<String?>(null) }
-    var history by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) } // the job's sheet
     var editing by remember { mutableStateOf<Bot?>(null) } // null on Page.Edit: a new bot
     val approvals = remember { mutableStateListOf<Approval>() }
-    val chats = model.states
     val liveRuns = remember { mutableStateMapOf<Int, LiveRun>() }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -255,10 +272,16 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
     }
     suspend fun loadBots() {
         runCatching { Api.arr("api/bots").list(Bot::of) }
-            .onSuccess { bots = it; sel = sel?.takeIf { id -> it.any { b -> b.id == id } } ?: it.firstOrNull()?.id; loadError = null }
+            .onSuccess { bots = it; loadError = null }
             .onFailure { loadError = it.message }
     }
     LaunchedEffect(Unit) { while (bots.isEmpty()) { loadBots(); if (bots.isEmpty()) delay(4_000) } }
+    /** Fetches a job's latest messages again, if it's still the one on screen and idle. */
+    suspend fun reload(s: ChatState) {
+        val c = s.conversation ?: return
+        runCatching { messagePage(c) }.onSuccess { if (s.conversation != c || s.busy || !s.loaded || it.lastOrNull()?.id == s.messages.lastOrNull()?.id) return@onSuccess
+            s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE }
+    }
     // Live approvals from gorkd; reconnects if the stream drops.
     LaunchedEffect(Unit) {
         while (true) {
@@ -268,7 +291,9 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
             liveRuns.clear() // gorkd replays the runs still going, with their progress so far
             runCatching { Api.stream("api/events").collect { e ->
                 when (e.optString("type")) {
-                    "approval", "approval_done" -> refreshApprovals()
+                    "approval", "approval_done" -> { refreshApprovals(); tick++ }
+                    // A reply began or ended somewhere: here, or on the Mac, whose answer this phone hasn't got yet.
+                    "chats_changed" -> { tick++; model.current?.takeIf { !it.busy }?.let { reload(it) } }
                     "bots_changed" -> loadBots()
                     "tasks_changed" -> tick++
                     "task_run" -> {
@@ -279,9 +304,7 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
                         else {
                             liveRuns.remove(c)
                             // Done: show the saved reply if its chat is open.
-                            chats[t.getString("bot_id")]?.takeIf { it.conversation == c && !it.busy }?.let { s ->
-                                runCatching { messagePage(c) }.onSuccess { if (s.conversation != c || s.busy) return@onSuccess; s.messages.clear(); s.messages.addAll(it); s.hasOlder = it.size == PAGE }
-                            }
+                            model.current?.takeIf { it.conversation == c && !it.busy }?.let { reload(it) }
                         }
                     }
                     "task_progress" -> liveRuns[e.optInt("conversation_id")]?.apply {
@@ -309,106 +332,116 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
         if (bots.isEmpty()) return@LaunchedEffect
         // Clear the link only once handled: clearing it restarts this effect and would cancel the approve.
         try { when (l.host) {
-            "tasks" -> page = Page.Tasks
+            "tasks" -> page = Page.Repeats
             "chat" -> {
+                val id = l.pathSegments.firstOrNull()?.takeIf { b -> bots.any { it.id == b } } ?: bots.first().id
+                val new = l.getQueryParameter("new") != null // Ask, not a tap on a skill
+                // gork://chat/<bot>?conversation=<id>: one past chat (search_chats links to them).
+                val c = l.getQueryParameter("conversation")?.toIntOrNull()
+                val s = model.states.firstOrNull { it.conversation != null && it.conversation == c } ?: model.states.firstOrNull { c == null && !new && it.bot == id && it.busy }
+                    ?: ChatState(id).apply { if (new) show(null) else if (c != null) show(c, "Job") } // neither: its latest chat
+                l.getQueryParameter("text")?.let { if (s.input.isBlank()) s.input = it } // keep a draft you've started
+                s.focus = new
+                model.show(s)
                 page = Page.Chat
-                val id = l.pathSegments.firstOrNull()?.takeIf { b -> bots.any { it.id == b } } ?: sel ?: return@LaunchedEffect linkDone()
-                sel = id
-                chats.getOrPut(id) { ChatState() }.apply {
-                    if (l.getQueryParameter("new") != null && !busy) show(null)
-                    l.getQueryParameter("text")?.let { if (input.isBlank()) input = it } // keep a draft you've started
-                    focus = l.getQueryParameter("new") != null // Ask, not a tap on a bot
-                    // gork://chat/<bot>?conversation=<id>: one past chat (search_chats links to them).
-                    l.getQueryParameter("conversation")?.toIntOrNull()?.let { c ->
-                        if (!busy) {
-                            show(c, "Chat")
-                        } else if (conversation != c) scope.launch { snack.showSnackbar("This bot is still replying. Open that chat when it's done.") }
-                    }
-                }
             }
             "approve" -> {
-                page = Page.Today
+                page = Page.Jobs
                 refreshApprovals()
                 val a = approvals.firstOrNull { it.id == l.pathSegments.firstOrNull() }
                 when {
                     a == null -> snack.showSnackbar("That request was already answered.")
-                    a.kind == "question" -> { sel = a.botId; page = Page.Chat } // a yes isn't an answer: its choices show above the chat
+                    // A yes isn't an answer to a question: its choices show in its job.
+                    a.kind == "question" -> { model.show(model.states.firstOrNull { it.mine(a) } ?: ChatState(a.botId).apply { show(a.conversationId, "Job") }); page = Page.Chat }
                     else -> answer(a, true)
                 }
             }
         } } finally { linkDone() }
     }
 
-    /** Shows one of a bot's chats (from past chats, a task run or a Watch link). */
-    fun openChat(botId: String, id: Int, title: String) {
-        page = Page.Chat
-        sel = botId
-        val s = chats.getOrPut(botId) { ChatState() }
+    /** Shows one job (from the list, a repeat's run or a hand-off). */
+    fun openChat(botId: String, id: Int, title: String, helpers: Set<Int> = emptySet()) {
+        val s = model.states.firstOrNull { it.conversation == id } ?: ChatState(botId)
         if (!s.busy) s.show(id, title)
-        else if (s.conversation != id) scope.launch { snack.showSnackbar("This bot is still replying. Open that chat when it's done.") }
+        if (helpers.isNotEmpty()) s.helpers = helpers
+        model.show(s)
+        page = Page.Chat
     }
 
-    /** The ask box's send: a new chat with [to], opened. If that bot is mid-reply, the text waits in its chat's box instead. */
+    /** The ask box's send: a new job with [to], opened. */
     fun ask(to: Bot, text: String) {
-        val s = chats.getOrPut(to.id) { ChatState() }
-        if (s.busy) s.input = if (s.input.isBlank()) text else s.input + "\n" + text
-        else { s.show(null); s.ask = text }
+        model.show(ChatState(to.id).apply { show(null); ask = text })
         asking = false; askText = ""
-        sel = to.id; page = Page.Chat
+        page = Page.Chat
     }
-    fun back() { page = when (page) { Page.Browser -> Page.Chat; Page.Edit -> if (editing != null) Page.Chat else Page.Bots; Page.Chat, Page.Settings -> tab; else -> Page.Today } }
+    fun back() {
+        when (page) {
+            Page.Browser -> page = Page.Chat
+            Page.Edit -> page = if (model.current != null && editing?.id == model.current?.bot) Page.Chat else tab
+            Page.Chat -> { model.leave(); page = tab }
+            else -> page = Page.Jobs
+        }
+    }
 
-    BackHandler(page != Page.Today || asking) { if (asking) asking = false else back() }
-    val bot = bots.firstOrNull { it.id == sel }
-    val busy = chats.filterValues { it.busy }
-    LaunchedEffect(busy.keys) { tick++ }
-    val working = busy.keys + liveRuns.values.map { it.botId }
+    BackHandler(page != Page.Jobs || asking) { if (asking) asking = false else back() }
+    if (page > Page.Settings && page != Page.Edit && model.current == null) page = Page.Jobs // Android closed the app meanwhile
+    val bot = bots.firstOrNull { it.id == model.current?.bot }
+    /** What each job this phone is following is doing, by chat. Changes per step, not per word. */
+    val doing by remember { derivedStateOf {
+        fun step(steps: List<Step>, writing: Boolean) = steps.lastOrNull { it.status == "running" }?.label ?: if (writing) "Writing…" else "Thinking…"
+        model.states.filter { it.busy && !it.incognito && it.conversation != null }.associate { s -> s.conversation!! to (s.handoffs.lastOrNull { it.working }?.steps?.lastOrNull()?.label ?: step(s.steps, s.streaming.isNotEmpty())) } +
+            liveRuns.map { (c, r) -> c to step(r.steps, r.text.isNotEmpty()) }
+    } }
+    LaunchedEffect(doing.keys) { model.tidy(); tick++ }
+    val working = model.states.filter { it.busy }.map { it.bot }.toSet() + liveRuns.values.map { it.botId }
     val waiting = approvals.map { it.botId }.toSet()
     Scaffold(snackbarHost = { ClaySnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { pad ->
-        // A bot whose open chat is incognito shows grey.
-        androidx.compose.runtime.CompositionLocalProvider(LocalIncognito provides chats.filterValues { it.incognito }.keys) {
+        // A skill whose open chat is incognito shows grey.
+        androidx.compose.runtime.CompositionLocalProvider(LocalIncognito provides setOfNotNull(model.current?.takeIf { it.incognito }?.bot)) {
             Column(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                if (page <= Page.Tasks) {
+                if (page <= Page.Settings) {
                     Column(Modifier.weight(1f).clipToBounds()) {
-                        if (bots.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (page == Page.Settings) SettingsPage(onDisconnect) // reachable when gorkd isn't: its address is there
+                        else if (bots.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             if (loadError != null) ErrorCard("Can't reach Gork. Check that Tailscale is on.\n$loadError", retry = { scope.launch { loadBots() } })
                             else CircularProgressIndicator()
                         } else when (page) {
-                            Page.Chats -> ChatsPage(bots, approvals.map { it.conversationId }.toSet(), busy.values.mapNotNull { it.conversation }.toSet() + liveRuns.keys, tick, ::openChat)
-                            Page.Bots -> BotsPage(bots, waiting, working, new = { editing = null; page = Page.Edit }) { sel = it.id; page = Page.Chat }
-                            Page.Tasks -> TasksPage(bots, snack, tick, openTask, { openTask = null }, new = { if (askText.isBlank()) askText = "Every "; asking = true }, open = ::openChat)
-                            else -> TodayPage(bots, approvals, liveRuns, tick, settings = { page = Page.Settings }, answer = { a, yes -> scope.launch { answer(a, yes) } }, open = ::openChat,
-                                openTask = { openTask = it; page = Page.Tasks },
-                                stop = { c -> scope.launch { runCatching { Api.obj("api/conversations/$c/stop", "POST") }.onFailure { snack.showSnackbar("Couldn't stop it: ${it.message}") } } })
+                            Page.Repeats -> RepeatsPage(bots, snack, tick, setUp = { ask(bots.firstOrNull { b -> b.isMaster } ?: bots.first(), it) }, open = ::openChat)
+                            Page.Skills -> SkillsPage(bots, waiting, working, new = { editing = null; page = Page.Edit }, turn = { b, on -> scope.launch {
+                                bots = bots.map { if (it.id == b.id) it.copy(enabled = on) else it }
+                                runCatching { Api.obj("api/bots/${b.id}", "PUT", JSONObject().put("enabled", on)) }.onFailure { snack.showSnackbar("Couldn't turn ${b.name} ${if (on) "on" else "off"}: ${it.message}") }
+                                loadBots()
+                            } }) { editing = it; page = Page.Edit }
+                            else -> JobsPage(bots, approvals, doing, tick, new = { asking = true }) { c -> openChat(c.botId, c.id, c.title, c.helpers.map { it.id }.toSet()) }
                         }
                     }
-                    BottomBar(page, approvals.isNotEmpty(), go = { page = it }) { if (bots.isNotEmpty()) asking = true }
+                    BottomBar(page, approvals.size) { page = it }
                 } else if (page == Page.Chat) {
-                    if (bot == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    else {
-                        val s = chats.getOrPut(bot.id) { ChatState() }
-                        val status = when { bot.id in waiting -> Status.Waiting; s.busy || bot.id in working -> Status.Working; else -> Status.Ready }
-                        ChatHeader(bot, s, status, back = ::back, onHistory = { history = true }, onBrowser = { page = Page.Browser }, onEdit = { editing = bot; page = Page.Edit })
+                    val s = model.current
+                    if (bot == null || s == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    else key(s) {
+                        val run = s.conversation?.let { liveRuns[it] }
+                        val here = approvals.filter(s::mine)
+                        val status = when { here.isNotEmpty() -> Status.Waiting; s.busy || run != null -> Status.Working; else -> Status.Ready }
+                        JobHeader(bot, bots, s, run, status, back = ::back, new = { model.show(ChatState(bot.id).apply { show(null); focus = true }) }, incognito = { on -> model.show(ChatState(bot.id).apply { show(null, incognito = on); focus = true }) },
+                            onAbout = { about = true }, onBrowser = { page = Page.Browser }, onEdit = { editing = bot; page = Page.Edit })
                         if (s.incognito) IncognitoNote()
                         BoxWithConstraints(Modifier.weight(1f)) {
-                            Column {
-                                // This bot's asks, and those of bots it handed work to. They scroll within half the space, so they never push the message box off the screen.
-                                val here = approvals.filter { a -> a.botId == bot.id || s.handoffs.any { it.d.conversation == a.conversationId } }
-                                if (here.isNotEmpty()) Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight / 2).verticalScroll(rememberScrollState())) {
-                                    for (a in here) ApprovalCard(a, bots.firstOrNull { it.id == a.botId }) { yes, choice -> scope.launch { answer(a, yes, choice) } }
+                            val most = maxHeight / 2
+                            Chat(bot, s, model.scope, run, status, Modifier.fillMaxSize(), bots, { b, c, t -> openChat(b, c, t) }) {
+                                // What this job is stopped on sits right above the reply box. It scrolls within half the space, so it never pushes the box off the screen.
+                                if (here.isNotEmpty()) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.warn).heightIn(max = most).verticalScroll(rememberScrollState())) {
+                                    for (a in here) key(a.id) { ApprovalBar(a) { yes, choice -> scope.launch { answer(a, yes, choice) } } }
                                 }
-                                Chat(bot, s, model.scope, s.conversation?.let { liveRuns[it] }, status, Modifier.weight(1f), bots, ::openChat)
                             }
                         }
                     }
-                } else Column(Modifier.fillMaxSize().then(if (page == Page.Settings) Modifier.navigationBarsPadding() else Modifier.systemBarsPadding()).imePadding()) {
+                } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                     when (page) {
-                        Page.Settings -> SettingsPage(onDisconnect, ::back)
-                        Page.Browser -> BrowserPage(prefer = bot?.let { chats[it.id]?.conversation }, ::back)
-                        else -> BotEditor(editing, snack) { id, changed ->
-                            if (!changed) back()
-                            else if (id == null) { chats.remove(editing?.id); sel = null; page = Page.Bots }
-                            else { sel = id; page = Page.Chat }
+                        Page.Browser -> BrowserPage(prefer = model.current?.conversation, ::back)
+                        else -> BotEditor(editing, snack, start = { b -> model.show(ChatState(b.id).apply { show(null); focus = true }); page = Page.Chat }) { id, changed ->
+                            if (changed && id == null) { if (model.current?.bot == editing?.id) model.leave(); model.states.removeAll { it.bot == editing?.id }; page = Page.Skills }
+                            else back()
                             if (changed) scope.launch { loadBots(); GorkWidgets.refresh(ctx) }
                         }
                     }
@@ -417,36 +450,72 @@ private fun App(model: Chats, onDisconnect: () -> Unit, confirm: suspend (String
             if (asking) AskSheet(bots, askText, { askText = it }, { asking = false }, ::ask)
         }
     }
-    if (history && bot != null) HistorySheet(bot, onDismiss = { history = false }) { c ->
-        history = false
-        openChat(bot.id, c.id, c.title)
-    }
+    model.current?.let { s -> if (about && page == Page.Chat) AboutSheet(s, bots, onDismiss = { about = false }) }
 }
 
-/** The way back, which chat this is and with whom, then new chat and a menu for the rest. */
+/** The way back, which job this is, how far it's got, and a menu for the rest. */
 @Composable
-private fun ChatHeader(bot: Bot, s: ChatState, status: Status, back: () -> Unit, onHistory: () -> Unit, onBrowser: () -> Unit, onEdit: () -> Unit) {
+private fun JobHeader(bot: Bot, bots: List<Bot>, s: ChatState, run: LiveRun?, status: Status, back: () -> Unit, new: () -> Unit, incognito: (Boolean) -> Unit, onAbout: () -> Unit, onBrowser: () -> Unit, onEdit: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = maxOf(40.dp, statusBar())).padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val now = when (status) { Status.Waiting -> "waiting for you"; Status.Working -> "working"; Status.Ready -> "" }
+    val at = s.plan.indexOfFirst { it.status != "done" }
+    val far = when {
+        at >= 0 && now.isNotEmpty() -> "Step ${at + 1} of ${s.plan.size}, $now"
+        now.isNotEmpty() -> now.replaceFirstChar { it.uppercase() }
+        s.incognito || s.conversation == null -> if (bot.isMaster) "With Gork" else "With ${bot.name}"
+        else -> s.messages.firstOrNull()?.takeIf { !s.hasOlder }?.time(androidx.compose.ui.platform.LocalContext.current)?.let { "Started $it" } ?: bot.name
+    }
+    // The skill Gork put on it, as in the Jobs list.
+    val on = (s.handoffs.lastOrNull()?.d?.bot ?: s.messages.lastOrNull { it.delegations.isNotEmpty() }?.delegations?.last()?.bot)?.let { id -> bots.firstOrNull { it.id == id } } ?: bot
+    Row(Modifier.fillMaxWidth().background(cs.surface).padding(top = maxOf(40.dp, statusBar())).padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         BarIcon(Glyph.back, "Back", cs.onBackground, onClick = back)
-        SkillIcon(bot, 36.dp, dot(status == Status.Waiting, status == Status.Working), cs.background)
-        Row(Modifier.weight(1f).padding(start = 8.dp)) {
-            TwoLines(if (s.incognito) "Incognito chat" else s.title, bot.name + when (status) { Status.Waiting -> " · Needs your OK"; Status.Working -> " · Working"; Status.Ready -> "" })
-        }
-        BarIcon(Glyph.plus, "New chat", enabled = !s.busy) { s.show(null) }
+        SkillIcon(on, 36.dp, dot(status == Status.Waiting, status == Status.Working), cs.surface)
+        Row(Modifier.weight(1f).padding(start = 8.dp).clickable(onClickLabel = "About this job", onClick = onAbout)) { TwoLines(if (s.incognito) "Incognito chat" else s.title, far) }
         Box {
             var open by remember { mutableStateOf(false) }
             BarIcon(Glyph.more, "More") { open = true }
             DropdownMenu(open, { open = false }) {
                 fun pick(f: () -> Unit) = { open = false; f() }
-                DropdownMenuItem({ Text(if (s.incognito) "Close incognito chat" else "Incognito chat") }, pick { s.show(null, incognito = !s.incognito) }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) }, enabled = !s.busy)
-                DropdownMenuItem({ Text("Past chats") }, pick(onHistory), leadingIcon = { Icon(Icons.Outlined.History, null) })
+                DropdownMenuItem({ Text("About this job") }, pick(onAbout), leadingIcon = { Icon(Icons.Outlined.Info, null) })
+                DropdownMenuItem({ Text("New job") }, pick(new), leadingIcon = { Icon(Icons.Outlined.Add, null) })
+                DropdownMenuItem({ Text(if (s.incognito) "Close incognito chat" else "Incognito chat") }, pick { if (s.incognito) back() else incognito(true) }, leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) })
                 DropdownMenuItem({ Text("Browser") }, pick(onBrowser), leadingIcon = { Icon(Icons.Outlined.Language, null) })
-                DropdownMenuItem({ Text("Edit ${bot.name}") }, pick(onEdit), leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                DropdownMenuItem({ Text("Change ${bot.name}") }, pick(onEdit), leadingIcon = { Icon(Icons.Outlined.Edit, null) })
             }
         }
     }
     HorizontalDivider(color = cs.outlineVariant)
+}
+
+/** About this job: its plan, what it paid or wants to, its files, the skills on it and the commands it ran, from the messages loaded so far. */
+@Composable
+private fun AboutSheet(s: ChatState, bots: List<Bot>, onDismiss: () -> Unit) = ClaySheet(onDismiss) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val plan = s.plan.toList().ifEmpty { s.messages.lastOrNull { it.plan.isNotEmpty() }?.plan.orEmpty() }
+    val cards = s.messages.flatMap { it.shell }
+    val money = cards.filter { it.kind == "payment" && it.status == "done" }
+    val files = s.messages.flatMap { it.files }.distinctBy { it.url }
+    val skills = (s.messages.flatMap { m -> m.delegations.map { it.bot } } + s.handoffs.map { it.d.bot }).distinct().mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    val ran = cards.filter { it.kind == null }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Words("About this job", 18, 24, 600)
+        @Composable fun part(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth()) { Heading(title); content() }
+        if (plan.isNotEmpty()) part("Plan") { PlanList(plan) }
+        if (money.isNotEmpty()) part("Money") { for (c in money) Words(c.command, modifier = Modifier.padding(vertical = 3.dp), maxLines = 3) }
+        if (files.isNotEmpty()) part("Files") { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (f in files) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } }) } }
+        part(if (skills.size > 1) "Skills" else "Skill") {
+            for (b in skills.ifEmpty { bots.filter { it.id == s.bot } }) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { SkillIcon(b); TwoLines(b.name, b.role) }
+        }
+        if (ran.isNotEmpty()) part("What it ran") {
+            for (c in ran.takeLast(20)) Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val ok = c.status == "done"
+                Icon(if (ok) Glyph.tick else Glyph.cross, if (ok) "Done" else "Not run", Modifier.size(14.dp), tint = if (ok) cs.okText else cs.onSurfaceVariant)
+                Text(c.command.lineSequence().first(), fontFamily = Mono, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.navigationBarsPadding())
+    }
 }
 
 /** Under the header while the chat is incognito. */
@@ -455,23 +524,6 @@ private fun IncognitoNote() = Row(Modifier.fillMaxWidth().padding(horizontal = 1
     Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Incognito: this chat isn't saved, and it's erased when you close it.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
-}
-
-/** One row in the app's bottom sheets. */
-@Composable
-private fun SheetRow(text: String, onClick: () -> Unit, sub: String? = null, leading: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -484,54 +536,34 @@ private fun ClaySheet(onDismiss: () -> Unit, content: @Composable ColumnScope.()
 @Composable
 fun CircleIcon(icon: ImageVector, label: String, onClick: () -> Unit, size: Dp = 46.dp) = ClayIconButton(icon, label, onClick, size)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** What the job is stopped on, in yellow above the reply box: what it wants, the exact command or payment, and the answers. */
 @Composable
-private fun HistorySheet(bot: Bot, onDismiss: () -> Unit, open: (Conversation) -> Unit) {
-    var list by remember { mutableStateOf<List<Conversation>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(bot.id) { runCatching { Api.arr("api/bots/${bot.id}/conversations").list(Conversation::of) }.onSuccess { list = it }.onFailure { error = it.message } }
-    ClaySheet(onDismiss) {
-        Row(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SkillIcon(bot, 38.dp)
-            Text("Chats with ${bot.name}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+private fun ApprovalBar(a: Approval, answer: (Boolean, String?) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val pay = a.command.startsWith("Pay ")
+    val title = when { a.kind == null -> "Run this?"; a.kind == "question" -> a.command; pay -> a.command.lineSequence().first() + "?"; else -> a.reason.ifEmpty { "${a.botName} needs your OK" } }
+    val detail = when { a.kind == "question" -> ""; pay -> a.command.lineSequence().drop(1).joinToString("\n"); a.kind == null -> a.reason; else -> a.command }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Words(title, 17, 23, 700, maxLines = 4, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (a.kind == null) Text(a.command, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth().background(cs.surface, RoundedCornerShape(8.dp)).padding(10.dp))
+            if (detail.isNotEmpty()) Words(detail, 14, 20, color = cs.onSurfaceVariant, maxLines = Int.MAX_VALUE)
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp)) } }
-            if (list == null && error == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-            if (list?.isEmpty() == true) item { Text("No chats yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp)) }
-            items(list.orEmpty(), key = { it.id }) { c ->
-                SheetRow(c.title, { open(c) }, sub = c.createdAt.take(16).replace('T', ' ')) { ClayTile(Icons.Outlined.ChatBubbleOutline) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApprovalCard(a: Approval, bot: Bot?, answer: (Boolean, String?) -> Unit) {
-    ClayCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bot != null) SkillIcon(bot, 40.dp) else Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp))
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(if (a.kind == "question") "${a.botName} asks" else "${a.botName} needs your OK", style = MaterialTheme.typography.titleMedium)
-                    if (a.reason.isNotBlank()) Text(a.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (a.kind == "question") {
+            for (o in a.options) ClayButton(o, { answer(true, o) }, Modifier.fillMaxWidth(), ClayKind.Secondary, height = 46.dp)
+            if (a.allowOther) {
+                var other by remember(a.id) { mutableStateOf("") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClayField(other, { other = it }, Modifier.weight(1f), "Something else…")
+                    ClayButton("Send", { answer(true, other.trim()) }, enabled = other.isNotBlank())
                 }
             }
-            Text(a.command, fontFamily = if (a.kind == null) Mono else null, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(12.dp))
-            if (a.kind == "question") Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (o in a.options) ClayButton(o, { answer(true, o) }, Modifier.fillMaxWidth(), ClayKind.Secondary)
-                if (a.allowOther) {
-                    var other by remember(a.id) { mutableStateOf("") }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(other, { other = it }, Modifier.weight(1f), placeholder = { Text("Something else…") }, singleLine = true)
-                        ClayButton("Send", { if (other.isNotBlank()) answer(true, other.trim()) })
-                    }
-                }
-                ClayButton("Skip", { answer(false, null) }, Modifier.fillMaxWidth(), ClayKind.Secondary)
-            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClayButton(if (a.kind == "payment") "Don't pay" else "Don't", { answer(false, null) }, Modifier.weight(1f), ClayKind.Secondary)
-                ClayButton(if (a.kind == "payment") "Pay" else "Do it", { answer(true, null) }, Modifier.weight(1f), icon = Icons.Outlined.Fingerprint)
+            ClayButton("Skip", { answer(false, null) }, Modifier.fillMaxWidth(), ClayKind.Quiet, height = 44.dp)
+        } else {
+            val (yes, no) = when (a.kind) { null -> "Run it" to "Don't run"; "handoff" -> "I'm done" to "Cancel"; "payment" -> "Pay" to "Don't pay"; "email" -> "Send" to "Don't send"; else -> "Approve" to "Don't" }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayButton(yes, { answer(true, null) }, Modifier.weight(1.4f), icon = Icons.Outlined.Fingerprint)
+                ClayButton(no, { answer(false, null) }, Modifier.weight(1f), ClayKind.Secondary)
             }
         }
     }
@@ -552,7 +584,7 @@ fun ErrorCard(text: String, retry: (() -> Unit)? = null) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, status: Status, modifier: Modifier, bots: List<Bot>, open: (String, Int, String) -> Unit) {
+private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, status: Status, modifier: Modifier, bots: List<Bot>, open: (String, Int, String) -> Unit, dock: @Composable () -> Unit) {
     val list = rememberLazyListState()
     var input by s::input
     // The composer's own value, so a prefilled text (from a widget) puts the cursor at its end.
@@ -708,7 +740,8 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
             itemsIndexed(s.messages, key = { i, m -> if (m.id > 0) m.id else -i - 1 }) { _, m ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (d in m.delegations) HandoffCard(bots.firstOrNull { it.id == d.bot }, d, null) { open(d.bot, d.conversation, d.task.take(40)) }
-                    Bubble(m)
+                    val told = m.runPrompt
+                    if (told != null) RunPrompt(told) else Said(bot, m)
                 }
             }
             items(s.handoffs.toList(), key = { "handoff-" + it.d.id }) { h ->
@@ -721,49 +754,52 @@ private fun Chat(bot: Bot, s: ChatState, scope: CoroutineScope, run: LiveRun?, s
             s.error?.let { item { ErrorCard(it, retry = if (s.loaded) null else ({ s.error = null })) } }
         }
       }
-        Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }, shoot = ::shoot) {
+        dock()
+        Composer(bot, value, { value = it; input = it.text }, s.busy || run != null, status, { send() }, Modifier.focusRequester(field), s, attach = { pick.launch(arrayOf("*/*")) }, shoot = ::shoot) {
             scope.launch { s.conversation?.let { runCatching { Api.obj("api/conversations/$it/stop", "POST") } } }
         }
     }
 }
 
+/** What a scheduled run was told, folded: you come for what it found. */
 @Composable
-private fun Bubble(m: Msg) {
+private fun RunPrompt(text: String) {
+    var open by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (open) "Hide" else "Show") { open = !open }.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Glyph.clock, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            Words("What this repeat was told", 14, 20, 500, cs.onSurfaceVariant)
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+        }
+        if (open) Words(text, 15, 22, modifier = Modifier.padding(top = 6.dp).fillMaxWidth().background(cs.surfaceVariant, RoundedCornerShape(10.dp)).padding(12.dp), maxLines = Int.MAX_VALUE)
+    }
+}
+
+/** One message: who said it and when, then what they said, the full width. */
+@Composable
+private fun Said(bot: Bot, m: Msg) {
     val mine = m.role == "user"
     val cs = MaterialTheme.colorScheme
-    if (mine && m.files.isNotEmpty()) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        Column(Modifier.fillMaxWidth().padding(bottom = if (m.content.isEmpty()) 0.dp else 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (f in m.files) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } })
-        }
-    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val photos = if (mine) emptyList() else m.files.filter { it.url.startsWith("/api/photos/") }
-    val made = if (mine) emptyList() else m.files.filter { !it.url.startsWith("/api/photos/") } // files a tool made
+    val made = m.files.filter { it !in photos } // attached, or made by a tool
     if (m.content.isEmpty() && photos.isEmpty() && made.isEmpty() && m.plan.isEmpty()) return
-    // Tap a message for when it was sent.
-    var timed by remember(m.id) { mutableStateOf(false) }
-    val time = if (timed) m.time(androidx.compose.ui.platform.LocalContext.current) else null
-    val timeStyle = type(14, 20)
-    val tap = Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show the time") { timed = !timed }
-    if (mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        // Bottom right of the bubble: the column is as wide as its widest line, so End is the bubble's edge.
-        Column(Modifier.widthIn(max = 328.dp).clip(RoundedCornerShape(16.dp)).background(cs.selected).then(tap).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            SelectionContainer { Text(m.content, style = type(16, 23), color = cs.onSurface) }
-            if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mine) Box(Modifier.size(28.dp).background(cs.surfaceVariant, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Person, null, Modifier.size(17.dp), tint = cs.onSurfaceVariant) }
+            else Avatar(bot, 28.dp)
+            Words(if (mine) "You" else bot.name, 15, 21, 600)
+            m.time(ctx)?.let { Words(it, 13, 20, color = cs.onSurfaceVariant) }
         }
-    } else Column(Modifier.fillMaxWidth().then(tap)) {
         if (m.plan.isNotEmpty()) PlanList(m.plan)
         if (m.steps.isNotEmpty()) StepsSummary(m.steps)
-        if (m.content.isNotEmpty()) SelectionContainer { Markdown(m.content, cs.onSurface) }
+        if (m.content.isNotEmpty()) SelectionContainer { if (mine) Text(m.content, style = type(16, 23), color = cs.onSurface) else Markdown(m.content, cs.onSurface) }
         if (photos.isNotEmpty()) PhotoGrid(photos)
-        if (made.isNotEmpty()) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (f in made) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } })
-            }
+        if (made.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (f in made) FileChip(f, open = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + f.url))) } })
         }
         if (m.stopped) Text("Stopped", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        if (time != null) Text(time, style = timeStyle, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.End).padding(top = 3.dp))
     }
 }
 
@@ -816,7 +852,7 @@ private fun StepRow(st: Step) {
     }
 }
 
-/** Gork handing a task to another bot: who has it, what it is, and its latest steps while it works ([live] set). Tap to open that bot's side. */
+/** Gork handing a task to another bot: who has it, what it is, and its latest steps while it works ([live] set). Tap to see what it did. */
 @Composable
 private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (() -> Unit)? = null, open: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -831,7 +867,7 @@ private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (
             }
             if (live != null && stop != null) ClayButton("Stop", stop, kind = ClayKind.Secondary, icon = Icons.Rounded.Stop, height = 34.dp)
             else if (live == null) Row(Modifier.clip(CircleShape).background(cs.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = Color(0xFF2F9E44))
+                Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = OK)
                 Text("Done", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
             }
         }
@@ -839,7 +875,7 @@ private fun HandoffCard(helper: Bot?, d: Delegation, live: LiveHandoff?, stop: (
     }
 }
 
-/** The helper's latest steps, three at most: done ones ticked green, the current one with an amber dot. */
+/** The helper's latest steps, three at most: done ones ticked green, the current one with a dot. */
 @Composable
 private fun StepList(steps: List<Step>, writing: Boolean) {
     val cs = MaterialTheme.colorScheme
@@ -851,11 +887,11 @@ private fun StepList(steps: List<Step>, writing: Boolean) {
                 val (fill, mark) = when (st.status) {
                     "running" -> cs.surfaceVariant to null
                     "error" -> cs.error to Icons.Outlined.PriorityHigh
-                    else -> Color(0xFF2F9E44) to Icons.Outlined.Check
+                    else -> OK to Icons.Outlined.Check
                 }
                 Box(Modifier.size(18.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
                     if (mark != null) Icon(mark, null, Modifier.size(12.dp), tint = Color.White)
-                    else Box(Modifier.size(8.dp).background(Color(0xFFD08A2E), CircleShape))
+                    else Box(Modifier.size(8.dp).background(OK, CircleShape))
                 }
                 Text(st.label, style = MaterialTheme.typography.bodySmall, color = if (st.status == "running") cs.onSurface else cs.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
@@ -889,7 +925,7 @@ private fun Live(bot: Bot, steps: List<Step>, streaming: String, startedAt: Long
 }
 
 @Composable
-private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, shoot: (video: Boolean) -> Unit, stop: () -> Unit) {
+private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) -> Unit, busy: Boolean, status: Status, send: () -> Unit, field: Modifier, s: ChatState, attach: () -> Unit, shoot: (video: Boolean) -> Unit, stop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
     // 30dp off the bottom of the screen, or 10 off the keyboard.
@@ -912,7 +948,7 @@ private fun Composer(bot: Bot, input: TextFieldValue, onInput: (TextFieldValue) 
                 }
             }
             BasicTextField(input, onInput, field.weight(1f).align(Alignment.CenterVertically).padding(vertical = 16.dp), textStyle = type(16, 21).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), maxLines = 6) { inner ->
-                Box { if (input.text.isEmpty()) Words("Message ${bot.name}…", 16, 21, color = cs.onSurfaceVariant); inner() }
+                Box { if (input.text.isEmpty()) Words(if (s.messages.isEmpty() && !s.busy) "What do you need?" else if (status == Status.Waiting) "Answer above first" else "Reply, or change the job", 16, 21, color = cs.onSurfaceVariant); inner() }
             }
             val canSend = busy || ((input.text.isNotBlank() || s.attachments.isNotEmpty()) && s.uploading == 0 && s.loaded)
             Box(Modifier.padding(vertical = 7.dp)) { SendButton(canSend, stop = busy) { if (busy) stop() else send() } }

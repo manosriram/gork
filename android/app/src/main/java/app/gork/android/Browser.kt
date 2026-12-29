@@ -136,7 +136,7 @@ fun BrowserPage(prefer: Int?, back: () -> Unit) {
                 tab == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                     Icon(Icons.Outlined.Language, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(36.dp))
                     Text("The browser is closed", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
-                    Text("It opens when a bot needs it, and closes after 15 minutes unused.", color = Color.White.copy(alpha = 0.6f),
+                    Text("It opens when a job needs it, and closes after 15 minutes unused.", color = Color.White.copy(alpha = 0.6f),
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 }
                 image == null -> CircularProgressIndicator(color = Color.White)
@@ -173,7 +173,7 @@ private fun LivePage(image: ImageBitmap, onTap: (Float, Float) -> Unit, onScroll
         // The picture alone is zoomed; the gestures sit on the box around it, so they get plain screen points and
         // toPage() undoes the zoom exactly once.
         Image(
-            image, "The bot's browser", contentScale = ContentScale.Fit,
+            image, "Gork's browser", contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize()
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y; transformOrigin = TransformOrigin(0f, 0f) },
         )

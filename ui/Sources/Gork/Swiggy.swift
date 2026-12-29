@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Swiggy (Integrations › Swiggy): sign in so bots with the Swiggy skill can order through Swiggy's own tools
+// MARK: - Swiggy (Settings › Swiggy): sign in so bots with the Swiggy skill can order through Swiggy's own tools
 
 struct SwiggySettings: View {
     @Environment(\.theme) private var t

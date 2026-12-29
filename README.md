@@ -25,9 +25,9 @@ What bots can do:
 - **Read the web better.** Main content only, PDFs, JSON, reading past the cut-off, and news search with dates.
 - **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
 - **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then click Connect Google.
-- **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
+- **Repeats.** Say what should happen and when; change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
-- **See pictures** you attach, when the model supports images (Integrations → AI model → Pictures).
+- **See pictures** you attach, when the model supports images (Settings → AI model → Pictures).
 
 ## Parts
 
@@ -39,7 +39,7 @@ What bots can do:
 
 ## Install
 
-**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and keeps running when you quit the app; after restarting the Mac, open Gork to start it again. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Server, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
+**Mac app.** Download `Gork.dmg` from the [latest release](https://github.com/manosriram/gork/releases/latest) (Apple silicon), open it and drag Gork to Applications. Its server, gorkd, is built in and keeps running when you quit the app; after restarting the Mac, open Gork to start it again. With [Tailscale](https://tailscale.com) on, your phone reaches it at the address in Settings → Remote access, where you can also point the app at another computer. The app isn't notarized: the first time, allow it in System Settings → Privacy & Security.
 
 **Only the server**, always on. Run the same command again to update.
 
@@ -69,8 +69,8 @@ Gork can think with the agent CLIs installed on the server, the way [T3 Code](ht
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash`, then run `claude` once to sign in | `claude-code:opus`, `claude-code:sonnet`, `claude-code:haiku` | `claude` in stream-json mode |
 | Antigravity | its `agy` CLI, signed in | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
 
-- **Picking one.** Ready CLIs show under Integrations → AI model, and their models are in every model list (the default, or one skill's own). A skill on Claude Code or Antigravity uses your subscription there, not an API key.
-- **OpenCode Go** models run on `opencode serve` once OpenCode is installed; turn that off under Integrations → AI model to have gorkd call OpenCode Go's API itself, as it did before. Incognito chats always do, so no CLI keeps a copy of them.
+- **Picking one.** Ready CLIs show under Settings → AI model, and their models are in every model list (the default, or one skill's own). A skill on Claude Code or Antigravity uses your subscription there, not an API key.
+- **OpenCode Go** models run on `opencode serve` once OpenCode is installed; turn that off under Settings → AI model to have gorkd call OpenCode Go's API itself, as it did before. Incognito chats always do, so no CLI keeps a copy of them.
 - **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
 - **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. gorkd looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
 
@@ -88,4 +88,4 @@ make test       # gorkd tests
 make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in gorkd/bench/results/
 ```
 
-Add a model API key (OpenCode Go) in Integrations → AI model on first launch.
+Add a model API key (OpenCode Go) in Settings → AI model on first launch.

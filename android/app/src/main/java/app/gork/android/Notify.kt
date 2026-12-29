@@ -36,7 +36,7 @@ class EventService : Service() {
         nm.createNotificationChannels(listOf(
             NotificationChannel(CH_ALERTS, "Needs you", NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CH_TASKS, "Tasks", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(CH_URGENT, "Urgent from your bots", NotificationManager.IMPORTANCE_HIGH), // heads-up
+            NotificationChannel(CH_URGENT, "Urgent from Gork", NotificationManager.IMPORTANCE_HIGH), // heads-up
             NotificationChannel(CH_LINK, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
         ))
         startForeground(ID_LINK, build(CH_LINK, "Gork is on the clock", "").setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

@@ -44,6 +44,12 @@ struct SkillDraft: Codable, Hashable {
     var autonomy: String? = nil
 }
 
+/// A skill with a change worked in ("never pick red-eyes"), not saved, and what Gork says it changed.
+struct SkillRevision: Decodable {
+    let persona, use_for, autonomy, said: String
+    let skills: [String]
+}
+
 /// Fields sent when creating or updating a skill (a bot, to gorkd).
 struct BotDraft: Encodable, Equatable {
     var name = ""
@@ -102,9 +108,17 @@ struct Conversation: Codable, Identifiable, Hashable {
     let bot_id: String
     let title: String
     var created_at: String? = nil // UTC, "2026-12-14 07:18:53"
-    /// Recent chats only: when its latest message came (UTC), and the chats Gork handed work to from it.
+    /// The Jobs list only: when its latest message came (UTC), and the chats Gork handed work to from it.
     var last_at: String? = nil
     var helpers: [Helper]? = nil
+    /// How it stands (waiting | working | done | failed), one line on where it's got to, the repeat that started it, and its
+    /// checklist while it's working. Missing from an older gorkd.
+    var state: String? = nil
+    var note: String? = nil
+    var task: Repeat? = nil
+    var plan: [PlanStep]? = nil
+
+    struct Repeat: Codable, Hashable { let id: Int; let title: String }
 
     struct Helper: Codable, Identifiable, Hashable {
         let id: Int
@@ -112,7 +126,13 @@ struct Conversation: Codable, Identifiable, Hashable {
         let title: String
     }
 
-    /// For the sidebar's groups: "Today", "Yesterday" or "Earlier", by its latest message.
+    /// For the Jobs list: the time of its latest message, or the day once that's before yesterday.
+    var clock: String {
+        guard let s = last_at ?? created_at, let d = Message.utc.date(from: s) else { return "" }
+        return group == "Earlier" ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// For the Jobs list's groups: "Today", "Yesterday" or "Earlier", by its latest message.
     var group: String {
         guard let s = last_at ?? created_at, let d = Message.utc.date(from: s) else { return "Earlier" }
         return Calendar.current.isDateInToday(d) ? "Today" : Calendar.current.isDateInYesterday(d) ? "Yesterday" : "Earlier"
@@ -151,7 +171,7 @@ struct Message: Codable, Identifiable, Hashable {
         return String(content[..<end.lowerBound])
     }
 
-    /// When it was sent, for the corner of its bubble: "3:42 PM" today, with the day before it otherwise.
+    /// When it was sent, shown beside its sender: "3:42 PM" today, with the day before it otherwise.
     var time: String? {
         guard let s = created_at else { return nil }
         // Parsed and formatted once per message: rows redraw often while a reply streams. Keyed by day too, so "today" rolls over.
@@ -267,6 +287,8 @@ struct GorkTask: Codable, Hashable, Identifiable {
     let when: String
     let last: TaskRun?
     let running: Bool
+    /// How its last ten runs went, oldest first: running | done | quiet (nothing new) | partly | failed. Missing from an older gorkd.
+    var recent: [String]? = nil
 
     var isOn: Bool { enabled == 1 }
     var repeats: Bool { cron != nil }

@@ -16,15 +16,18 @@ struct GorkApp: App {
                 .onAppear(perform: applyAppearance)
                 .onAppear { QuickBar.shared.start(root) } // ⌥Space from any app
                 .onChange(of: appearance) { applyAppearance() }
-                .frame(minWidth: 960, minHeight: 600) // the 248pt sidebar, and the Tasks list beside its detail
+                .frame(minWidth: 960, minHeight: 600) // the rail, the list beside it and a chat
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Chat") { root.newChat() }.keyboardShortcut("n")
+                Button("New Job") { root.newJob() }.keyboardShortcut("n")
                 Button("New Incognito Chat") { root.newChat(incognito: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Quick Bar") { QuickBar.shared.toggle() }.keyboardShortcut("k")
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { root.route = .settings; root.showWindow() }.keyboardShortcut(",")
             }
             CommandGroup(before: .toolbar) {
                 Button("Switch Light or Dark") {
@@ -32,10 +35,6 @@ struct GorkApp: App {
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             }
-        }
-        // The Mac's own Settings window, on ⌘, and the sidebar's last row.
-        Settings {
-            SettingsWindow().environmentObject(root)
         }
         // The bot's browser, big: opened by clicking the browser view in a chat. Just the page, a hairline round it.
         Window("Browser", id: "browser") {
@@ -64,22 +63,29 @@ final class HelperStore: ObservableObject {
 // with Xcode). Works fine; migrate only if it starts to hurt.
 @MainActor
 final class RootModel: ObservableObject {
-    enum Route: Hashable { case home, skills, skill(String), tasks, integrations, chat(String) } // skill: its page, by id; "+" for one being made
+    /// home: a new job; chat: the job open with that skill; tasks: Repeats; skill: its page, by id, "+" for one being made.
+    enum Route: Hashable { case home, skills, skill(String), tasks, settings, chat(String) }
 
     @Published var bots: [Bot] = []
-    @Published var route: Route = .home
+    @Published var route: Route = .home { didSet { if onJobs { lastJob = route } } }
+    /// Where Jobs goes back to from another page.
+    private(set) var lastJob: Route = .home
+    var onJobs: Bool { if case .chat = route { return true }; return route == .home }
+    var onSkills: Bool { if case .skill = route { return true }; return route == .skills }
+    /// The skill whose page shows: the one picked, else the first; "+" is a new one.
+    var skillShown: String { if case .skill(let id) = route { return id }; return skills.first?.id ?? "+" }
     @Published var error: String?
     /// Conversation to show once the target bot's chat appears (e.g. after clicking a handoff card).
     @Published var pendingConversation: Int?
-    /// Bumped whenever tasks change or run, so the Tasks page reloads.
+    /// Bumped whenever tasks change or run, so Repeats reloads.
     @Published var taskTick = 0
     /// Commands waiting for a yes or no, from any chat or scheduled task.
     @Published var approvals: [Approval] = []
     /// The bot is stopped on a yes or no from you: its avatar rests instead of working.
     func waiting(_ bot: String) -> Bool { approvals.contains { $0.bot_id == bot } }
-    /// The chat on screen, so the sidebar can mark it among Recent chats.
+    /// The chat on screen, so the Jobs list can mark it.
     @Published var openChat: Int?
-    /// Bumped when a chat is started or answered, so Recent chats reloads.
+    /// Bumped when a chat is started or answered, so the Jobs list reloads.
     @Published var chatsTick = 0
     /// A helper bot's handoff in progress, keyed by the helper's conversation: what it has written and done so far.
     /// Kept in its own object: it changes with every streamed word, and only the chat and hand-off cards show it,
@@ -89,17 +95,30 @@ final class RootModel: ObservableObject {
         get { helpers.live }
         set {
             helpers.live = newValue
-            let ids = Set(newValue.keys)
-            if ids != helperChats { helperChats = ids }
+            noteDoing()
         }
     }
-    @Published private var helperChats: Set<Int> = []
-    /// Replies in progress in the app's own chats (incognito ones aside), for Today's Running list: changes per step, not per word.
-    @Published var chatRuns: [Int: HelperLive] = [:]
-    /// A bot is at work in this chat, whoever asked.
-    func running(_ chat: Int) -> Bool { chatRuns[chat] != nil || helperChats.contains(chat) }
-    /// Names of the chats the sidebar has seen, so a chat's header has its name before the chat loads.
+    /// Replies in progress in the app's own chats (incognito ones aside): changes per step, not per word.
+    @Published var chatRuns: [Int: HelperLive] = [:] { didSet { noteDoing() } }
+    /// What's being done in each chat at work here, whoever asked. Changes per step, not per word.
+    @Published private(set) var doing: [Int: String] = [:]
+    private func noteDoing() {
+        let now = helpers.live.merging(chatRuns) { _, own in own }.mapValues(\.doing)
+        if now != doing { doing = now }
+    }
+    func running(_ chat: Int) -> Bool { doing[chat] != nil }
+    /// The Jobs list, as last loaded; nil before that.
+    @Published var recents: [Conversation]?
+    /// Every job seen in the list, by chat, so an open one's header has its name, start and helpers.
+    @Published var known: [Int: Conversation] = [:]
+    /// Names of the chats seen there and of their helpers', so a chat's header has its name before the chat loads.
     @Published var titles: [Int: String] = [:]
+    func learn(_ list: [Conversation]) {
+        var titles = titles, known = known
+        for c in list { known[c.id] = c; titles[c.id] = c.title; for h in c.helpers ?? [] { titles[h.id] = h.title } }
+        if titles != self.titles { self.titles = titles }
+        if known != self.known { self.known = known }
+    }
 
     /// A chat got its answer: say so if you aren't looking at it.
     func answered(_ bot: Bot, _ chat: Int, _ asked: String, _ text: String) {
@@ -113,10 +132,23 @@ final class RootModel: ObservableObject {
         let m = chat(for: to)
         if incognito { if m.replying { return }; m.toggleIncognito() } else { m.newChat() }
         route(to: to)
-        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        showWindow()
     }
 
-    /// What's typed in Today's ask box, so dropping a file there takes it along to the chat.
+    /// The page a job starts on.
+    func newJob() { route = .home; showWindow() }
+    /// Starts a job with Gork and opens it.
+    func ask(_ text: String) {
+        guard let gork = master else { return }
+        let m = chat(for: gork)
+        m.newChat()
+        m.input = text
+        m.send()
+        route(to: gork)
+    }
+    func showWindow() { NSApp.windows.first { $0.canBecomeMain && $0.title == "Gork" }?.makeKeyAndOrderFront(nil) }
+
+    /// What's typed in the new job's ask box, so dropping a file there takes it along to the chat.
     var asking: String?
 
     /// Files dropped on the window: attached to the chat on screen or, from any other page, to a new one with Gork.
@@ -132,7 +164,7 @@ final class RootModel: ObservableObject {
     }
     var dropLabel: String {
         if case .chat = route { return "Drop to attach" }
-        return "Drop to attach to a new chat"
+        return "Drop to attach to a new job"
     }
 
     func rename(_ chat: Int, _ title: String) async {
@@ -149,21 +181,23 @@ final class RootModel: ObservableObject {
             let _: [String: Bool] = try await API.send("DELETE", "api/conversations/\(c.id)?ordinary=1")
             for h in c.helpers ?? [] { chats[h.bot_id]?.forget(h.id) }
             chats[c.bot_id]?.forget(c.id)
-            titles[c.id] = nil
+            titles[c.id] = nil; known[c.id] = nil
             chatsTick += 1
         } catch { chatError = error.localizedDescription }
     }
-    /// What went wrong renaming or deleting a chat, shown above Recent chats.
+    /// What went wrong renaming or deleting a chat, shown above the Jobs list.
     @Published var chatError: String?
     /// An id for a reply's row in a chat, before it has a message id (those are positive).
     nonisolated static func newRow() -> Int { -Int.random(in: 1...Int.max) }
-    /// bot: who is doing it, for Today's Running list. quick: a Quick Bar ask, which its chat can stop; handoffs: what it handed on.
+    /// bot: who is doing it, when it isn't clear from the chat. quick: a Quick Bar ask, which its chat can stop; handoffs: what it handed on.
     struct HelperLive: Equatable {
         var task: String; var bot: String? = nil; var text = ""; var steps: [Step] = []; var startedAt: Date? = nil
         var quick = false; var handoffs: [LiveDelegation] = []
         /// Its row in the chat. Once you've asked something else there meanwhile: the last message above it, and the reply as it
         /// was then. It shows held at that until it's done: growing on, it would push down the answer you're reading.
         var row = RootModel.newRow(); var after: Int? = nil; var held: Message? = nil
+        /// Its latest step, in a line.
+        var doing: String { steps.last { $0.status == "running" }?.label ?? (text.isEmpty ? "Thinking…" : "Writing…") }
         var message: Message { held ?? Message(id: row, role: "assistant", content: text, steps: steps) }
 
         mutating func add(_ st: Step) {
@@ -219,7 +253,7 @@ final class RootModel: ObservableObject {
         route = .skill(bot?.id ?? "+")
     }
 
-    /// Turning one off or on from the Skills table: shown at once, and put back if gorkd says no.
+    /// Turning one off or on in the Skills list: shown at once, and put back if gorkd says no.
     func turn(_ b: Bot, on: Bool) async {
         func show(_ v: Bool?) { if let i = bots.firstIndex(where: { $0.id == b.id }) { bots[i].enabled = v } }
         show(on)
@@ -234,11 +268,11 @@ final class RootModel: ObservableObject {
     @Published var skillError: String?
 
     init() {
-        // Dev shortcut: `Gork -route skills|tasks|integrations|<bot id>` or `Gork -editor +|<skill id>` opens a screen at launch (argument only, not saved).
+        // Dev shortcut: `Gork -route skills|tasks|settings|<bot id>` or `Gork -editor +|<skill id>` opens a screen at launch (argument only, not saved).
         switch UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["route"] as? String {
         case "skills": route = .skills
         case "tasks": route = .tasks
-        case "integrations": route = .integrations
+        case "settings", "integrations": route = .settings
         case let id?: route = .chat(id) // a bot's chat; load() falls back to Home if there's no such bot
         default: break
         }
@@ -256,6 +290,7 @@ final class RootModel: ObservableObject {
             bots = try await API.get("api/bots")
             error = nil
             if case .chat(let id) = route, bot(id) == nil { route = .home }
+            if case .chat(let id) = lastJob, bot(id) == nil { lastJob = .home }
             if case .skill(let id) = route, id != "+", bot(id) == nil { route = .skills }
         } catch {
             self.error = error.localizedDescription
@@ -273,7 +308,7 @@ final class RootModel: ObservableObject {
         route(to: b)
     }
 
-    /// A task for the Tasks page to select once it shows.
+    /// A task for Repeats to select once it shows.
     @Published var pendingTask: Int?
 
     func open(task id: Int) {
@@ -370,7 +405,7 @@ final class RootModel: ObservableObject {
         }
     }
 
-    /// Set to ask "Delete X?" (one alert for the Skills page and a skill's own).
+    /// Set to ask "Delete X?" (one alert for the Skills list and a skill's own page).
     @Published var confirmDelete: Bot?
     @Published var googleTick = 0 // bumped when a Google account connects or needs reconnecting
 
@@ -393,7 +428,10 @@ struct Shell: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar()
+            Rail()
+            if !root.bots.isEmpty {
+                if root.onJobs { JobsList() } else if root.onSkills { SkillList() }
+            }
             // Pages cross-fade; they don't slide, so the window stays calm.
             content
                 .id(root.route)
@@ -417,8 +455,8 @@ struct Shell: View {
         .tint(t.accent)
         .environment(\.theme, t)
         .scrollIndicators(.never) // .hidden still shows macOS's always-on bars with a mouse attached; pages scroll fine without them
-        .ignoresSafeArea() // the sidebar runs up behind the traffic lights, the pages up to the window's top
-        .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its chats and tasks are deleted too. This can't be undone." }, action: "Delete") { bot in
+        .ignoresSafeArea() // the rail runs up behind the traffic lights, the pages up to the window's top
+        .confirm($root.confirmDelete, title: { "Delete \($0.name)?" }, message: { _ in "Its jobs and repeats are deleted too. This can't be undone." }, action: "Delete") { bot in
             Task { await root.delete(bot) }
         }
         // Loads at launch, and again shortly after the server address is edited (each keystroke restarts the wait).
@@ -432,7 +470,9 @@ struct Shell: View {
     }
 
     @ViewBuilder private var content: some View {
-        if root.bots.isEmpty {
+        if root.route == .settings {
+            SettingsPage() // reachable when gorkd isn't: its address is there
+        } else if root.bots.isEmpty {
             if let error = root.error {
                 Unreachable(error: error)
             } else {
@@ -441,16 +481,15 @@ struct Shell: View {
         } else {
             switch root.route {
             case .home:
-                TodayPage()
+                NewJobPage()
             case .tasks:
-                TasksPage()
-            case .integrations:
-                IntegrationsPage()
+                RepeatsPage()
+            case .settings:
+                EmptyView() // above
             case .chat(let id):
                 if let bot = root.bot(id) { ChatView(bot: bot, model: root.chat(for: bot)).id(bot.id) }
-            case .skills:
-                SkillsPage()
-            case .skill(let id):
+            case .skills, .skill:
+                let id = root.skillShown
                 SkillPage(id: id, model: root.editor(id)).id(id)
             }
         }
@@ -469,7 +508,7 @@ private struct Unreachable: View {
             Text(error).font(.ui(size: TextSize.label)).foregroundStyle(t.muted).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
             HStack {
                 Button("Try again") { Task { await root.load() } }.buttonStyle(PrimaryButton())
-                SettingsLink { Text("Settings") }.buttonStyle(SecondaryButton())
+                Button("Settings") { root.route = .settings }.buttonStyle(SecondaryButton())
             }
             .padding(.top, 6)
         }
