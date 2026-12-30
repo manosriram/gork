@@ -6,7 +6,7 @@ import type { IconName } from "./icons";
 import Memory from "./Memory.vue";
 import { go, narrow } from "./route";
 import { store } from "./store";
-import { look, LOOKS } from "./theme";
+import { theme } from "./theme";
 import ThisDevice from "./ThisDevice.vue";
 import Go from "./ui/Go.vue";
 import Head from "./ui/Head.vue";
@@ -15,15 +15,11 @@ import Icon from "./ui/Icon.vue";
 // Laid out like Skills: a list, and one card for what's picked in it.
 const p = defineProps<{ id: string }>();
 const ready = computed(() => store.clis?.filter((c) => c.status === "healthy").length ?? 0), linked = computed(() => store.integrations?.filter((c) => c.id !== "brain" && c.status === "connected").length ?? 0);
-const themeNote = computed(() => {
-  const names = [...new Set((look.mode === "auto" ? (["light", "dark"] as const) : [look.mode]).map((k) => LOOKS[k].find(([id]) => id === look[k])![1]))];
-  return `${names.join(" and ")} theme${names.length > 1 ? "s" : ""}`;
-});
 const parts = computed<{ id: string; name: string; icon: IconName; note: string; page: Component }[]>(() => [
   { id: "clis", name: "Agent CLIs", icon: "term", note: store.clis ? `${ready.value} of ${store.clis.length} ready` : "Checking", page: Brain },
   { id: "connections", name: "Connections", icon: "globe", note: store.integrations ? `${linked.value || "None"} connected` : "Checking", page: Connections },
   { id: "memory", name: "Memory", icon: "book", note: "What Gork remembers", page: Memory },
-  { id: "device", name: "This device", icon: "eye", note: themeNote.value, page: ThisDevice },
+  { id: "device", name: "This device", icon: "eye", note: theme.value === "dark" ? "Dark" : "Light", page: ThisDevice },
 ]);
 // On a phone the list is a page of its own; a wide window always has something open.
 const shown = computed(() => parts.value.find((x) => x.id === p.id) ?? (narrow.value ? undefined : parts.value[0]));

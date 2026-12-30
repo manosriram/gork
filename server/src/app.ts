@@ -22,8 +22,6 @@ import { webSecrets } from "./web";
 // provider), signing in, and a browser's own permissions. What can't be undone, runs an installer or gives a skill more
 // freedom shows an approval first, in Auto mode too.
 
-/** The page's themes (web/src/theme.ts). */
-export const LOOKS = { light: ["cloud", "midnight", "linen", "sage", "blush", "lilac"], dark: ["slate", "midnight", "forest", "mocha", "dusk"] };
 const CLIS = Object.keys(INSTALLERS) as Engine["id"][];
 const DISCONNECT = ["google", "email", "swiggy", "immich", "brave", "card"] as const;
 
@@ -46,7 +44,7 @@ export const settingsTool: Tool = {
     description: `See and change Gork's own settings. Use it whenever the user asks to change the app itself.
 get: the default model, pictures, each agent CLI (Claude Code, Antigravity, OpenCode) with its status and models, and what's connected.
 set: the default model or pictures. refresh_models: reads a CLI's model list again ("refresh the Claude models"). check_cli: checks a CLI again.
-install_cli: installs or updates a CLI (asks the user). appearance: light or dark, and the theme, on the Gork pages open now.
+install_cli: installs or updates a CLI (asks the user). appearance: light or dark, on the Gork pages open now.
 disconnect: removes an account, key or card (asks the user). refresh_suggestions: forgets the home page's guesses, so new ones are made.
 Adding an account, key, password or card, and signing in, is done by the user in Settings › Connections or Agent CLIs: never ask for a secret in the chat.`,
     parameters: {
@@ -56,9 +54,7 @@ Adding an account, key, password or card, and signing in, is done by the user in
         model: { type: "string", description: "set: the new default model id" },
         vision: { type: "string", enum: ["auto", "on", "off"], description: "set: auto follows what the model takes; on or off forces it" },
         cli: { type: "string", enum: CLIS, description: "refresh_models, check_cli (leave out for all of them), install_cli" },
-        mode: { type: "string", enum: ["auto", "light", "dark"], description: "appearance: auto follows the device" },
-        light: { type: "string", enum: LOOKS.light, description: "appearance: the theme used when it's light" },
-        dark: { type: "string", enum: LOOKS.dark, description: "appearance: the theme used when it's dark" },
+        mode: { type: "string", enum: ["light", "dark"], description: "appearance" },
         what: { type: "string", enum: [...DISCONNECT], description: "disconnect" },
         id: { type: "string", description: "disconnect: which Google account or mailbox (its address), or the card's last 4 digits" },
       },
@@ -122,14 +118,8 @@ export async function runSettingsTool(db: Db, call: ToolCall, o: Ask): Promise<O
       });
     }
     case "appearance": {
-      const pick: { mode?: string; light?: string; dark?: string } = {};
-      for (const [k, list] of [["mode", ["auto", "light", "dark"]], ["light", LOOKS.light], ["dark", LOOKS.dark]] as const) {
-        if (a[k] === undefined) continue;
-        if (!(list as readonly string[]).includes(a[k])) return err(`${k} must be one of: ${list.join(", ")}`);
-        pick[k] = a[k];
-      }
-      if (!Object.keys(pick).length) return err("give mode, light or dark");
-      events.emit({ type: "appearance", ...pick });
+      if (a.mode !== "light" && a.mode !== "dark") return err("mode must be light or dark");
+      events.emit({ type: "appearance", mode: a.mode });
       return { result: "Changed on every Gork web page that's open now. Each browser keeps its own choice, so one that's closed stays as it was; the Android app follows the phone." };
     }
     case "disconnect":

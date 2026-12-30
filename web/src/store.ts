@@ -89,7 +89,7 @@ export function connect(): () => void {
       case "approval_done": return void [load.approvals(), load.jobs()];
       case "chats_changed": return void load.jobs();
       case "bots_changed": return void load.bots();
-      case "appearance": return void dispatchEvent(new CustomEvent("gork:look", { detail: e })); // theme.ts
+      case "appearance": return void dispatchEvent(new CustomEvent("gork:theme", { detail: e.mode })); // theme.ts
       case "suggestions_changed": return void load.suggestions();
       case "google_changed": case "integrations_changed": return void [load.integrations(), load.clis(), load.settings()];
       case "notify": return tell(e.title, e.body, e.conversation_id);

@@ -2,24 +2,16 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Every theme stays readable: WCAG AA for text (4.5), and 3 for marks beside a label.
-const css = readFileSync(join(import.meta.dir, "themes.css"), "utf8"), offered = readFileSync(join(import.meta.dir, "theme.ts"), "utf8");
-const vars = (selector: string, required = true) => {
-  const i = css.indexOf(`${selector}{`);
-  if (i < 0) return expect(required, `${selector} in themes.css`).toBe(false), {};
-  return Object.fromEntries([...css.slice(i + selector.length + 1).split("}")[0].matchAll(/--([\w-]+):([^;]+)/g)].map((m) => [m[1], m[2].trim()]));
-};
+// Light and dark stay readable: WCAG AA for text (4.5), and 3 for marks beside a label.
+const css = readFileSync(join(import.meta.dir, "themes.css"), "utf8");
+const vars = (selector: string) => Object.fromEntries([...css.split(`\n${selector}{`)[1].split("}")[0].matchAll(/--([\w-]+):([^;]+)/g)].map((m) => [m[1], m[2].trim()]));
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const light = (c: number[]) => c.map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
 const TEXT = ["ink", "ink2", "ink3", "accent-ink", "teal-ink", "amber-ink", "rose-ink"];
 
-for (const [kind, block] of [...offered.matchAll(/^  (light|dark): (\[.*\]),$/gm)].map((m) => [m[1], m[2]])) {
-  const looks = [...block.matchAll(/\["(\w+)",/g)].map((m) => m[1]);
-  test(`${kind} theme count`, () => expect(looks).toHaveLength(kind === "light" ? 6 : 5));
-  for (const look of looks) test(`${look} (${kind}) is readable`, () => {
-    const dark = kind === "dark";
-    const own = dark && css.includes(`[data-look=${look}][data-theme=dark]{`) ? vars(`[data-look=${look}][data-theme=dark]`) : vars(`[data-look=${look}]`);
-    const v = { ...vars(":root"), ...(dark ? vars(":root[data-theme=dark]") : {}), ...own } as Record<string, string>;
+for (const kind of ["light", "dark"]) {
+  test(`${kind} is readable`, () => {
+    const v = { ...vars(":root"), ...(kind === "dark" ? vars(":root[data-theme=dark]") : {}) } as Record<string, string>;
     const color = (name: string): number[] => {
       const mix = /^color-mix\(in srgb,var\(--([\w-]+)\) (\d+)%,var\(--([\w-]+)\)\)$/.exec(v[name]);
       if (!mix) return expect(v[name], name).toMatch(/^#[\da-f]{6}$/), rgb(v[name]);

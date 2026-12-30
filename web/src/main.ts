@@ -6,7 +6,7 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./styles.css";
 import { createApp } from "vue";
 import App from "./App.vue";
-import { applyTheme } from "./theme";
+import { showTheme } from "./theme";
 
-applyTheme();
+showTheme();
 createApp(App).mount("#root");

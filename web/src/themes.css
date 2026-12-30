@@ -1,52 +1,8 @@
-/* The themes: six light, five dark. A data-look (and data-theme for midnight) sets its colours on any element, so Settings
-   shows each one in itself. themes.test.ts keeps them readable. `s-` colours sit on the sidebar. */
-[data-look=cloud]{
-  --canvas:#f7f8fb;--soft:#eef1f6;--raise:#ffffff;--hover:#e8ecf3;--line:#e1e6ef;--line2:#cbd3e0;--ink:#1b2130;--ink2:#4e576b;--ink3:#5c657a;--accent:#2c5b8c;--accent-ink:#275280;--accent-bg:#e5eef7;--on:#ffffff;
-  --side:#1c2231;--side-line:#2d3549;--side-ink:#edf0f6;--side-ink2:#aeb7ca;--side-ink3:#909bb2;--side-hover:#272f43;--side-on:#2f5e8f;--side-on-ink:#ffffff;--side-focus:#9cc0f0;
-  --s-teal:#45cca7;--s-amber:#eab856;--s-rose:#ee8899}
-[data-look=midnight]{
+/* Midnight, light and dark. themes.test.ts keeps both readable. `s-` colours sit on the sidebar. */
+:root{
   --canvas:#f3f6fc;--soft:#e8eef8;--raise:#fbfdff;--hover:#dfe8f5;--line:#d6e0f0;--line2:#bac9e0;--ink:#182133;--ink2:#46536b;--ink3:#54617a;--accent:#2a5699;--accent-ink:#244c88;--accent-bg:#dfeaf9;--on:#ffffff;
   --side:#e3ebf8;--side-line:#ccd8ec;--side-ink:#182133;--side-ink2:#414e67;--side-ink3:#505d77;--side-hover:#d6e1f3;--side-on:#2a5699;--side-on-ink:#ffffff;--side-focus:#2a5699;
-  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f}
-[data-look=linen]{
-  --canvas:#f6f1e8;--soft:#ede5d8;--raise:#fdfaf4;--hover:#e6ddcd;--line:#dfd5c4;--line2:#c9bca6;--ink:#29231d;--ink2:#5a5044;--ink3:#675c4f;--accent:#875336;--accent-ink:#7a4a2f;--accent-bg:#efe2d3;--on:#ffffff;
-  --side:#ebe2d3;--side-line:#d9cdb9;--side-ink:#29231d;--side-ink2:#544a3e;--side-ink3:#63584b;--side-hover:#e1d6c4;--side-on:#d4c5ae;--side-on-ink:#29231d;--side-focus:#875336;
-  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f}
-[data-look=sage]{
-  --canvas:#f1f5ef;--soft:#e6ede3;--raise:#fafcf9;--hover:#dde7d9;--line:#d5e0d1;--line2:#bbcbb6;--ink:#1d2720;--ink2:#4a584e;--ink3:#57665b;--accent:#3f664d;--accent-ink:#375c44;--accent-bg:#dfebe1;--on:#ffffff;
-  --side:#e3ece0;--side-line:#cedbce;--side-ink:#1d2720;--side-ink2:#445248;--side-ink3:#526056;--side-hover:#d7e3d3;--side-on:#c4d6c0;--side-on-ink:#1d2720;--side-focus:#3f664d;
-  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f}
-[data-look=blush]{
-  --canvas:#f8f2f3;--soft:#f0e6e8;--raise:#fefbfb;--hover:#e9dcde;--line:#e3d4d7;--line2:#ceb9bd;--ink:#2c2023;--ink2:#5e4e52;--ink3:#6b5a5e;--accent:#874c5b;--accent-ink:#7b4352;--accent-bg:#f2e2e6;--on:#ffffff;
-  --side:#efe3e5;--side-line:#decdd0;--side-ink:#2c2023;--side-ink2:#58494d;--side-ink3:#66565a;--side-hover:#e5d6d9;--side-on:#d8c2c7;--side-on-ink:#2c2023;--side-focus:#874c5b;
-  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f}
-[data-look=lilac]{
-  --canvas:#f4f2fa;--soft:#eae6f5;--raise:#fcfbfe;--hover:#e1dcf0;--line:#dad3ec;--line2:#c1b8dc;--ink:#231f2f;--ink2:#544f66;--ink3:#615c74;--accent:#5e538e;--accent-ink:#544982;--accent-bg:#e7e2f5;--on:#ffffff;
-  --side:#e7e3f3;--side-line:#d3cde6;--side-ink:#231f2f;--side-ink2:#4e4960;--side-ink3:#5d5870;--side-hover:#dcd6ec;--side-on:#cac2e2;--side-on-ink:#231f2f;--side-focus:#5e538e;
-  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f}
-[data-look=slate]{
-  --canvas:#191f26;--soft:#202831;--raise:#252e38;--hover:#303b47;--line:#384452;--line2:#657688;--ink:#f4f7fa;--ink2:#ccd5de;--ink3:#aebac6;--accent:#adc4da;--accent-ink:#c4d6e8;--accent-bg:#2f4050;--on:#11171d;
-  --side:#11161c;--side-line:#28323c;--side-ink:#f4f7fa;--side-ink2:#c5cfd9;--side-ink3:#a2afbc;--side-hover:#1f2730;--side-on:#485d72;--side-on-ink:#ffffff;--side-focus:#c4d6e8;
-  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7}
-[data-look=midnight][data-theme=dark]{
-  --canvas:#111520;--soft:#181d2b;--raise:#1d2434;--hover:#273046;--line:#2e384e;--line2:#596886;--ink:#f3f6fb;--ink2:#c5cde0;--ink3:#a6b1c8;--accent:#84b2f4;--accent-ink:#a7c9fa;--accent-bg:#1e3356;--on:#0b1019;
-  --side:#0a0d15;--side-line:#21293d;--side-ink:#f3f6fb;--side-ink2:#c2cbe0;--side-ink3:#9da8c2;--side-hover:#181f30;--side-on:#2c4d80;--side-on-ink:#ffffff;--side-focus:#a7c9fa;
-  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7}
-[data-look=forest]{
-  --canvas:#121815;--soft:#19221d;--raise:#1e2923;--hover:#293730;--line:#303f37;--line2:#5b7164;--ink:#f2f7f4;--ink2:#c5d2c9;--ink3:#a6b6ab;--accent:#9ecdad;--accent-ink:#b6ddc3;--accent-bg:#223a2d;--on:#0c130f;
-  --side:#0b100d;--side-line:#222d26;--side-ink:#f2f7f4;--side-ink2:#c2d0c7;--side-ink3:#99aa9f;--side-hover:#19231d;--side-on:#365946;--side-on-ink:#ffffff;--side-focus:#b6ddc3;
-  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7}
-[data-look=mocha]{
-  --canvas:#191512;--soft:#221d18;--raise:#28221d;--hover:#362e27;--line:#3e352d;--line2:#736455;--ink:#f9f5ef;--ink2:#d6cbc0;--ink3:#baaea0;--accent:#dfb692;--accent-ink:#eccbad;--accent-bg:#423122;--on:#18110c;
-  --side:#110e0b;--side-line:#2d2721;--side-ink:#f9f5ef;--side-ink2:#d1c6bb;--side-ink3:#aa9e90;--side-hover:#221d18;--side-on:#63472d;--side-on-ink:#ffffff;--side-focus:#eccbad;
-  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7}
-[data-look=dusk]{
-  --canvas:#171420;--soft:#201c2b;--raise:#262133;--hover:#332d45;--line:#3b344e;--line2:#6c6288;--ink:#f6f4fb;--ink2:#cec8dc;--ink3:#b0a8c4;--accent:#c2b2ef;--accent-ink:#d4c7f6;--accent-bg:#382e59;--on:#130e1f;
-  --side:#0f0c16;--side-line:#292438;--side-ink:#f6f4fb;--side-ink2:#cbc4da;--side-ink3:#a49cb8;--side-hover:#1f1b2c;--side-on:#4f447a;--side-on-ink:#ffffff;--side-focus:#d4c7f6;
-  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7}
-
-/* What went well, what waits, what failed: the same in every theme of a kind. */
-:root{
+  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f;
   --teal:#16866a;--teal-ink:#0e6750;--teal-bg:color-mix(in srgb,var(--teal) 11%,var(--canvas));
   --amber:#b47406;--amber-ink:#7d4f00;--amber-bg:color-mix(in srgb,var(--amber) 13%,var(--canvas));
   --rose:#b64258;--rose-ink:#9a3346;--rose-bg:color-mix(in srgb,var(--rose) 11%,var(--canvas));
@@ -56,6 +12,9 @@
   --ring:color-mix(in srgb,var(--accent) 22%,transparent);
   color-scheme:light}
 :root[data-theme=dark]{
+  --canvas:#111520;--soft:#181d2b;--raise:#1d2434;--hover:#273046;--line:#2e384e;--line2:#596886;--ink:#f3f6fb;--ink2:#c5cde0;--ink3:#a6b1c8;--accent:#84b2f4;--accent-ink:#a7c9fa;--accent-bg:#1e3356;--on:#0b1019;
+  --side:#0a0d15;--side-line:#21293d;--side-ink:#f3f6fb;--side-ink2:#c2cbe0;--side-ink3:#9da8c2;--side-hover:#181f30;--side-on:#2c4d80;--side-on-ink:#ffffff;--side-focus:#a7c9fa;
+  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7;
   --teal:#52dab5;--teal-ink:#77e3c6;--teal-bg:color-mix(in srgb,var(--teal) 14%,var(--canvas));
   --amber:#f3c464;--amber-ink:#f6cf80;--amber-bg:color-mix(in srgb,var(--amber) 14%,var(--canvas));
   --rose:#f48e9f;--rose-ink:#f9b2be;--rose-bg:color-mix(in srgb,var(--rose) 14%,var(--canvas));
