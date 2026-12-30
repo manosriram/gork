@@ -210,8 +210,9 @@ describe("replies on agent CLIs", () => {
     const c = chat();
     const r = await ask(c, "raw-tool");
     expect(r.error).toContain("raw tool-call text");
-    // Raw tool-call markup is not saved as an assistant reply.
+    // Raw tool-call markup is not saved as an assistant reply, and the poisoned session is dropped.
     expect(db.messages(c).filter((m) => m.role === "assistant")).toEqual([]);
+    expect(db.agentSession(c)).toBeNull();
     // Every OpenCode prompt sent in this test waited until MCP reported connected.
     const prompts = logged().filter((l) => l.opencodePrompt);
     expect(prompts.length).toBeGreaterThan(0);

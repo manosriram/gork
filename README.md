@@ -23,7 +23,7 @@ What bots can do:
 - **Browse properly.** Find text on long pages, scroll, wait for spinners, handle more than one tab and JS dialogs, save downloads under the reply, upload your files to forms, type into autocomplete pickers, and look at a screenshot when the model can see pictures.
 - **Read the web better.** Main content only, PDFs, JSON, reading past the cut-off, and news search with dates.
 - **Mail and calendar.** Threads, attachments (saved, with their text), forwarding, folders and moving mail; free slots, answering invites, and repeating events.
-- **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then connect Google in Settings.
+- **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then connect Google in Settings → Connections.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
 - **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job, a skill or a remembered fact clears the guesses, and new ones follow a few minutes later.
@@ -60,7 +60,7 @@ Everything is in `~/.gork`: the program in `~/.gork/server`, and your chats, fil
 
 **Set up an agent CLI** under Settings → Agent CLIs: the page shows which ones are there, signed in and answering, installs a missing one, and gives you the command to sign in.
 
-**Android.** Install `gork.apk` from the [latest release](https://github.com/manosriram/gork/releases/latest) and type the address shown in Settings → Android phone.
+**Android.** Install `gork.apk` from the [latest release](https://github.com/manosriram/gork/releases/latest) and type the address shown in Settings → Connections → Android phone.
 
 ## Claude Code, Antigravity and OpenCode
 
@@ -75,7 +75,8 @@ Every reply runs on an agent CLI installed on the server, the way [T3 Code](http
 - **Installing.** Settings → Agent CLIs has an Install button for each: it runs the maker's own script as the server's user and shows its output. Settings gives the exact sign-in command, with the right user in it.
 - **Picking one.** Choose the default under "New jobs run on", or a skill's own on its page. Claude Code and Antigravity use your subscription, not an API key.
 - **Incognito** jobs always run on OpenCode Go, and OpenCode's session is deleted with them.
-- **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered, and an interrupted repeat runs again.
+- **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered. Interrupted watch checks run again automatically; other interrupted repeats are marked failed so you can run them again if needed.
+- **Tool readiness.** Before prompting OpenCode, Gork waits for its MCP tools to connect (and rejects replies that leak raw tool-call markup instead of running tools).
 - **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
 - **Where.** The service runs as you, and uses the CLIs you installed and signed in to. The server looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `~/.gork/agents/`.
 

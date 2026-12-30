@@ -1,5 +1,7 @@
 # Plan: models run by agent CLIs (OpenCode, Claude Code, Antigravity), the way T3 Code does it
 
+> **Status (v2, December 2026):** Completed and superseded. The direct `llm.ts` model loop and the Mac app have been removed; every reply now runs through an agent CLI (`opencode`, `claude`, or `agy`) with Gork's tools served over loopback MCP, and `agents/opencode.ts` waits for `GET /api/mcp` readiness before sending prompts. See [README.md](README.md) for current setup.
+
 Today the server runs every turn itself: `llm.ts` calls OpenCode Go's HTTP API, and `reply()` loops over model calls and
 tool calls. This plan moves turns onto **agent CLIs that run their own loop**, each driven over its native protocol,
 the way T3 Code drives them. Gork's tools reach every CLI as one MCP server that Gork serves.

@@ -287,7 +287,10 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
     const deadline = Date.now() + (opts.mcpTimeoutMs ?? MCP_READY_MS);
     let retried = false;
     while (!signal.aborted) {
-      const r = await api(s, "GET", "/api/mcp", dir, undefined, signal).catch(() => null);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return "OpenCode didn't connect to Gork's tools in time.";
+      const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
+      const r = await api(s, "GET", "/api/mcp", dir, undefined, reqSignal).catch(() => null);
       if (signal.aborted) return null;
       if (r?.status === 404) return null; // older or custom build without /api/mcp
       if (r?.ok) {
@@ -296,14 +299,15 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
         if (m && (m.state === "failed" || m.state === "disabled" || m.state === "needs_auth")) {
           if (m.state === "failed" && !retried) {
             retried = true;
-            await api(s, "POST", "/api/experimental/mcp/gork/connect", dir, undefined, signal).catch(() => {});
+            const left = deadline - Date.now();
+            if (left > 0) await api(s, "POST", "/api/experimental/mcp/gork/connect", dir, undefined, AbortSignal.any([signal, AbortSignal.timeout(left)])).catch(() => {});
           } else {
             return `OpenCode couldn't connect to Gork's tools${m.error ? `: ${m.error}` : ` (${m.state})`}`;
           }
         }
       }
       if (Date.now() >= deadline) return "OpenCode didn't connect to Gork's tools in time.";
-      await sleep(50, signal);
+      await sleep(Math.min(50, Math.max(1, deadline - Date.now())), signal);
     }
     return null;
   }

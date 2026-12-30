@@ -496,6 +496,8 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
         error = r.error;
         o.send({ error });
       } else if (hasRawToolMarkup(text)) {
+        if (!side) db.setAgentSession(o.conversationId, null);
+        void eraseSession(key, r.resume ? { engine: engine.id, id: r.resume } : null);
         text = "";
         o.send({ rewind: "" });
         error = `${engine.name} returned raw tool-call text instead of running tools. Try again.`;
@@ -526,7 +528,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
 /** True when the model emitted wire-level tool-call markup as plain text (outside code blocks) instead of running tools. */
 export function hasRawToolMarkup(text: string): boolean {
   const plain = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
-  return /<[|｜]DSML[|｜]\s*(?:function_calls|invoke|parameter)\b|<[|｜]tool[_▁]calls?(?:_section)?[_▁]begin[|｜]>|<tool_call>\s*\{/i.test(plain);
+  return /<[|｜]DSML[|｜]\s*(?:function_calls|invoke|parameter)\b|<[|｜]tool[_▁]calls?(?:_section)?[_▁]begin[|｜]>|<[|｜]tool_call[|｜]>|<tool_call>\s*(?:\{|<function=)/i.test(plain);
 }
 
 /** The bot named first as "@Name" in the message, as a list of one (or none): the longest name when two fit. Later tags are just text. */

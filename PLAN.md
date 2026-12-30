@@ -1,3 +1,5 @@
+> **Historical note:** This was the initial brainstorm (Swift + Rust). Gork was built as a single Bun + SQLite server serving a Vue + Tailwind web UI (`web/`) plus an Android app (`android/`), running replies through agent CLIs over MCP. See [README.md](README.md) and [gork.md](gork.md) for the current architecture.
+
 The goal is to have a agentic harness similar to grok bot (https://grok.com/product/bot)
 This will be a desktop application + mobile app (android). First desktop application is the priority, then the app. This entire setup is going to be inside a tailscale network.
 
