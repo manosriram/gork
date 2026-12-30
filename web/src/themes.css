@@ -1,44 +1,52 @@
-/* The plain themes: five light, five dark (the painted ones are in looks/). A data-look sets its colours on any element, so Settings shows each one in itself.
-   themes.test.ts keeps them readable. `s-` colours sit on the sidebar. */
+/* The plain themes (the painted ones are in looks/), each light and dark. A data-look and a data-theme set the colours on
+   any element, so Settings shows each one in itself. themes.test.ts keeps them readable. `s-` colours sit on the sidebar. */
 [data-look=cloud]{
   --canvas:#ffffff;--soft:#f6f7f9;--raise:#ffffff;--hover:#f1f3f6;--line:#e5e8ee;--line2:#d3d8e1;--ink:#1d2230;--ink2:#565e70;--ink3:#656d7e;--accent:#2f5d8a;--accent-ink:#2f5d8a;--accent-bg:#e9f0f7;--on:#ffffff;
   --side:#1f2433;--side-line:#30374a;--side-ink:#e9ebf1;--side-ink2:#adb4c5;--side-ink3:#929bb0;--side-hover:#2a3042;--side-on:#2f5d8a;--side-on-ink:#ffffff;--side-focus:#9cc0f0;
   --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=cloud][data-theme=dark]{
+  --canvas:#1c2228;--soft:#242b33;--raise:#29313a;--hover:#343e49;--line:#3d4853;--line2:#687888;--ink:#f5f7f9;--ink2:#ced6de;--ink3:#b0bbc6;--accent:#b7cadd;--accent-ink:#c9d8e7;--accent-bg:#34434f;--on:#12171c;
+  --side:#13181d;--side-line:#2c353e;--side-ink:#f5f7f9;--side-ink2:#c6cfd8;--side-ink3:#a3afbb;--side-hover:#232b33;--side-on:#526476;--side-on-ink:#ffffff;--side-focus:#c9d8e7;
+  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
 [data-look=linen]{
   --canvas:#fdfbf7;--soft:#f7f3eb;--raise:#fffefb;--hover:#f2ede3;--line:#e9e2d5;--line2:#d8cfbf;--ink:#2b2620;--ink2:#5f564a;--ink3:#6d6456;--accent:#85573a;--accent-ink:#7c5035;--accent-bg:#f3e8dc;--on:#ffffff;
   --side:#f2ece1;--side-line:#e2d9ca;--side-ink:#2b2620;--side-ink2:#5a5145;--side-ink3:#675d50;--side-hover:#e9e1d3;--side-on:#ddd1bd;--side-on-ink:#2b2620;--side-focus:#85573a;
   --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=linen][data-theme=dark]{
+  --canvas:#1a1613;--soft:#231e1a;--raise:#29231e;--hover:#383029;--line:#3e362e;--line2:#736556;--ink:#f9f5f0;--ink2:#d5cbc0;--ink3:#b9ada0;--accent:#e0ba98;--accent-ink:#ebccb0;--accent-bg:#443323;--on:#19120d;
+  --side:#110e0c;--side-line:#2e2822;--side-ink:#f9f5f0;--side-ink2:#d0c6bb;--side-ink3:#a99d90;--side-hover:#231e19;--side-on:#65492f;--side-on-ink:#ffffff;--side-focus:#ebccb0;
+  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
 [data-look=sage]{
   --canvas:#fbfcfa;--soft:#f3f6f1;--raise:#ffffff;--hover:#ecf1ea;--line:#e0e7dd;--line2:#cbd5c7;--ink:#1f2821;--ink2:#505d53;--ink3:#5f6b61;--accent:#456850;--accent-ink:#3f6049;--accent-bg:#e4eee5;--on:#ffffff;
   --side:#eaf0e8;--side-line:#d7e0d4;--side-ink:#1f2821;--side-ink2:#4b584e;--side-ink3:#5a665c;--side-hover:#dfe8dc;--side-on:#cddac9;--side-on-ink:#1f2821;--side-focus:#456850;
   --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=sage][data-theme=dark]{
+  --canvas:#121714;--soft:#1a211d;--raise:#1f2722;--hover:#2b362f;--line:#303c35;--line2:#5a6d61;--ink:#f3f7f4;--ink2:#c5d0c8;--ink3:#a7b4ab;--accent:#a3cdb0;--accent-ink:#b8dcc3;--accent-bg:#243a2d;--on:#0d130f;
+  --side:#0b0f0c;--side-line:#232c26;--side-ink:#f3f7f4;--side-ink2:#c2cec6;--side-ink3:#99a89e;--side-hover:#1a221d;--side-on:#395a48;--side-on-ink:#ffffff;--side-focus:#b8dcc3;
+  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
 [data-look=blush]{
   --canvas:#fdfbfb;--soft:#f8f3f3;--raise:#ffffff;--hover:#f3ecec;--line:#ebe1e2;--line2:#d9cacc;--ink:#2c2224;--ink2:#635457;--ink3:#6f6063;--accent:#87505d;--accent-ink:#7f4a57;--accent-bg:#f5e7ea;--on:#ffffff;
   --side:#f4ebec;--side-line:#e4d7d9;--side-ink:#2c2224;--side-ink2:#5e4f52;--side-ink3:#695a5d;--side-hover:#ebdfe1;--side-on:#e0ced2;--side-on-ink:#2c2224;--side-focus:#87505d;
   --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=blush][data-theme=dark]{
+  --canvas:#1c1517;--soft:#251c1f;--raise:#2b2124;--hover:#3b2e32;--line:#413338;--line2:#786169;--ink:#faf4f5;--ink2:#d8cace;--ink3:#bcabb0;--accent:#e6b3be;--accent-ink:#f0c8d0;--accent-bg:#4a2d35;--on:#1b1013;
+  --side:#120d0f;--side-line:#30262a;--side-ink:#faf4f5;--side-ink2:#d3c5c9;--side-ink3:#ac9ba0;--side-hover:#251c1f;--side-on:#6b404b;--side-on-ink:#ffffff;--side-focus:#f0c8d0;
+  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
 [data-look=lilac]{
   --canvas:#fcfbfd;--soft:#f5f4f9;--raise:#ffffff;--hover:#eeecf5;--line:#e4e1ed;--line2:#cfcbdd;--ink:#25222f;--ink2:#5a566a;--ink3:#676376;--accent:#62588c;--accent-ink:#5a5083;--accent-bg:#ebe8f5;--on:#ffffff;
   --side:#edebf4;--side-line:#dbd8e6;--side-ink:#25222f;--side-ink2:#555165;--side-ink3:#625e71;--side-hover:#e3e0ee;--side-on:#d4d0e4;--side-on-ink:#25222f;--side-focus:#62588c;
   --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
-[data-look=slate]{
-  --canvas:#1c2228;--soft:#242b33;--raise:#29313a;--hover:#343e49;--line:#3d4853;--line2:#687888;--ink:#f5f7f9;--ink2:#ced6de;--ink3:#b0bbc6;--accent:#b7cadd;--accent-ink:#c9d8e7;--accent-bg:#34434f;--on:#12171c;
-  --side:#13181d;--side-line:#2c353e;--side-ink:#f5f7f9;--side-ink2:#c6cfd8;--side-ink3:#a3afbb;--side-hover:#232b33;--side-on:#526476;--side-on-ink:#ffffff;--side-focus:#c9d8e7;
-  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
-[data-look=midnight]{
-  --canvas:#11141b;--soft:#191d26;--raise:#1e232d;--hover:#293040;--line:#2f3645;--line2:#58647a;--ink:#f4f6fa;--ink2:#c5cbd8;--ink3:#a7afbf;--accent:#7fadf0;--accent-ink:#a3c5f8;--accent-bg:#1f3352;--on:#0b0f17;
-  --side:#0a0c12;--side-line:#222837;--side-ink:#f4f6fa;--side-ink2:#c2c9d8;--side-ink3:#9ca6ba;--side-hover:#1a1f2c;--side-on:#2d4d7c;--side-on-ink:#ffffff;--side-focus:#a9c9f8;
-  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
-[data-look=forest]{
-  --canvas:#121714;--soft:#1a211d;--raise:#1f2722;--hover:#2b362f;--line:#303c35;--line2:#5a6d61;--ink:#f3f7f4;--ink2:#c5d0c8;--ink3:#a7b4ab;--accent:#a3cdb0;--accent-ink:#b8dcc3;--accent-bg:#243a2d;--on:#0d130f;
-  --side:#0b0f0c;--side-line:#232c26;--side-ink:#f3f7f4;--side-ink2:#c2cec6;--side-ink3:#99a89e;--side-hover:#1a221d;--side-on:#395a48;--side-on-ink:#ffffff;--side-focus:#b8dcc3;
-  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
-[data-look=mocha]{
-  --canvas:#1a1613;--soft:#231e1a;--raise:#29231e;--hover:#383029;--line:#3e362e;--line2:#736556;--ink:#f9f5f0;--ink2:#d5cbc0;--ink3:#b9ada0;--accent:#e0ba98;--accent-ink:#ebccb0;--accent-bg:#443323;--on:#19120d;
-  --side:#110e0c;--side-line:#2e2822;--side-ink:#f9f5f0;--side-ink2:#d0c6bb;--side-ink3:#a99d90;--side-hover:#231e19;--side-on:#65492f;--side-on-ink:#ffffff;--side-focus:#ebccb0;
-  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
-[data-look=dusk]{
+[data-look=lilac][data-theme=dark]{
   --canvas:#18151f;--soft:#211d2a;--raise:#272231;--hover:#352f43;--line:#3a3449;--line2:#6b6281;--ink:#f6f4fa;--ink2:#cdc8d9;--ink3:#b0a9c0;--accent:#c3b5ec;--accent-ink:#d2c7f3;--accent-bg:#3a3158;--on:#140f1e;
   --side:#0f0d15;--side-line:#2a2536;--side-ink:#f6f4fa;--side-ink2:#cac4d7;--side-ink3:#a29bb3;--side-hover:#201c2a;--side-on:#51467a;--side-on-ink:#ffffff;--side-focus:#d2c7f3;
+  --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
+[data-look=midnight]{
+  --canvas:#fbfcfe;--soft:#f2f5fa;--raise:#ffffff;--hover:#e9eef6;--line:#dde4ef;--line2:#c6d1e1;--ink:#1a2233;--ink2:#4c576d;--ink3:#5b667c;--accent:#2c5aa0;--accent-ink:#28528f;--accent-bg:#e2ebf8;--on:#ffffff;
+  --side:#e4ebf6;--side-line:#cfd9ea;--side-ink:#1a2233;--side-ink2:#465168;--side-ink3:#535e75;--side-hover:#d8e2f1;--side-on:#2c5aa0;--side-on-ink:#ffffff;--side-focus:#2c5aa0;
+  --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=midnight][data-theme=dark]{
+  --canvas:#11141b;--soft:#191d26;--raise:#1e232d;--hover:#293040;--line:#2f3645;--line2:#58647a;--ink:#f4f6fa;--ink2:#c5cbd8;--ink3:#a7afbf;--accent:#7fadf0;--accent-ink:#a3c5f8;--accent-bg:#1f3352;--on:#0b0f17;
+  --side:#0a0c12;--side-line:#222837;--side-ink:#f4f6fa;--side-ink2:#c2c9d8;--side-ink3:#9ca6ba;--side-hover:#1a1f2c;--side-on:#2d4d7c;--side-on-ink:#ffffff;--side-focus:#a9c9f8;
   --s-teal:#4fd8b3;--s-amber:#f2c261;--s-rose:#f795a5}
 
 /* What went well, what waits, what failed: the same in every theme of a kind. */

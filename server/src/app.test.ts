@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { forgetHealth } from "./agents/health";
 import { agentModels, modelsOf, noteStatus, setupEngines } from "./agents/registry";
 import type { Engine, EngineModel, EngineStatus } from "./agents/types";
-import { LOOKS, runChatsTool, runSettingsTool } from "./app";
+import { runChatsTool, runSettingsTool, THEMES } from "./app";
 import { runBotsTool } from "./bots";
 import { openDb, type Db } from "./db";
 import { checkModel } from "./providers";
@@ -81,11 +81,11 @@ test("the list is read again for a new version, for a model it lacks, and when a
 });
 
 test("the theme can be changed from a chat, with the page's own themes", async () => {
-  const src = readFileSync(join(import.meta.dir, "../../web/src/theme.ts"), "utf8");
-  for (const kind of ["light", "dark"] as const) expect([...src.match(new RegExp(`^  ${kind}: (\\[.*\\]),$`, "m"))![1].matchAll(/\["(\w+)",/g)].map((m) => m[1])).toEqual(LOOKS[kind]);
-  expect(await settings({ action: "appearance", mode: "dark", dark: "mocha" })).toContain("Changed");
-  expect(heard).toContainEqual({ type: "appearance", mode: "dark", dark: "mocha" });
-  expect(await settings({ action: "appearance", dark: "neon" })).toContain("Error");
+  const src = readFileSync(join(import.meta.dir, "../../web/src/theme.ts"), "utf8").split("export const THEMES")[1].split("];")[0];
+  expect([...src.matchAll(/\["(\w+)", "[^"]+"(?:, true)?\]/g)].map((m) => m[1])).toEqual(THEMES);
+  expect(await settings({ action: "appearance", mode: "dark", theme: "clay" })).toContain("Changed");
+  expect(heard).toContainEqual({ type: "appearance", mode: "dark", theme: "clay" });
+  expect(await settings({ action: "appearance", theme: "neon" })).toContain("Error");
 });
 
 test("giving a skill more freedom, or changing Gork, waits for the user", async () => {

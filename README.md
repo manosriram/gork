@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="assets/web-light.png" width="49%" alt="Gork's web page: a new job, with suggestions learned from earlier ones">
-  <img src="assets/web-dark.png" width="49%" alt="Repeats, in the dark Slate theme">
+  <img src="assets/web-dark.png" width="49%" alt="Repeats, in the dark Cloud theme">
 </p>
 
 You talk to **Gork**. It picks the skill for each request (Mail, Homelab, Concierge, Android, or your own), or you choose one with `@`. Each skill has its own instructions, tools, model and limits. In the code and the Android app a skill is still called a bot.
@@ -27,7 +27,7 @@ What bots can do:
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
 - **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job, a skill or a remembered fact clears the guesses, and new ones follow a few minutes later.
-- **Change Gork by asking.** "Refresh the Claude model list", "use the dark forest theme", "turn off the Mail skill", "delete that job". Deleting, disconnecting an account, installing a CLI, changing Gork itself or giving a skill more freedom asks you first. Passwords, keys and cards are only typed in Settings, never in a chat.
+- **Change Gork by asking.** "Refresh the Claude model list", "use the clay theme, dark", "turn off the Mail skill", "delete that job". Deleting, disconnecting an account, installing a CLI, changing Gork itself or giving a skill more freedom asks you first. Passwords, keys and cards are only typed in Settings, never in a chat.
 - **See pictures** you attach (drop files anywhere on a chat), when the model supports images (Settings → Agent CLIs → Pictures).
 
 ## Parts
@@ -35,7 +35,7 @@ What bots can do:
 | | |
 |---|---|
 | `server/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
-| `web/` | The web page (Vue + Tailwind), in ten light and ten dark themes (half of them painted: risograph, clay, cut paper, pixel art, embroidery and more), for computers and phones. |
+| `web/` | The web page (Vue + Tailwind), in sixteen themes, each light and dark (ten of them painted: risograph, clay, cut paper, pixel art, embroidery and more), for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
 ## Install

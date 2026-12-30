@@ -23,7 +23,7 @@ import { webSecrets } from "./web";
 // freedom shows an approval first, in Auto mode too.
 
 /** The page's themes (web/src/theme.ts). */
-export const LOOKS = { light: ["cloud", "linen", "sage", "blush", "lilac", "riso", "clay", "paper", "azulejo", "banknote"], dark: ["slate", "midnight", "forest", "mocha", "dusk", "pixel", "embroidery", "blueprint", "linocut", "glass"] };
+export const THEMES = ["cloud", "linen", "sage", "blush", "lilac", "midnight", "riso", "clay", "paper", "azulejo", "banknote", "pixel", "embroidery", "blueprint", "linocut", "glass"];
 const CLIS = Object.keys(INSTALLERS) as Engine["id"][];
 const DISCONNECT = ["google", "email", "swiggy", "immich", "brave", "card"] as const;
 
@@ -57,8 +57,7 @@ Adding an account, key, password or card, and signing in, is done by the user in
         vision: { type: "string", enum: ["auto", "on", "off"], description: "set: auto follows what the model takes; on or off forces it" },
         cli: { type: "string", enum: CLIS, description: "refresh_models, check_cli (leave out for all of them), install_cli" },
         mode: { type: "string", enum: ["auto", "light", "dark"], description: "appearance: auto follows the device" },
-        light: { type: "string", enum: LOOKS.light, description: "appearance: the theme used when it's light (from riso on, painted: Risograph, clay, cut paper, azulejo tiles, banknote)" },
-        dark: { type: "string", enum: LOOKS.dark, description: "appearance: the theme used when it's dark (from pixel on, painted: pixel art, embroidery, blueprint, linocut, stained glass)" },
+        theme: { type: "string", enum: THEMES, description: "appearance: each has a light and a dark version. Plain: cloud (its dark version was called Slate), linen (Mocha), sage (Forest), blush, lilac (Dusk), midnight. Painted: riso (risograph), clay, paper (cut paper), azulejo (tiles), banknote, pixel (pixel art), embroidery, blueprint, linocut, glass (stained glass)" },
         what: { type: "string", enum: [...DISCONNECT], description: "disconnect" },
         id: { type: "string", description: "disconnect: which Google account or mailbox (its address), or the card's last 4 digits" },
       },
@@ -122,13 +121,13 @@ export async function runSettingsTool(db: Db, call: ToolCall, o: Ask): Promise<O
       });
     }
     case "appearance": {
-      const pick: { mode?: string; light?: string; dark?: string } = {};
-      for (const [k, list] of [["mode", ["auto", "light", "dark"]], ["light", LOOKS.light], ["dark", LOOKS.dark]] as const) {
+      const pick: { mode?: string; theme?: string } = {};
+      for (const [k, list] of [["mode", ["auto", "light", "dark"]], ["theme", THEMES]] as const) {
         if (a[k] === undefined) continue;
         if (!(list as readonly string[]).includes(a[k])) return err(`${k} must be one of: ${list.join(", ")}`);
         pick[k] = a[k];
       }
-      if (!Object.keys(pick).length) return err("give mode, light or dark");
+      if (!Object.keys(pick).length) return err("give mode or theme");
       events.emit({ type: "appearance", ...pick });
       return { result: "Changed on every Gork web page that's open now. Each browser keeps its own choice, so one that's closed stays as it was; the Android app follows the phone." };
     }

@@ -229,7 +229,7 @@ select{appearance:none;height:30px;border:1px solid var(--line2);border-radius:6
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;max-width:100%}.seg button{padding:3px 11px;font-size:13px;line-height:20px;font-weight:500;color:var(--ink2)}.seg button+button{border-left:1px solid var(--line2)}.seg button:hover{background:var(--hover)}.seg button[aria-checked=true]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
 .seg button:focus-visible{outline-offset:-2px}
 /* a theme, shown in its own colours */
-.looks{--pick:var(--accent);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 8px;max-width:560px}
+.looks{--pick:var(--accent);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 10px;max-width:520px}
 .looks button{font-size:13px;color:var(--ink2);text-align:center;display:grid;gap:3px;border-radius:7px}
 .looks button[aria-checked=true]{color:var(--ink);font-weight:600}
 .lk{display:flex;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:var(--canvas);border:1px solid var(--line2)}

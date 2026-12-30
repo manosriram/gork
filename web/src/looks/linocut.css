@@ -1,21 +1,30 @@
 /* Linocut: hand-cut blocks, one ink at a time. */
 [data-look=linocut]{
-  --sans:"Barlow",sans-serif;--canvas:#2f3632;--soft:#39423d;--raise:#39423d;--hover:#47514b;--line:#535e57;--line2:#87938a;--ink:#dfe0d2;--ink2:#c8ccbf;--ink3:#b8beb1;--accent:#a0b091;--accent-ink:#bdcaae;--accent-bg:#47534a;--on:#1f2622;--teal:#9cc3ad;--teal-ink:#cbe3d5;--amber-ink:#e0cda5;
-  --side:#98a78c;--side-line:#2f3632;--side-ink:#232a26;--side-ink2:#27302b;--side-ink3:#2b342f;--side-hover:#aebd9f;--side-on:#2f3632;--side-on-ink:#dfe0d2;--side-focus:#232a26;--s-teal:#232a26;--s-amber:#232a26;--s-rose:#232a26;--scene:url("./art/linocut/scene.webp");--amber:#d6bd8c;--rose:#cf9c93;--rose-ink:#f0d3cc;
-  --thumb:url("./art/linocut/thumb.webp");--h1:44px;--fs:14.5px;--fs2:13px;--h2:26px;--rc:2px;--rule:2px solid #c4c8b8}
+  --sans:"Barlow",sans-serif;--h1:44px;--fs:14.5px;--fs2:13px;--h2:26px;--rc:2px;--rule:2px solid var(--print);
+  --canvas:#e1e2d4;--soft:#e9e9dd;--raise:#efefe4;--hover:#d3d8c8;--line:#bfc6b5;--line2:#7b8a7e;--ink:#2f3a34;--ink2:#47544c;--ink3:#4e5b53;--accent:#5a6b60;--accent-ink:#45604f;--accent-bg:#cdd6c3;--on:#ffffff;
+  --side:#98a78c;--side-line:#e1e2d4;--side-ink:#232a26;--side-ink2:#27302b;--side-ink3:#2b342f;--side-hover:#aebd9f;--side-on:#e1e2d4;--side-on-ink:#2b342f;--side-focus:#232a26;--s-teal:#232a26;--s-amber:#232a26;--s-rose:#232a26;
+  --teal:#4a7a63;--teal-ink:#3a5f4d;--amber:#a9824a;--amber-ink:#6b4e26;--rose:#a8645c;--rose-ink:#824239;
+  --print:#4e5b52;--onprint:#eeefe2;--leaf:#6b7f66;
+  --scene:url("./art/linocut/light/scene.webp");--thumb:url("./art/linocut/light/thumb.webp");--pic-box:url("./art/linocut/light/box.webp");--pic-btn:url("./art/linocut/light/btn.webp");--pic-edge:url("./art/linocut/light/edge.webp");--pic-go:url("./art/linocut/light/go.webp");--pic-hot:url("./art/linocut/light/hot.webp");--pic-ink:url("./art/linocut/light/ink.webp");--pic-red:url("./art/linocut/light/red.webp");--pic-rule:url("./art/linocut/light/rule.webp")}
+[data-look=linocut][data-theme=dark]{
+  --canvas:#2f3632;--soft:#39423d;--raise:#39423d;--hover:#47514b;--line:#535e57;--line2:#87938a;--ink:#dfe0d2;--ink2:#c8ccbf;--ink3:#b8beb1;--accent:#a0b091;--accent-ink:#bdcaae;--accent-bg:#47534a;--on:#1f2622;
+  --side:#98a78c;--side-line:#2f3632;--side-ink:#232a26;--side-ink2:#27302b;--side-ink3:#2b342f;--side-hover:#aebd9f;--side-on:#2f3632;--side-on-ink:#dfe0d2;--side-focus:#232a26;--s-teal:#232a26;--s-amber:#232a26;--s-rose:#232a26;
+  --teal:#9cc3ad;--teal-ink:#cbe3d5;--amber-ink:#e0cda5;--amber:#d6bd8c;--rose:#cf9c93;--rose-ink:#f0d3cc;
+  --print:#c4c8b8;--onprint:#262d29;--leaf:#98a78c;
+  --scene:url("./art/linocut/dark/scene.webp");--thumb:url("./art/linocut/dark/thumb.webp");--pic-box:url("./art/linocut/dark/box.webp");--pic-btn:url("./art/linocut/dark/btn.webp");--pic-edge:url("./art/linocut/dark/edge.webp");--pic-go:url("./art/linocut/dark/go.webp");--pic-hot:url("./art/linocut/dark/hot.webp");--pic-ink:url("./art/linocut/dark/ink.webp");--pic-red:url("./art/linocut/dark/red.webp");--pic-rule:url("./art/linocut/dark/rule.webp")}
 :root[data-look=linocut]{
-  body{font-size:14.5px;font-weight:500}.main{background:url("./art/linocut/ink.webp") 0 0/350px}.scroll:has(>.home)::after{flex-basis:300px}
-  .side{background:url("./art/linocut/red.webp") 0 0/350px;box-shadow:none;padding-right:16px}.side::after{content:"";position:absolute;inset:0 0 0 auto;width:30px;background:url("./art/linocut/edge.webp") right 0/30px 700px repeat-y;pointer-events:none}
-  .side a,.nav button{font-weight:600;border-radius:2px}.ws{border:0}.foot{border-top:3px solid #2f3632}.head{border:0;background:url("./art/linocut/rule.webp") 0 bottom/600px 7px repeat-x}
+  body{font-size:14.5px;font-weight:500}.main{background:var(--pic-ink) 0 0/350px}.scroll:has(>.home)::after{flex-basis:300px}
+  .side{background:var(--pic-red) 0 0/350px;box-shadow:none;padding-right:16px}.side::after{content:"";position:absolute;inset:0 0 0 auto;width:30px;background:var(--pic-edge) right 0/30px 700px repeat-y;pointer-events:none}
+  .side a,.nav button{font-weight:600;border-radius:2px}.ws{border:0}.foot{border-top:3px solid var(--side-line)}.head{border:0;background:var(--pic-rule) 0 bottom/600px 7px repeat-x}
   .ws b,h1,h2,.nav h3 .fold,.btn,.det .top{font-family:"Londrina Solid"!important;font-weight:400!important;letter-spacing:.015em!important}.ws b{font-size:29px;font-weight:900!important}.ws span{color:#262d29}.nav h3 .fold{font-size:18px}.tag{background:#2f3632;color:#dfe0d2;border-radius:2px}
-  .side a[aria-current=page]{border:0 solid transparent;border-image:url("./art/linocut/hot.webp") 24 fill/10px;background:none}
+  .side a[aria-current=page]{border:0 solid transparent;border-image:var(--pic-hot) 24 fill/10px;background:none}
   .head h1{font-size:25px}.hello h1{font-size:58px;line-height:.95;font-weight:900!important}.hello p{font-size:18px}
-  .cmp,.ask{border:12px solid transparent;border-image:url("./art/linocut/box.webp") 24 fill/12px;background:none;border-radius:0}.cmp textarea{padding:2px 4px}.cmp .row{padding:0}.tb,.chip{font-weight:600;font-size:14px}.cmp:focus-within{outline-offset:0}
-  .send{border:0 solid transparent;border-image:url("./art/linocut/go.webp") 24 fill/10px;background:none;width:36px;height:32px;color:#262d29}.send:disabled{background:none;color:#262d29}.chip svg{color:#98a78c}
-  .sech h2{font-size:28px}.sech{margin-bottom:2px}.link{font-size:14px}.up{border:0;background:url("./art/linocut/rule.webp") 0 0/600px 6px repeat-x;padding:12px 2px 8px}.up .when{color:#bdcaae;font-weight:600}
-  .btn{border:0 solid transparent;border-image:url("./art/linocut/box.webp") 24 fill/10px;background:none;font-size:18px;height:36px;padding:0 16px}.btn.ok,.btn.pri{border-image-source:url("./art/linocut/go.webp");color:#262d29;padding:0 20px}.btn[aria-pressed=true]{border-image-source:url("./art/linocut/btn.webp");color:#262d29}.btn.s{font-size:16px;height:32px}
-  .ask{padding:2px 8px}.ask h2{font-size:33px;margin:0 0 6px}.steps,.pend{border:2px solid #c4c8b8;border-radius:2px}.me{border-radius:2px;background:#c4c8b8;color:#262d29}.pill.amber{background:#98a78c;color:#262d29;border-radius:2px}.at{background:#c4c8b8;color:#262d29;border-radius:2px}
-  .det{border-left:2px solid #c4c8b8}.det .top{font-size:22px}.det section{border:0;background:url("./art/linocut/rule.webp") 0 bottom/600px 6px repeat-x}.day:before,.day:after{height:6px;background:url("./art/linocut/rule.webp") 0 0/600px 6px repeat-x}
-  .card,.win{border:12px solid transparent;border-image:url("./art/linocut/box.webp") 24 fill/12px;background:none;border-radius:0;box-shadow:none}.cardh{padding:0 6px 6px}.crow,.frow,.con,.cli,.rrow{padding-inline:6px}
-  .in,select,.seg,.tool,.cmd,.pick{border:2px solid #87938a;background-color:#2f3632}.seg button+button{border-left:2px solid #87938a}.seg button[aria-checked=true],.tool[aria-pressed=true],.ski.on{background:#98a78c;color:#232a26}.ski.on small,.ski.on svg.i{color:#232a26}
+  .cmp,.ask{border:12px solid transparent;border-image:var(--pic-box) 24 fill/12px;background:none;border-radius:0}.cmp textarea{padding:2px 4px}.cmp .row{padding:0}.tb,.chip{font-weight:600;font-size:14px}.cmp:focus-within{outline-offset:0}
+  .send{border:0 solid transparent;border-image:var(--pic-go) 24 fill/10px;background:none;width:36px;height:32px;color:#262d29}.send:disabled{background:none;color:#262d29}.chip svg{color:var(--leaf)}
+  .sech h2{font-size:28px}.sech{margin-bottom:2px}.link{font-size:14px}.up{border:0;background:var(--pic-rule) 0 0/600px 6px repeat-x;padding:12px 2px 8px}.up .when{color:var(--accent-ink);font-weight:600}
+  .btn{border:0 solid transparent;border-image:var(--pic-box) 24 fill/10px;background:none;font-size:18px;height:36px;padding:0 16px}.btn.ok,.btn.pri{border-image-source:var(--pic-go);color:#262d29;padding:0 20px}.btn[aria-pressed=true]{border-image-source:var(--pic-btn);color:var(--onprint)}.btn.s{font-size:16px;height:32px}
+  .ask{padding:2px 8px}.ask h2{font-size:33px;margin:0 0 6px}.steps,.pend{border:2px solid var(--print);border-radius:2px}.me{border-radius:2px;background:var(--print);color:var(--onprint)}.pill.amber{background:#98a78c;color:#262d29;border-radius:2px}.at{background:var(--print);color:var(--onprint);border-radius:2px}
+  .det{border-left:2px solid var(--print)}.det .top{font-size:22px}.det section{border:0;background:var(--pic-rule) 0 bottom/600px 6px repeat-x}.day:before,.day:after{height:6px;background:var(--pic-rule) 0 0/600px 6px repeat-x}
+  .card,.win{border:12px solid transparent;border-image:var(--pic-box) 24 fill/12px;background:none;border-radius:0;box-shadow:none}.cardh{padding:0 6px 6px}.crow,.frow,.con,.cli,.rrow{padding-inline:6px}
+  .in,select,.seg,.tool,.cmd,.pick{border:2px solid var(--line2);background-color:var(--canvas)}.seg button+button{border-left:2px solid var(--line2)}.seg button[aria-checked=true],.tool[aria-pressed=true],.ski.on{background:#98a78c;color:#232a26}.ski.on small,.ski.on svg.i{color:#232a26}
 }
