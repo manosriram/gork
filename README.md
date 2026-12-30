@@ -35,14 +35,14 @@ What bots can do:
 | | |
 |---|---|
 | `server/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
-| `web/` | The web page (Vue + Tailwind), in five light and five dark themes, for computers and phones. |
+| `web/` | The web page (Vue + Tailwind), in ten light and ten dark themes (half of them painted: risograph, clay, cut paper, pixel art, embroidery and more), for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
 ## Install
 
 **The server**, always on. Run the same command again to update.
 
-On Linux (a systemd service, so it needs root):
+On Linux (a systemd service that runs as you; adding it needs root):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sudo sh
@@ -54,7 +54,7 @@ On a Mac (a launchd service, for your user):
 curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 ```
 
-Gork is one file, with its web page inside; the script puts it in place and adds the service if there isn't one. Releases have it for 64-bit Intel and AMD Linux (`gork.tar.gz`); on a Mac or an ARM box the script builds it there, which takes a few minutes. Bots browse with Chrome, Chromium or Brave, if one is installed.
+Everything is in `~/.gork`: the program in `~/.gork/server`, and your chats, files, settings and Gork's browser profile. An older Linux install, with its data in `/var/lib/gork`, is copied there on the first update; the old copy stays until you delete it. Gork is one file, with its web page inside; the script puts it in place and adds the service if there isn't one. Releases have it for 64-bit Intel and AMD Linux (`gork.tar.gz`); on a Mac or an ARM box the script builds it there, which takes a few minutes. Bots browse with Chrome, Chromium or Brave, if one is installed.
 
 **Open it** at `http://localhost:7777` on the server. With [Tailscale](https://tailscale.com) on, your other devices reach it at `http://<server>:7777`; only devices of your own Tailscale account get in. For HTTPS (browser notifications need it), put `tailscale serve` in front. If you give Gork a name of your own, add it to `GORK_HOSTS`.
 
@@ -77,7 +77,7 @@ Every reply runs on an agent CLI installed on the server, the way [T3 Code](http
 - **Incognito** jobs always run on OpenCode Go, and OpenCode's session is deleted with them.
 - **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered, and an interrupted repeat runs again.
 - **The CLI's own tools** (files, shell, web) are off. Turn on *Its own tools* on a skill's page to allow them: each use asks you first unless the skill is in Auto mode, and scheduled runs never get them.
-- **Where.** The service runs as its own user, and the CLIs must be installed and signed in as that user: on Linux that's `gork` (`sudo -u gork -H bash`, home `/var/lib/gork`); on a Mac, you. The server looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `<data>/agents/`.
+- **Where.** The service runs as you, and uses the CLIs you installed and signed in to. The server looks on `PATH`, then in `~/.local/bin`, `~/.<cli>/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `GORK_OPENCODE_PATH`, `GORK_CLAUDE_PATH` and `GORK_AGY_PATH` point at one elsewhere. Each chat gets a working folder under `~/.gork/agents/`.
 
 ## Run from source
 

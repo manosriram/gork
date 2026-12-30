@@ -62,6 +62,7 @@ function claude() {
   };
   const mcp = arg("--mcp-config") ? JSON.parse(arg("--mcp-config")!).mcpServers.gork.url : "";
   const session = argv.includes("--resume") ? arg("--resume")! : `claude-${crypto.randomUUID().slice(0, 8)}`;
+  if (session.startsWith("lost")) return console.log(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, session_id: session, errors: [`No conversation found with session ID: ${session}`] }));
   let n = 0;
   let reqs = 0;
   let stop = new AbortController();

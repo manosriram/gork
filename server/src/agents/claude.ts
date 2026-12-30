@@ -220,6 +220,39 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
     return t.permission({ tool: label, detail: detail || JSON.stringify(input ?? {}).slice(0, 300) });
   }
 
+  async function once(t: AgentTurn): Promise<AgentResult> {
+    const bin = path();
+    if (!bin) return { error: "Claude Code isn't installed on the server." };
+    const sig = JSON.stringify([t.model, t.native, t.auto, t.system, t.mcpUrl, t.cwd]);
+    let p = procs.get(t.key);
+    if (p && (p.dead || p.sig !== sig)) {
+      const session = p.session;
+      kill(t.key);
+      p = start(t.key, t, sig, bin, session ?? t.resume);
+    } else if (!p) p = start(t.key, t, sig, bin, t.resume);
+    if (p.turn) return { error: "Claude Code is still busy with another reply in this chat." };
+    clearTimeout(p.idle);
+    const proc = p;
+    t.mark?.("agent.session", { engine: "claude-code", warm: !!proc.session });
+    return new Promise<AgentResult>((resolve) => {
+      proc.turn = { t, done: resolve, steps: new Map(), text: false };
+      const onAbort = () => {
+        void control(proc, { subtype: "interrupt" }, 5000);
+        // If it doesn't settle, stop the process; the next turn resumes the session.
+        setTimeout(() => proc.turn?.t === t && (finish(proc, { stopped: true }), [...procs.entries()].forEach(([k, x]) => x === proc && kill(k))), 8000);
+      };
+      if (t.signal.aborted) return finish(proc, { stopped: true });
+      t.signal.addEventListener("abort", onAbort, { once: true });
+      const content: object[] = [{ type: "text", text: !proc.session && !proc.sent && t.seed ? `${t.seed}\n\n${t.prompt}` : t.prompt }];
+      proc.sent = true;
+      for (const url of t.images ?? []) {
+        const d = dataUrl(url);
+        if (d) content.push({ type: "image", source: { type: "base64", media_type: d.mime, data: d.data } });
+      }
+      void proc.ready.then(() => send(proc, { type: "user", session_id: proc.session ?? "", parent_tool_use_id: null, message: { role: "user", content } }));
+    });
+  }
+
   return {
     id: "claude-code",
     name: "Claude Code",
@@ -245,36 +278,11 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       return bin ? fetchModels(bin) : [];
     },
     async run(t) {
-      const bin = path();
-      if (!bin) return { error: "Claude Code isn't installed on the server." };
-      const sig = JSON.stringify([t.model, t.native, t.auto, t.system, t.mcpUrl, t.cwd]);
-      let p = procs.get(t.key);
-      if (p && (p.dead || p.sig !== sig)) {
-        const session = p.session;
-        kill(t.key);
-        p = start(t.key, t, sig, bin, session ?? t.resume);
-      } else if (!p) p = start(t.key, t, sig, bin, t.resume);
-      if (p.turn) return { error: "Claude Code is still busy with another reply in this chat." };
-      clearTimeout(p.idle);
-      const proc = p;
-      t.mark?.("agent.session", { engine: "claude-code", warm: !!proc.session });
-      return new Promise<AgentResult>((resolve) => {
-        proc.turn = { t, done: resolve, steps: new Map(), text: false };
-        const onAbort = () => {
-          void control(proc, { subtype: "interrupt" }, 5000);
-          // If it doesn't settle, stop the process; the next turn resumes the session.
-          setTimeout(() => proc.turn?.t === t && (finish(proc, { stopped: true }), [...procs.entries()].forEach(([k, x]) => x === proc && kill(k))), 8000);
-        };
-        if (t.signal.aborted) return finish(proc, { stopped: true });
-        t.signal.addEventListener("abort", onAbort, { once: true });
-        const content: object[] = [{ type: "text", text: !proc.session && !proc.sent && t.seed ? `${t.seed}\n\n${t.prompt}` : t.prompt }];
-        proc.sent = true;
-        for (const url of t.images ?? []) {
-          const d = dataUrl(url);
-          if (d) content.push({ type: "image", source: { type: "base64", media_type: d.mime, data: d.data } });
-        }
-        void proc.ready.then(() => send(proc, { type: "user", session_id: proc.session ?? "", parent_tool_use_id: null, message: { role: "user", content } }));
-      });
+      const r = await once(t);
+      if (!r.error?.includes("No conversation found")) return r;
+      // Its saved sessions are gone (they're in the home folder of the account Gork ran as): start over, told the chat so far.
+      kill(t.key);
+      return once({ ...t, resume: undefined });
     },
     forget: kill,
     async erase(key, _session, cwd) {

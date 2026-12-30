@@ -78,24 +78,19 @@ s25-via-lab: $(KEYPROPS)
 	  cp app/build/outputs/apk/release/app-release.apk gork.apk; tailscale file cp gork.apk $(S25):'
 	@echo "Sent gork.apk to $(S25)"
 
-# Gork on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
-# The gork user gets passwordless root (sudoers.d/gork), so bots can manage the box; Auto mode runs sudo without asking.
-# Gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
+# Gork on the homelab, with install.sh: a systemd service that runs as RUN_AS, with everything in that account's ~/.gork.
+# Needs root over ssh. RUN_AS is your account there. `sudo -n` in a chat works if that account has passwordless sudo.
+# A new service listens on 7790: agenthq already has 7777, and 7778 is taken.
 HOST ?= homelab
+RUN_AS ?= $(shell id -un)
 deploy:
 	$(MAKE) build TARGET=$(LINUX)
-	ssh $(HOST) mkdir -p /opt/gork
-	rsync -a --no-o --no-g --chmod=755 server/dist/gork $(HOST):/opt/gork/gork
-	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
-	ssh $(HOST) 'set -e; \
-	  id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork; \
-	  echo "gork ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gork.new && chmod 440 /etc/sudoers.d/gork.new && visudo -cqf /etc/sudoers.d/gork.new && mv /etc/sudoers.d/gork.new /etc/sudoers.d/gork; \
+	rsync -a --chmod=755 server/dist/gork install.sh $(HOST):/var/tmp/gork-deploy/
+	ssh $(HOST) 'set -e; trap "rm -rf /var/tmp/gork-deploy" EXIT; \
 	  command -v chromium >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null); \
 	  for c in vips gs img2pdf ffmpeg qrencode zbarimg yt-dlp python3; do command -v $$c >/dev/null || missing=1; done; \
 	  [ -z "$$missing" ] || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvips-tools ghostscript img2pdf ffmpeg qrencode zbar-tools yt-dlp python3 >/dev/null); \
-	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
-	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
-	  systemctl is-active gork; cd /opt/gork && rm -rf src node_modules web package.json bun.lock VERSION BUILD; journalctl -u gork -n 2 --no-pager -o cat'
+	  GORK_USER=$(RUN_AS) GORK_FILE=/var/tmp/gork-deploy/gork GORK_VERSION=$(VERSION) GORK_PORT=7790 GORK_BROWSER_LOCALE=en-IN sh /var/tmp/gork-deploy/install.sh'
 
 # Release HEAD as v<VERSION>; bump VERSION first. The tag has CI build gork.apk and gork.tar.gz (the server) and publish the release.
 release:

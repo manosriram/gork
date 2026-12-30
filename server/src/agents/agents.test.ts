@@ -149,6 +149,15 @@ describe("replies on agent CLIs", () => {
     expect(back.text).toBe(`turn 1 of ${first.id}: what was it?`); // --resume with the same session
     expect(logged().some((l) => l.argv?.includes("--resume") && l.argv.includes(first.id))).toBe(true);
 
+    // Claude Code's own copy is gone, as when Gork moved to another account: a new session, told the chat so far.
+    await shutdownEngines();
+    db.setAgentSession(c, { engine: "claude-code", id: "lost-1" });
+    const anew = await ask(c, "and now?");
+    expect(anew.error).toBeUndefined();
+    expect(anew.text).toBe(`turn 1 of ${db.agentSession(c)!.id}: and now?`);
+    expect(db.agentSession(c)!.id).not.toBe("lost-1");
+    expect(logged().filter((l) => l.prompt).at(-1).prompt).toContain("swordfish");
+
     bot({ model: "agy:fake-1" });
     const d = chat();
     await ask(d, "the password is swordfish");
