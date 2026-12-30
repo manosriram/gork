@@ -23,7 +23,7 @@ import { webSecrets } from "./web";
 // freedom shows an approval first, in Auto mode too.
 
 /** The page's themes (web/src/theme.ts). */
-export const LOOKS = { light: ["cloud", "linen", "sage", "blush", "lilac"], dark: ["slate", "midnight", "forest", "mocha", "dusk"] };
+export const LOOKS = { light: ["cloud", "midnight", "linen", "sage", "blush", "lilac"], dark: ["slate", "midnight", "forest", "mocha", "dusk"] };
 const CLIS = Object.keys(INSTALLERS) as Engine["id"][];
 const DISCONNECT = ["google", "email", "swiggy", "immich", "brave", "card"] as const;
 

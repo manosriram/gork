@@ -29,7 +29,7 @@ const toggleNotify = async (on: boolean) => {
     <Row v-for="[k, l] in kinds" :id="`look-${k}`" :key="k" :label="l" top>
       <div class="looks" role="radiogroup" :aria-labelledby="`look-${k}`">
         <button v-for="[id, name] in LOOKS[k]" :key="id" type="button" role="radio" :aria-checked="look[k] === id" @click="applyTheme({ [k]: id })">
-          <span class="lk" :data-look="id" aria-hidden="true"><i /><span><b /><em /><u /></span></span>{{ name }}
+          <span class="lk" :data-look="id" :data-theme="k" aria-hidden="true"><i /><span><b /><em /><u /></span></span>{{ name }}
         </button>
       </div>
     </Row>

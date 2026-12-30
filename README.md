@@ -35,7 +35,7 @@ What bots can do:
 | | |
 |---|---|
 | `server/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
-| `web/` | The web page (Vue + Tailwind), in five light and five dark themes, for computers and phones. |
+| `web/` | The web page (Vue + Tailwind), in six light and five dark themes, for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
 ## Install
