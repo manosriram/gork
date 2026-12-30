@@ -158,7 +158,7 @@ private fun NeedsYou(a: Approval, bot: Bot?, open: () -> Unit, answer: (Boolean)
 // ---- Chats ----
 
 /** Every bot's chats, the one talked in last first, 30 more each time you reach the end.
- *  Search and the bot chips narrow it on gorkd; a chat Gork handed work to shows as small tiles on Gork's row. */
+ *  Search and the bot chips narrow it on the server; a chat Gork handed work to shows as small tiles on Gork's row. */
 @Composable
 fun ChatsPage(bots: List<Bot>, waiting: Set<Int>, working: Set<Int>, tick: Int, open: (bot: String, conversation: Int, title: String) -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -166,7 +166,7 @@ fun ChatsPage(bots: List<Bot>, waiting: Set<Int>, working: Set<Int>, tick: Int, 
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var only by remember { mutableStateOf<String?>(null) }
-    // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to gorkd's 1000; page by cursor past that.
+    // shortcut: a longer list is fetched again from the top (so it can't skip or repeat a chat), up to the server's 1000; page by cursor past that.
     var limit by remember { mutableIntStateOf(30) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(query, only) { limit = 30 }

@@ -1,8 +1,10 @@
 # Plan: models run by agent CLIs (OpenCode, Claude Code, Antigravity), the way T3 Code does it
 
-Today gorkd runs every turn itself: `llm.ts` calls OpenCode Go's HTTP API, and `reply()` loops over model calls and
+> **Status (v2, December 2026):** Completed and superseded. The direct `llm.ts` model loop and the Mac app have been removed; every reply now runs through an agent CLI (`opencode`, `claude`, or `agy`) with Gork's tools served over loopback MCP, and `agents/opencode.ts` waits for `GET /api/mcp` readiness before sending prompts. See [README.md](README.md) for current setup.
+
+Today the server runs every turn itself: `llm.ts` calls OpenCode Go's HTTP API, and `reply()` loops over model calls and
 tool calls. This plan moves turns onto **agent CLIs that run their own loop**, each driven over its native protocol,
-the way T3 Code drives them. Gork's tools reach every CLI as one MCP server served by gorkd.
+the way T3 Code drives them. Gork's tools reach every CLI as one MCP server that Gork serves.
 
 ## Phases
 
@@ -39,7 +41,7 @@ the way T3 Code drives them. Gork's tools reach every CLI as one MCP server serv
 **Claude Code 2.1.358 (stream-json)**
 - `--mcp-config '{"mcpServers":{"gork":{"type":"http","url":…}}}' --strict-mcp-config --tools "" --allowedTools mcp__gork__*` leaves only Gork's tools. No in-band MCP needed.
 - Send `control_request {subtype:"initialize"}`, then `user` lines; read `stream_event` text deltas, `assistant`/`user` tool blocks, `result` (with `session_id` for `--resume`). `can_use_tool` asks come as `control_request`; stop is `control_request {subtype:"interrupt"}`.
-- The Agent SDK package pulls a ~380 MB platform binary, so gorkd speaks the protocol directly against the installed `claude`.
+- The Agent SDK package pulls a ~380 MB platform binary, so the server speaks the protocol directly against the installed `claude`.
 - ~1.3 s to first token on a warm process.
 
 **Antigravity 1.6.4 (`agy acp`)**
@@ -70,8 +72,8 @@ runTurn(bot) → reply(): one setup (tools, guides, history, exec, save)
 
 ## Checked live (this server)
 
-With a throwaway gorkd: Claude Code (`claude-code:haiku`) and Antigravity (`agy:gemini-4-neon-low`) each saved a fact
-through Gork's `remember` over MCP, kept their session for the next message, and resumed it after gorkd restarted
+With a throwaway server: Claude Code (`claude-code:haiku`) and Antigravity (`agy:gemini-4-neon-low`) each saved a fact
+through Gork's `remember` over MCP, kept their session for the next message, and resumed it after the server restarted
 (`--resume`, `session/load`). OpenCode ran the same through `opencode serve` against an OpenAI-compatible stand-in
 (OpenCode's free models were rate-limited), with only Gork's 57 tools offered and pictures arriving as `image_url`
 parts. Claude Code's own tools ran in Auto mode and raised an approval card without it.

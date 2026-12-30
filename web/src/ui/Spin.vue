@@ -1,0 +1,1 @@
+<template><span class="spin" aria-hidden="true" /></template>

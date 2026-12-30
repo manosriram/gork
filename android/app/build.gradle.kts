@@ -14,7 +14,7 @@ android {
         targetSdk = 36
         // Each commit is a newer version, so a new APK installs over the old one.
         versionCode = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
-        versionName = rootProject.file("../VERSION").readText().trim() // shared with gorkd and the Mac app
+        versionName = rootProject.file("../VERSION").readText().trim() // shared with the server
     }
     // Release key lives outside the repo (~/.gork); `make apk` creates it once. Keep it: Android only installs updates signed with the same key.
     val keyProps = Properties().apply {

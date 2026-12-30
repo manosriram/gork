@@ -45,7 +45,7 @@ import java.util.Date
 import java.util.Locale
 
 // Home-screen widgets (design: the "Android widgets" page of the Gork design canvas).
-// Each one loads a fresh snapshot from gorkd when it updates; EventService asks for an update on every
+// Each one loads a fresh snapshot from the server when it updates; EventService asks for an update on every
 // approval or task event, and Android adds one every 30 minutes.
 // ponytail: system font (widgets can't load app fonts) and no picker previews; add previewLayout if the picker looks bare.
 

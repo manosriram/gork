@@ -1,3 +1,5 @@
+> **Historical note:** This was the initial brainstorm (Swift + Rust). Gork was built as a single Bun + SQLite server serving a Vue + Tailwind web UI (`web/`) plus an Android app (`android/`), running replies through agent CLIs over MCP. See [README.md](README.md) and [gork.md](gork.md) for the current architecture.
+
 The goal is to have a agentic harness similar to grok bot (https://grok.com/product/bot)
 This will be a desktop application + mobile app (android). First desktop application is the priority, then the app. This entire setup is going to be inside a tailscale network.
 
@@ -34,10 +36,10 @@ Next steps:
 
 ---
 
-# Latency work (gorkd)
+# Latency work (the server)
 
-Measured with `GORK_TRACE=1` (one JSON line per turn) and `gorkd/bench/run.ts` (32 real messages against GPT-6 Luna on
-OpenCode Go, on a copy of the real db; results and replies in `gorkd/bench/results/`). TTFT = POST → first visible
+Measured with `GORK_TRACE=1` (one JSON line per turn) and `server/bench/run.ts` (32 real messages against GPT-6 Luna on
+OpenCode Go, on a copy of the real db; results and replies in `server/bench/results/`). TTFT = POST → first visible
 event (text, a step or a hand-off card) on the SSE stream.
 
 ## Baseline (before any change)
@@ -59,7 +61,7 @@ Routing: 29/30 (the weather question went to Browser Bot instead of Gork's own w
 - **Provider floor**: ~550-650 ms from request to response headers on a small prompt, ~850-1100 ms on the real
   chat's 19K-token prompt. First text follows headers within ~20-60 ms; reasoning tokens are 0-60, so effort isn't
   the cost.
-- **Cold start of a turn**: the first message after gorkd starts waits ~420 ms in `cfgFor` (keychain read for the API
+- **Cold start of a turn**: the first message after the server starts waits ~420 ms in `cfgFor` (keychain read for the API
   key, plus the model-list fetch). The keychain is read twice per message (POST check and cfg); the model list is
   re-fetched in the request path once its hour expires (10 s timeout).
 - **Summary before the reply**: once a chat reaches KEEP+FOLD messages, a whole summarisation call (~2.1 s) runs
@@ -74,7 +76,7 @@ Routing: 29/30 (the weather question went to Browser Bot instead of Gork's own w
 
 1. **Nothing slow before the first model call.** The API key, Brave key and model list are cached in memory (reset
    when settings change); the model list answers from the saved copy and refreshes in the background. At startup
-   gorkd reads the keys, refreshes the list (which also opens the TLS connection to the provider) and logs in to each
+   The server reads the keys, refreshes the list (which also opens the TLS connection to the provider) and logs in to each
    mail account. `cfg` went from up to 420 ms to 0-1 ms.
 2. **Summary after the reply.** The reply uses the stored summary; when a chat is due for one it's made in the
    background after `done`. Long chat TTFT 3193 → 903 ms.
@@ -109,7 +111,7 @@ wrong costs more than it saves, and routing is 33/35 with the model.
 - "any unread mail?" total: 7135 → 5986 ms (-16%); the real mail hand-off 8460 → 4903 ms (-42%); "last sent" and
   "github" mail asks 11.5-14.1 s → 4.7-8.0 s.
 - Plain-chat TTFT is at the provider's floor: ~600 ms to headers + ~50-500 ms to first text. The p90 is one slow
-  provider response, not gorkd (gorkd's own time before the call is 0-1 ms).
+  provider response, not the server (the server's own time before the call is 0-1 ms).
 - Hand-off TTFT p50 is under 1.0 s; the first real-chat hand-off was 1.6 s, which is the provider on a 19K-token
   prompt with a cold cache.
 - Routing 33/35. The two misses are the same as before: "weather" and "news" go to Browser Bot when `web_fetch` fails
@@ -135,7 +137,7 @@ same model (GPT-6 Luna on OpenCode Go), same copy of the real db. One run each, 
 | new cases (split, long page, watch, search, ask) | — / 5 | | 1430 | | 2996 |
 
 - Plain-chat and hand-off TTFT didn't regress. The before run hit a slow provider stretch (homelab's 6.1 s TTFT was
-  queueing, not gorkd); gorkd's own time before the first model call stays 0-2 ms.
+  queueing, not the server); the server's own time before the first model call stays 0-2 ms.
 - Prompts grew: Gork's first request 3964 → 4843 tokens, skill bots ~+690, mostly the new task tools every bot gets.
   Provider time to headers didn't move with it (550-1030 ms either way). "Direct" got 236 ms slower at the median,
   inside the noise (direct-mail's headers came at 552 ms; the rest was generation).

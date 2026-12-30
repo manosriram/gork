@@ -94,7 +94,7 @@ fun Avatar(bot: Bot, size: Dp = 40.dp, working: Boolean = false, waiting: Boolea
     else SkillIcon(bot, size)
 }
 
-/** The Gork mark: Gork's soft 3D clay avatar, as on the Mac. */
+/** The Gork mark: Gork's soft 3D clay avatar, as on the web page. */
 @Composable
 fun Logo(size: Dp = 26.dp) {
     GorkClayAvatar(size = size, idle = false)

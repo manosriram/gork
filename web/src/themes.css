@@ -1,0 +1,25 @@
+/* Midnight, light and dark. themes.test.ts keeps both readable. `s-` colours sit on the sidebar. */
+:root{
+  --canvas:#f3f6fc;--soft:#e8eef8;--raise:#fbfdff;--hover:#dfe8f5;--line:#d6e0f0;--line2:#bac9e0;--ink:#182133;--ink2:#46536b;--ink3:#54617a;--accent:#2a5699;--accent-ink:#244c88;--accent-bg:#dfeaf9;--on:#ffffff;
+  --side:#e3ebf8;--side-line:#ccd8ec;--side-ink:#182133;--side-ink2:#414e67;--side-ink3:#505d77;--side-hover:#d6e1f3;--side-on:#2a5699;--side-on-ink:#ffffff;--side-focus:#2a5699;
+  --s-teal:#16866a;--s-amber:#b47406;--s-rose:#a43a4f;
+  --teal:#16866a;--teal-ink:#0e6750;--teal-bg:color-mix(in srgb,var(--teal) 11%,var(--canvas));
+  --amber:#b47406;--amber-ink:#7d4f00;--amber-bg:color-mix(in srgb,var(--amber) 13%,var(--canvas));
+  --rose:#b64258;--rose-ink:#9a3346;--rose-bg:color-mix(in srgb,var(--rose) 11%,var(--canvas));
+  --shadow:0 10px 28px -4px rgba(24,30,46,.14),0 2px 8px rgba(24,30,46,.06);
+  --elev:0 1px 2px rgba(24,30,46,.05),0 4px 12px -4px rgba(24,30,46,.06);
+  --elev-btn:0 1px 1.5px rgba(24,30,46,.05),inset 0 1px 0 rgba(255,255,255,.7);
+  --ring:color-mix(in srgb,var(--accent) 22%,transparent);
+  color-scheme:light}
+:root[data-theme=dark]{
+  --canvas:#111520;--soft:#181d2b;--raise:#1d2434;--hover:#273046;--line:#2e384e;--line2:#596886;--ink:#f3f6fb;--ink2:#c5cde0;--ink3:#a6b1c8;--accent:#84b2f4;--accent-ink:#a7c9fa;--accent-bg:#1e3356;--on:#0b1019;
+  --side:#0a0d15;--side-line:#21293d;--side-ink:#f3f6fb;--side-ink2:#c2cbe0;--side-ink3:#9da8c2;--side-hover:#181f30;--side-on:#2c4d80;--side-on-ink:#ffffff;--side-focus:#a7c9fa;
+  --s-teal:#52dab5;--s-amber:#f3c464;--s-rose:#f897a7;
+  --teal:#52dab5;--teal-ink:#77e3c6;--teal-bg:color-mix(in srgb,var(--teal) 14%,var(--canvas));
+  --amber:#f3c464;--amber-ink:#f6cf80;--amber-bg:color-mix(in srgb,var(--amber) 14%,var(--canvas));
+  --rose:#f48e9f;--rose-ink:#f9b2be;--rose-bg:color-mix(in srgb,var(--rose) 14%,var(--canvas));
+  --shadow:0 12px 32px -4px rgba(0,0,0,.58),0 2px 8px rgba(0,0,0,.35);
+  --elev:0 1px 2px rgba(0,0,0,.28),0 6px 16px -6px rgba(0,0,0,.35);
+  --elev-btn:0 1px 2px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.06);
+  --ring:color-mix(in srgb,var(--accent) 26%,transparent);
+  color-scheme:dark}
