@@ -4,7 +4,7 @@ import { api } from "./api";
 import type { IconName } from "./icons";
 import RepeatEdit from "./RepeatEdit.vue";
 import { go } from "./route";
-import { attempt, load, store, toast } from "./store";
+import { attempt, load, runNow, store } from "./store";
 import type { RunMark, Task, TaskRun } from "./types";
 import Act from "./ui/Act.vue";
 import Go from "./ui/Go.vue";
@@ -29,7 +29,7 @@ const mark = (r: TaskRun): { n: IconName; class: string } =>
   r.status === "error" || r.outcome === "failed" ? { n: "x", class: "c-rose" } : r.outcome === "partly" ? { n: "warn", class: "c-amber" } : r.quiet ? { n: "minus", class: "text-ink3" } : { n: "check", class: "c-teal" };
 
 const save = async (body: object) => { const ok = await attempt(api(`/tasks/${p.t.id}`, "PUT", body)); await load.tasks(); return ok; };
-const run = async () => { if (await attempt(api(`/tasks/${p.t.id}/run`, "POST"))) toast(`${p.t.title} is running`); await load.tasks(); };
+const run = async () => { await attempt(runNow(p.t)); await load.tasks(); };
 const remove = async () => { if (await attempt(api(`/tasks/${p.t.id}`, "DELETE"))) go("/repeats"), await load.tasks(); };
 </script>
 <template>

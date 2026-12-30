@@ -1,6 +1,7 @@
 import { shallowReactive } from "vue";
 import { api } from "./api";
-import type { Approval, Bot, Cli, Integration, Job, Settings, Task } from "./types";
+import type { Approval, Bot, Cli, Integration, Job, Settings, Task, TaskRun } from "./types";
+import { runLine } from "./util";
 
 // What several pages show, kept fresh by the server's events (/api/events).
 
@@ -48,6 +49,17 @@ export const attempt = (job: Promise<unknown>) => job.then(() => true, (e: Error
 
 const everything = () => void [load.jobs(), load.approvals(), load.bots(), load.tasks(), load.suggestions(), load.clis(), load.settings(), load.integrations()];
 
+// Runs started here with Run now: how they went is always said, even when a scheduled one would have kept quiet.
+const asked = new Set<number>();
+const ran = (title: string, r: TaskRun) => tell(title, runLine(r), r.conversation_id);
+/** Runs a repeat now. A reminder is over at once, and its own event shows it. */
+export async function runNow(t: Task) {
+  const r = await api<TaskRun>(`/tasks/${t.id}/run`, "POST");
+  if (r.status !== "running") return void (r.quiet && ran(t.title, r));
+  asked.add(r.id);
+  toast(`${t.title} is running`, { job: t.condition ? undefined : r.conversation_id ?? undefined }); // a check's chat goes when it finds nothing new
+}
+
 /** Browser notifications, when the user turned them on and this page isn't in front. */
 function tell(title: string, body: string, job: number | null) {
   if (document.visibilityState === "visible") return toast(body ? `${title}: ${body}` : title, { job: job ?? undefined });
@@ -67,7 +79,7 @@ export function connect(): () => void {
       case "tasks_changed": return void load.tasks();
       case "task_run":
         void load.tasks(), void load.jobs();
-        if (e.run.status !== "running" && !e.run.quiet) tell(e.task.title, e.run.summary.split("\n")[0].slice(0, 140), e.run.conversation_id);
+        if (e.run.status !== "running" && (asked.delete(e.run.id) || !e.run.quiet)) ran(e.task.title, e.run);
         return;
       case "approval":
         void load.approvals(), void load.jobs();

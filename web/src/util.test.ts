@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sse } from "./api";
 import type { Job, ShellCard } from "./types";
-import { about, askParts, atWord, day, groupJobs, repeatAsk, runAsk, runsNote, utc, weave } from "./util";
+import { about, askParts, atWord, day, groupJobs, repeatAsk, runAsk, runLine, runsNote, utc, weave } from "./util";
 
 const now = new Date(2026, 11, 29, 15);
 const job = (id: number, state: Job["state"], ago: number) => ({ id, state, last_at: new Date(now.getTime() - ago * 86_400_000).toISOString().slice(0, 19).replace("T", " ") }) as Job;
@@ -69,4 +69,11 @@ test("a new repeat is asked for in a sentence", () => {
   expect(repeatAsk("run", "", "on the 1st, pay rent")).toBe("Set up a repeat: on the 1st, pay rent");
   expect(repeatAsk("watch", "every 15 minutes", "the disk fills up")).toBe("Set up a repeat. Check quietly every 15 minutes, and tell me only when this happens: the disk fills up");
   expect(repeatAsk("remind", "every day at 21:00", "take out the bins")).toBe("Set up a repeat that reminds me every day at 21:00: take out the bins");
+});
+
+test("how a run went is said in one line", () => {
+  expect(runLine({ status: "ok", quiet: 1, summary: "Not yet: the fullest disk is at 72%" })).toBe("Nothing new. The fullest disk is at 72%");
+  expect(runLine({ status: "ok", quiet: 0, summary: "Yes: tank is at 91%" })).toBe("Yes: tank is at 91%");
+  expect(runLine({ status: "error", quiet: 1, summary: "The Mail skill is turned off, so this didn't run." })).toBe("The Mail skill is turned off, so this didn't run.");
+  expect(runLine({ status: "ok", quiet: 0, summary: "3 backups fine\nand more" })).toBe("3 backups fine");
 });

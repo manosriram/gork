@@ -1,4 +1,4 @@
-import type { Job, RunMark, ShellCard, Step, Task } from "./types";
+import type { Job, RunMark, ShellCard, Step, Task, TaskRun } from "./types";
 
 /** The server's times are UTC without saying so ("2026-12-29 11:12:00"). */
 export const utc = (s: string) => new Date(s.replace(" ", "T") + "Z");
@@ -29,6 +29,12 @@ export function groupJobs(jobs: Job[], now = new Date()): Group[] {
 }
 
 export const greeting = (h = new Date().getHours()) => (h < 5 ? "Still up?" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
+
+/** How a run went, in one line. A check that found nothing new says so before what it found. */
+export function runLine(r: Pick<TaskRun, "status" | "summary" | "quiet">): string {
+  const line = r.summary.split("\n")[0], found = line.replace(/^(Yes|Not yet): /, "");
+  return (r.quiet && r.status === "ok" ? `Nothing new. ${found.charAt(0).toUpperCase()}${found.slice(1)}`.trim() : line).slice(0, 140);
+}
 
 /** One line under a repeat's ten bars. */
 export function runsNote(t: Pick<Task, "condition" | "recent">): string {
