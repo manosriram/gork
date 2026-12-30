@@ -607,6 +607,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
           const upcoming = tasks
             .views()
             .filter((t) => t.enabled && t.next_run_at && t.next_run_at < Date.now() + 7 * 86_400_000)
+            .sort((a, b) => a.next_run_at! - b.next_run_at!)
             .slice(0, 6);
           return json({ upcoming, done: tasks.runsSince(midnight.getTime()).filter((r: any) => r.status !== "running") });
         },

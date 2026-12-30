@@ -180,7 +180,7 @@ export function taskStore(db: Db) {
   return {
     task,
     lastRun,
-    tasks: () => q.query("SELECT * FROM tasks ORDER BY enabled DESC, COALESCE(next_run_at, 9e15), id").all() as Task[],
+    tasks: () => q.query("SELECT * FROM tasks ORDER BY id").all() as Task[],
     /** Tasks as the app shows them. */
     view: (t: Task) => ({ ...t, when: describe(t), last: lastRun(t.id), recent: recent(t.id), running: running.has(t.id) }),
     /** All tasks with their latest run fetched in a single JOIN query (avoids N+1 per-task queries). */
@@ -193,7 +193,7 @@ export function taskStore(db: Db) {
         FROM tasks t
         LEFT JOIN (SELECT task_id, MAX(id) AS max_id FROM task_runs GROUP BY task_id) latest ON latest.task_id = t.id
         LEFT JOIN task_runs r ON r.id = latest.max_id
-        ORDER BY t.enabled DESC, COALESCE(t.next_run_at, 9e15), t.id
+        ORDER BY t.id
       `).all() as any[];
       return rows.map((row) => {
         const { r_id, r_started_at, r_finished_at, r_status, r_outcome, r_summary, r_conversation_id, r_message_id, r_quiet, ...t } = row;

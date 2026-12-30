@@ -347,3 +347,17 @@ test("a run's outcome and result line come from the bot's own last word, and the
   expect(await run("Just a reply")).toEqual(["ok", null, "Just a reply", "Just a reply"]);
   expect(store.task(t.id)!.next_run_at).toBeNull(); // saying it couldn't isn't a crash: no retry
 });
+
+test("toggling a repeat off or on keeps its position in the list", () => {
+  const db = openDb(":memory:", { starters: true });
+  const store = taskStore(db);
+  const a = store.create({ bot_id: "gork", title: "First", prompt: "A", action: "run", cron: "0 8 * * *", run_at: null, next_run_at: Date.now() + 60_000 });
+  const b = store.create({ bot_id: "gork", title: "Second", prompt: "B", action: "run", cron: "0 9 * * *", run_at: null, next_run_at: Date.now() + 120_000 });
+  const c = store.create({ bot_id: "gork", title: "Third", prompt: "C", action: "run", cron: "0 10 * * *", run_at: null, next_run_at: Date.now() + 180_000 });
+  expect(store.views().map((t) => t.id)).toEqual([a.id, b.id, c.id]);
+  store.setEnabled(a, false);
+  expect(store.views().map((t) => t.id)).toEqual([a.id, b.id, c.id]);
+  expect(store.tasks().map((t) => t.id)).toEqual([a.id, b.id, c.id]);
+  store.setEnabled(a, true);
+  expect(store.views().map((t) => t.id)).toEqual([a.id, b.id, c.id]);
+});
