@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, watchEffect, type ComponentPublicInstance } from "vue";
 import Home from "./Home.vue";
 import JobPage from "./JobPage.vue";
 import Repeats from "./Repeats.vue";
@@ -18,6 +18,8 @@ watchEffect(() => {
   document.title = `${needs ? `(${needs}) ` : ""}${title ? `${title} · ` : ""}Gork`;
 });
 
+// In the browser's top layer, so it also shows over an open dialog.
+const raise = (el: Element | ComponentPublicInstance | null) => { const t = el as HTMLElement | null; if (t && !t.matches(":popover-open")) t.showPopover?.(); };
 const open = (e: Event) => go(`/job/${(e as CustomEvent<number>).detail}`);
 const esc = (e: KeyboardEvent) => { if (e.key === "Escape") navOpen.value = false; };
 let leave = () => {};
@@ -30,12 +32,12 @@ onUnmounted(() => { leave(); removeEventListener("gork:open", open); removeEvent
     <div class="scrim" @click="navOpen = false" />
     <main class="main">
       <JobPage v-if="job" :id="job" :key="job" />
-      <Repeats v-else-if="page === 'repeats'" :open="Number(arg) || 0" />
+      <Repeats v-else-if="page === 'repeats'" :open="Number(arg) || 0" :making="arg === 'new'" />
       <Skills v-else-if="page === 'skills'" :id="decodeURIComponent(arg)" />
-      <Settings v-else-if="page === 'settings'" />
+      <Settings v-else-if="page === 'settings'" :id="arg" />
       <Home v-else />
     </main>
-    <div v-if="store.toast" :key="store.toast.n" class="toast" :class="{ bad: store.toast.bad }" :role="store.toast.bad ? 'alert' : 'status'">
+    <div v-if="store.toast" :key="store.toast.n" :ref="raise" popover="manual" class="toast" :class="{ bad: store.toast.bad }" :role="store.toast.bad ? 'alert' : 'status'">
       <span class="grow">{{ store.toast.text }}</span>
       <button v-if="store.toast.job" type="button" @click="go(`/job/${store.toast.job}`), closeToast()">Open</button>
       <button type="button" aria-label="Close" @click="closeToast"><Icon n="x" /></button>

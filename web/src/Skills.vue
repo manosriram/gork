@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { api } from "./api";
 import { iconOf } from "./icons";
-import { go } from "./route";
+import { go, narrow } from "./route";
 import SkillEditor from "./SkillEditor.vue";
 import SkillNew from "./SkillNew.vue";
 import { attempt, load, store } from "./store";
@@ -17,7 +17,7 @@ import { about } from "./util";
 const p = defineProps<{ id: string }>();
 const list = computed(() => [...(store.bots ?? [])].sort((a, b) => b.is_master - a.is_master));
 // On a phone the list is a page of its own; a wide window always has something open.
-const shown = computed(() => list.value.find((b) => b.id === p.id) ?? (p.id || matchMedia("(max-width:760px)").matches ? undefined : list.value.find((b) => !b.is_master) ?? list.value[0]));
+const shown = computed(() => list.value.find((b) => b.id === p.id) ?? (p.id || narrow.value ? undefined : list.value.find((b) => !b.is_master) ?? list.value[0]));
 const turn = (b: Bot, enabled: boolean) => attempt(api(`/bots/${b.id}`, "PUT", { enabled })).then(() => load.bots());
 </script>
 <template>

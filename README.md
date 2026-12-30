@@ -5,8 +5,8 @@
 <p align="center">A personal assistant with skills you can teach it. Runs on a server at home, over your tailnet.</p>
 
 <p align="center">
-  <img src="assets/web-light.png" width="49%" alt="A job on Gork's web page, waiting for an approval">
-  <img src="assets/web-dark.png" width="49%" alt="Repeats, in the dark theme">
+  <img src="assets/web-light.png" width="49%" alt="Gork's web page: a new job, with suggestions learned from earlier ones">
+  <img src="assets/web-dark.png" width="49%" alt="Repeats, in the dark Slate theme">
 </p>
 
 You talk to **Gork**. It picks the skill for each request (Mail, Homelab, Concierge, Android, or your own), or you choose one with `@`. Each skill has its own instructions, tools, model and limits. In the code and the Android app a skill is still called a bot.
@@ -26,14 +26,15 @@ What bots can do:
 - **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then connect Google in Settings.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
-- **See pictures** you attach, when the model supports images (Settings → Pictures).
+- **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job or a remembered fact clears the guesses.
+- **See pictures** you attach, when the model supports images (Settings → Agent CLIs → Pictures).
 
 ## Parts
 
 | | |
 |---|---|
 | `server/` | The server: Bun + SQLite. Everything Gork does lives here, and it serves the web page. |
-| `web/` | The web page (Vue + Tailwind), light and dark, for computers and phones. |
+| `web/` | The web page (Vue + Tailwind), in five light and five dark themes, for computers and phones. |
 | `android/` | Android app (Kotlin + Compose): chat, widgets, notifications, phone tools. |
 
 ## Install
@@ -56,7 +57,7 @@ It installs Bun and the server with its web page, and adds the service if there 
 
 **Open it** at `http://localhost:7777` on the server. With [Tailscale](https://tailscale.com) on, your other devices reach it at `http://<server>:7777`; only devices of your own Tailscale account get in. For HTTPS (browser notifications need it), put `tailscale serve` in front. If you give Gork a name of your own, add it to `GORK_HOSTS`.
 
-**Set up an agent CLI** under Settings & CLIs: the page shows which ones are there, signed in and answering, installs a missing one, and gives you the command to sign in.
+**Set up an agent CLI** under Settings → Agent CLIs: the page shows which ones are there, signed in and answering, installs a missing one, and gives you the command to sign in.
 
 **Android.** Install `gork.apk` from the [latest release](https://github.com/manosriram/gork/releases/latest) and type the address shown in Settings → Android phone.
 
@@ -70,7 +71,7 @@ Every reply runs on an agent CLI installed on the server, the way [T3 Code](http
 | Antigravity | `agy login --no-browser` | `agy:<model>`, as `agy models` lists them | `agy acp` (Agent Client Protocol) |
 | [OpenCode](https://opencode.ai) (2.0 or newer) | Your OpenCode Go key, in Settings | Your OpenCode Go models | `opencode serve` (HTTP) |
 
-- **Installing.** Settings & CLIs has an Install button for each: it runs the maker's own script as the server's user and shows its output. Settings gives the exact sign-in command, with the right user in it.
+- **Installing.** Settings → Agent CLIs has an Install button for each: it runs the maker's own script as the server's user and shows its output. Settings gives the exact sign-in command, with the right user in it.
 - **Picking one.** Choose the default under "New jobs run on", or a skill's own on its page. Claude Code and Antigravity use your subscription, not an API key.
 - **Incognito** jobs always run on OpenCode Go, and OpenCode's session is deleted with them.
 - **Restarts.** A job that was waiting for your yes when the server restarted says so, with a button to try again. A question can still be answered, and an interrupted repeat runs again.
@@ -91,4 +92,4 @@ make test       # the server's and the web page's tests
 make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in server/bench/results/
 ```
 
-Then sign in to an agent CLI, or add an OpenCode Go key, in Settings & CLIs.
+Then sign in to an agent CLI, or add an OpenCode Go key, in Settings → Agent CLIs.

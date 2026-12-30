@@ -22,7 +22,8 @@ const when = computed(() => p.t.when.split(/ · (?=[^·]*$)/).join(", "));
 const next = computed(() => (!p.t.enabled ? "Paused" : p.t.next_run_at ? `Next ${dayTime(new Date(p.t.next_run_at)).replace(/^(Today|Tomorrow)/, (x) => x.toLowerCase())}` : "Done"));
 const bot = computed(() => store.bots?.find((b) => b.id === p.t.bot_id));
 
-const runs = ref<TaskRun[] | null>(null), edit = ref(false);
+const FEW = 5;
+const runs = ref<TaskRun[] | null>(null), edit = ref(false), all = ref(false);
 watch([() => p.open, () => p.t.last?.id, () => p.t.last?.status], () => { if (p.open) void api<TaskRun[]>(`/tasks/${p.t.id}/runs`).then((r) => (runs.value = r), () => {}); }, { immediate: true });
 const mark = (r: TaskRun): { n: IconName; class: string } =>
   r.status === "error" || r.outcome === "failed" ? { n: "x", class: "c-rose" } : r.outcome === "partly" ? { n: "warn", class: "c-amber" } : r.quiet ? { n: "minus", class: "text-ink3" } : { n: "check", class: "c-teal" };
@@ -46,21 +47,24 @@ const remove = async () => { if (await attempt(api(`/tasks/${p.t.id}`, "DELETE")
       </div>
       <div class="go"><Act class="btn s" :disabled="t.running" :run="run">{{ t.running ? "Running" : "Run now" }}</Act></div>
     </div>
-    <div v-if="open" class="hist">
-      <RepeatEdit v-if="edit" :t="t" :save="save" @close="edit = false" />
-      <template v-else>
-        <p class="full"><b v-if="t.condition">{{ `${t.condition}. ` }}</b>{{ t.prompt }}</p>
-        <p v-if="bot && !bot.is_master" class="text-ink2 mb-1">Done by <span class="at">@{{ bot.name }}</span></p>
-        <div v-for="r in runs" :key="r.id">
+    <RepeatEdit v-if="open && edit" class="hist" :t="t" :save="save" @close="edit = false" />
+    <dl v-else-if="open" class="hist">
+      <dt>{{ t.action === "remind" ? "Reminds you" : "What it does" }}</dt><dd class="full">{{ t.prompt }}</dd>
+      <template v-if="t.condition"><dt>Tells you when</dt><dd>{{ t.condition.replace(/^when /i, "") }}</dd></template>
+      <template v-if="bot && !bot.is_master"><dt>Done by</dt><dd><span class="at">@{{ bot.name }}</span></dd></template>
+      <dt>Last runs</dt>
+      <dd>
+        <span v-if="!runs" class="text-ink2">Loading</span><span v-else-if="!runs.length" class="text-ink2">It hasn't run yet</span>
+        <div v-for="r in all ? runs : runs?.slice(0, FEW)" :key="r.id" class="run">
           <span v-if="r.status === 'running'" class="c-teal"><Spin /></span><Icon v-else v-bind="mark(r)" />
-          <span class="w">{{ dayTime(new Date(r.started_at)) }}</span><span class="grow min-w-0 wrap-anywhere">{{ r.summary.split("\n")[0] || (r.status === "running" ? "Running now" : "Nothing to say") }}</span><Go v-if="r.conversation_id" class="link" :to="`/job/${r.conversation_id}`">Open</Go>
+          <span class="w">{{ dayTime(new Date(r.started_at)) }}</span><span class="wrap-anywhere">{{ r.summary.split("\n")[0] || (r.status === "running" ? "Running now" : "Nothing to say") }}</span><Go v-if="r.conversation_id" class="link" :to="`/job/${r.conversation_id}`">Open</Go>
         </div>
-        <p v-if="runs && !runs.length" class="note">It hasn't run yet.</p>
-        <div class="act mt-2">
-          <button type="button" class="btn s" @click="edit = true"><Icon n="pen" />Edit</button>
-          <Sure class="btn s" icon="trash" ask="Delete it?" :run="remove">Delete</Sure>
-        </div>
-      </template>
-    </div>
+        <button v-if="runs && runs.length > FEW && !all" type="button" class="link" @click="all = true">Show {{ runs.length - FEW }} more</button>
+      </dd>
+      <dd class="act">
+        <button type="button" class="btn s" @click="edit = true"><Icon n="pen" />Edit</button>
+        <Sure class="btn s" icon="trash" ask="Delete it?" :run="remove">Delete</Sure>
+      </dd>
+    </dl>
   </div>
 </template>

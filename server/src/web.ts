@@ -231,7 +231,7 @@ export function recallMemories(db: Db, query: string, limit = 10): Memory[] {
   if (hits.length) saveMemories(db, m.map((x) => (ids.has(x.id) ? { ...x, used: now } : x)));
   return hits;
 }
-const SECRET = (t: string) => /\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,4}\b/.test(t) || /password|passcode|\bpin\b|\bcvv\b/i.test(t);
+export const SECRET = (t: string) => /\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,4}\b/.test(t) || /password|passcode|\bpin\b|\bcvv\b/i.test(t);
 
 export const memoryTools: Tool[] = [
   {

@@ -107,4 +107,4 @@ settings(key, value)
 
 ## 9. Screens (web)
 
-New job (home) · Job (messages, steps, approvals, details, live browser) · Repeats (schedules, quiet checks, run history) · Skills (list and editor, changed by hand or by talking) · Settings & CLIs (connections, CLI health and install, memory, theme). Slack-style, light and dark, down to phone width.
+New job (home) · Job (messages, steps, approvals, details, live browser) · Repeats (schedules, quiet checks, run history) · Skills (list and editor, changed by hand or by talking) · Settings → Agent CLIs (connections, CLI health and install, memory, theme). Slack-style, light and dark, down to phone width.

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sse } from "./api";
 import type { Job, ShellCard } from "./types";
-import { about, askParts, atWord, day, groupJobs, runAsk, runsNote, utc, weave } from "./util";
+import { about, askParts, atWord, day, groupJobs, repeatAsk, runAsk, runsNote, utc, weave } from "./util";
 
 const now = new Date(2026, 11, 29, 15);
 const job = (id: number, state: Job["state"], ago: number) => ({ id, state, last_at: new Date(now.getTime() - ago * 86_400_000).toISOString().slice(0, 19).replace("T", " ") }) as Job;
@@ -62,4 +62,11 @@ test("a repeat's run shows its own words, not the server's instructions", () => 
   expect(runAsk('Scheduled task "Digest":\nSum up my inbox\n\nNo one is watching this run, and you have')).toEqual({ title: "Digest", prompt: "Sum up my inbox" });
   expect(runAsk('Watch task "Disk": df on /\nCheck whether this is true now: over 85%\nThis is the first check.')).toEqual({ title: "Disk", prompt: "df on /" });
   expect(runAsk("Scheduled task lists are long")).toBeNull();
+});
+
+test("a new repeat is asked for in a sentence", () => {
+  expect(repeatAsk("run", "on weekdays at 08:00", " tell me the news ")).toBe("Set up a repeat, on weekdays at 08:00: tell me the news");
+  expect(repeatAsk("run", "", "on the 1st, pay rent")).toBe("Set up a repeat: on the 1st, pay rent");
+  expect(repeatAsk("watch", "every 15 minutes", "the disk fills up")).toBe("Set up a repeat. Check quietly every 15 minutes, and tell me only when this happens: the disk fills up");
+  expect(repeatAsk("remind", "every day at 21:00", "take out the bins")).toBe("Set up a repeat that reminds me every day at 21:00: take out the bins");
 });

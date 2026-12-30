@@ -10,7 +10,7 @@ import { about, atWord } from "./util";
 
 // The box a job is written in: @skills, files, and Enter to send. `send` resolves true when it's off, and the box empties.
 const p = defineProps<{
-  where: "home" | "job"; placeholder: string; start?: string; send: (d: Draft) => Promise<boolean>; busy?: boolean;
+  where: "home" | "job" | "repeat"; placeholder: string; start?: string; send: (d: Draft) => Promise<boolean>; busy?: boolean;
   incognito?: boolean; // in a job: the job's own, not a choice
 }>();
 defineEmits<{ stop: [] }>();
@@ -93,9 +93,8 @@ const key = (e: KeyboardEvent) => {
 </script>
 <template>
   <form class="cmp" :class="{ inc: incognito || secret, drop }" @submit.prevent="submit" @dragover="over" @dragleave="drop = false" @drop.prevent="(drop = false), add($event.dataTransfer?.files)">
-    <p class="incnote">Incognito: this job is erased when you leave it, and Gork remembers nothing from it.</p>
     <textarea
-      ref="box" :rows="where === 'home' ? 3 : 1" :placeholder="placeholder" aria-label="Message Gork" :value="text" maxlength="20000"
+      ref="box" :rows="where === 'job' ? 1 : 3" :placeholder="placeholder" aria-label="Message Gork" :value="text" maxlength="20000"
       role="combobox" :aria-expanded="list.length > 0" aria-controls="skills-list" aria-autocomplete="list" :aria-activedescendant="list[hot] ? `pick-${list[hot].id}` : undefined"
       @input="typed" @blur="at = null" @paste="pasted" @keydown="key"
     />
@@ -107,11 +106,12 @@ const key = (e: KeyboardEvent) => {
       <button type="button" class="tb" aria-label="Attach files" @click="pick!.click()"><Icon n="clip" /><span class="tx">Attach</span></button>
       <input ref="pick" type="file" multiple hidden @change="picked" />
       <button v-if="where === 'home'" type="button" class="tb" :aria-pressed="secret" aria-label="Incognito" @click="secret = !secret"><Icon n="ghost" /><span class="tx">Incognito</span></button>
-      <span class="grow" />
+      <!-- In the toolbar, which is there anyway: turning incognito on moves nothing. -->
+      <span class="grow cut incnote" role="status"><template v-if="incognito || secret">Erased when you leave it, and nothing is remembered</template></span>
       <button v-if="busy && !text.trim() && !files.length" type="button" class="send halt" aria-label="Stop" title="Stop" @click="$emit('stop')"><Icon n="stop" /></button>
       <button v-else class="send" aria-label="Send" :disabled="!ready"><Spin v-if="sending" /><Icon v-else n="send" /></button>
     </div>
-    <div v-if="list.length" id="skills-list" class="pick" :class="where === 'home' ? 'down' : 'up'" role="listbox" aria-label="Skills" @mousedown.prevent>
+    <div v-if="list.length" id="skills-list" class="pick" :class="where === 'home' ? 'below' : 'above'" role="listbox" aria-label="Skills" @mousedown.prevent>
       <button v-for="(b, i) in list" :id="`pick-${b.id}`" :key="b.id" type="button" role="option" :aria-selected="i === hot" :class="{ hot: i === hot }" @mousedown="choose(b)" @mouseenter="hot = i">
         <Icon :n="iconOf(b)" /><span class="grow cut"><b>{{ b.name }}</b><small class="cut">{{ about(b) }}</small></span>
       </button>

@@ -3,7 +3,7 @@
   "short_name": "Gork",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1f2433",
-  "theme_color": "#1f2433",
+  "background_color": "#20262c",
+  "theme_color": "#20262c",
   "icons": [{ "src": "/avatars/idle.png", "sizes": "256x256", "type": "image/png" }]
 }

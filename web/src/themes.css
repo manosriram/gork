@@ -1,0 +1,54 @@
+/* The themes: five light, five dark. A data-look sets its colours on any element, so Settings shows each one in itself.
+   themes.test.ts keeps them readable. `s-` colours sit on the sidebar. */
+[data-look=cloud]{
+  --canvas:#ffffff;--soft:#f6f7f9;--raise:#ffffff;--hover:#f1f3f6;--line:#e5e8ee;--line2:#d3d8e1;--ink:#1d2230;--ink2:#565e70;--ink3:#656d7e;--accent:#2f5d8a;--accent-ink:#2f5d8a;--accent-bg:#e9f0f7;--on:#ffffff;
+  --side:#1f2433;--side-line:#30374a;--side-ink:#e9ebf1;--side-ink2:#adb4c5;--side-ink3:#929bb0;--side-hover:#2a3042;--side-on:#2f5d8a;--side-on-ink:#ffffff;--side-focus:#9cc0f0;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=linen]{
+  --canvas:#fdfbf7;--soft:#f7f3eb;--raise:#fffefb;--hover:#f2ede3;--line:#e9e2d5;--line2:#d8cfbf;--ink:#2b2620;--ink2:#5f564a;--ink3:#6d6456;--accent:#85573a;--accent-ink:#7c5035;--accent-bg:#f3e8dc;--on:#ffffff;
+  --side:#f2ece1;--side-line:#e2d9ca;--side-ink:#2b2620;--side-ink2:#5a5145;--side-ink3:#675d50;--side-hover:#e9e1d3;--side-on:#ddd1bd;--side-on-ink:#2b2620;--side-focus:#85573a;
+  --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=sage]{
+  --canvas:#fbfcfa;--soft:#f3f6f1;--raise:#ffffff;--hover:#ecf1ea;--line:#e0e7dd;--line2:#cbd5c7;--ink:#1f2821;--ink2:#505d53;--ink3:#5f6b61;--accent:#456850;--accent-ink:#3f6049;--accent-bg:#e4eee5;--on:#ffffff;
+  --side:#eaf0e8;--side-line:#d7e0d4;--side-ink:#1f2821;--side-ink2:#4b584e;--side-ink3:#5a665c;--side-hover:#dfe8dc;--side-on:#cddac9;--side-on-ink:#1f2821;--side-focus:#456850;
+  --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=blush]{
+  --canvas:#fdfbfb;--soft:#f8f3f3;--raise:#ffffff;--hover:#f3ecec;--line:#ebe1e2;--line2:#d9cacc;--ink:#2c2224;--ink2:#635457;--ink3:#6f6063;--accent:#87505d;--accent-ink:#7f4a57;--accent-bg:#f5e7ea;--on:#ffffff;
+  --side:#f4ebec;--side-line:#e4d7d9;--side-ink:#2c2224;--side-ink2:#5e4f52;--side-ink3:#695a5d;--side-hover:#ebdfe1;--side-on:#e0ced2;--side-on-ink:#2c2224;--side-focus:#87505d;
+  --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=lilac]{
+  --canvas:#fcfbfd;--soft:#f5f4f9;--raise:#ffffff;--hover:#eeecf5;--line:#e4e1ed;--line2:#cfcbdd;--ink:#25222f;--ink2:#5a566a;--ink3:#676376;--accent:#62588c;--accent-ink:#5a5083;--accent-bg:#ebe8f5;--on:#ffffff;
+  --side:#edebf4;--side-line:#dbd8e6;--side-ink:#25222f;--side-ink2:#555165;--side-ink3:#625e71;--side-hover:#e3e0ee;--side-on:#d4d0e4;--side-on-ink:#25222f;--side-focus:#62588c;
+  --s-teal:#16866a;--s-amber:#b97806;--s-rose:#a43a4f}
+[data-look=slate]{
+  --canvas:#2a3037;--soft:#30373f;--raise:#333b43;--hover:#3a434c;--line:#3f4953;--line2:#55626f;--ink:#edf0f3;--ink2:#bcc5ce;--ink3:#a9b4bf;--accent:#a9bccf;--accent-ink:#bccbda;--accent-bg:#3d4955;--on:#1b2127;
+  --side:#20262c;--side-line:#323a42;--side-ink:#edf0f3;--side-ink2:#b3bdc7;--side-ink3:#9aa6b2;--side-hover:#2c343b;--side-on:#526170;--side-on-ink:#ffffff;--side-focus:#b9cadb;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=midnight]{
+  --canvas:#1a1d24;--soft:#20242c;--raise:#22262f;--hover:#272c36;--line:#2c313b;--line2:#3b4250;--ink:#e8eaef;--ink2:#a9b0be;--ink3:#979fae;--accent:#6b9be0;--accent-ink:#8ab1e8;--accent-bg:#232f42;--on:#10141c;
+  --side:#13161f;--side-line:#242936;--side-ink:#e9ebf1;--side-ink2:#adb4c5;--side-ink3:#929bb0;--side-hover:#1e2230;--side-on:#2b4468;--side-on-ink:#ffffff;--side-focus:#9cc0f0;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=forest]{
+  --canvas:#1c221f;--soft:#222925;--raise:#252d28;--hover:#2b342f;--line:#303a34;--line2:#435048;--ink:#e8ede9;--ink2:#aebab1;--ink3:#99a69d;--accent:#94b99f;--accent-ink:#a5c7af;--accent-bg:#2b3c32;--on:#141a16;
+  --side:#151a17;--side-line:#28302b;--side-ink:#e8ede9;--side-ink2:#aebab1;--side-ink3:#8f9c93;--side-hover:#212823;--side-on:#3a5244;--side-on-ink:#ffffff;--side-focus:#a5c7af;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=mocha]{
+  --canvas:#25211e;--soft:#2b2723;--raise:#2f2a26;--hover:#37312c;--line:#3b352f;--line2:#524940;--ink:#efeae4;--ink2:#bdb3a8;--ink3:#a99e92;--accent:#cfab8c;--accent-ink:#d9b99d;--accent-bg:#40342a;--on:#1e1814;
+  --side:#1d1a17;--side-line:#312c27;--side-ink:#efeae4;--side-ink2:#bdb3a8;--side-ink3:#9b9085;--side-hover:#2a2521;--side-on:#5a4635;--side-on-ink:#ffffff;--side-focus:#d9b99d;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+[data-look=dusk]{
+  --canvas:#23202b;--soft:#292632;--raise:#2d2937;--hover:#343040;--line:#393545;--line2:#4e485e;--ink:#ebe9f0;--ink2:#b5b0c2;--ink3:#a29cb1;--accent:#b3a5dc;--accent-ink:#c0b4e4;--accent-bg:#393250;--on:#191621;
+  --side:#1b1922;--side-line:#2f2b3a;--side-ink:#ebe9f0;--side-ink2:#b5b0c2;--side-ink3:#958fa5;--side-hover:#282532;--side-on:#4b4369;--side-on-ink:#ffffff;--side-focus:#c0b4e4;
+  --s-teal:#3ec6a2;--s-amber:#e8b450;--s-rose:#ec8495}
+
+/* What went well, what waits, what failed: the same in every theme of a kind. */
+:root{
+  --teal:#16866a;--teal-ink:#0f6a53;--teal-bg:color-mix(in srgb,var(--teal) 10%,var(--canvas));
+  --amber:#b97806;--amber-ink:#825300;--amber-bg:color-mix(in srgb,var(--amber) 12%,var(--canvas));
+  --rose:#b8445a;--rose-ink:#a03749;--rose-bg:color-mix(in srgb,var(--rose) 10%,var(--canvas));
+  --shadow:0 8px 24px rgba(29,34,48,.13);color-scheme:light}
+:root[data-theme=dark]{
+  --teal:#3ec6a2;--teal-ink:#5bd0b1;--teal-bg:color-mix(in srgb,var(--teal) 14%,var(--canvas));
+  --amber:#e8b450;--amber-ink:#e8b450;--amber-bg:color-mix(in srgb,var(--amber) 14%,var(--canvas));
+  --rose:#e67f90;--rose-ink:#f0a0ad;--rose-bg:color-mix(in srgb,var(--rose) 14%,var(--canvas));
+  --shadow:0 10px 28px rgba(0,0,0,.38);color-scheme:dark}

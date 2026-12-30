@@ -52,6 +52,7 @@ export type GorkEvent =
   | { type: "phone_request"; id: string; op: string; args: Record<string, unknown> }
   // A bot telling the user something now (notify tool); urgent: a heads-up / time-sensitive notification.
   | { type: "bots_changed" }
+  | { type: "suggestions_changed" } // new guesses at what the user asks next
   | { type: "notify"; title: string; body: string; urgent: boolean; bot_id: string; conversation_id: number };
 const listeners = new Set<(e: GorkEvent) => void>();
 export const events = {

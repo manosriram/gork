@@ -21,6 +21,7 @@ import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, 
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
 import { browserConfig, browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
 import { approvals, running } from "./shell";
+import { forgetSuggestions, learnSuggestions, suggestions } from "./suggest";
 import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet } from "./remote";
@@ -99,6 +100,7 @@ export function eraseChat(db: Db, id: number, ordinary = false) {
   const sessions = new Map(db.chatFamily(id).map((c) => [c, db.agentSession(c)])); // read before their rows go
   const gone = db.eraseChat(id, ordinary);
   if (!gone) return false;
+  if (ordinary) forgetSuggestions(db);
   for (const url of gone.files) {
     const f = fileAt(url);
     if (f) for (const path of [f.path, f.path + ".gork.txt", f.path + ".gork.jpg"]) rmSync(path, { force: true });
@@ -523,7 +525,15 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
       },
 
       "/api/memory/:id": {
-        DELETE: (req) => (removeMemory(db, Number(req.params.id)) ? json({ ok: true }) : bad("No such fact", 404)),
+        DELETE: (req) => (removeMemory(db, Number(req.params.id)) ? (forgetSuggestions(db), json({ ok: true })) : bad("No such fact", 404)), // guesses may lean on it
+      },
+
+      // What the user is likely to ask now, learned from what they asked before. Guessing again goes on behind the answer.
+      "/api/suggestions": {
+        GET: () => {
+          void learnSuggestions(db, (system, prompt) => write(system, prompt, AbortSignal.timeout(120_000))).then((fresh) => { if (fresh) events.emit({ type: "suggestions_changed" }); });
+          return json(suggestions(db));
+        },
       },
 
       "/api/tasks": {

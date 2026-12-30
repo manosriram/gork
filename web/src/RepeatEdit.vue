@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { Task } from "./types";
-import Field from "./ui/Field.vue";
 
+// The same labels and columns as what it replaces.
 const { t, save } = defineProps<{ t: Task; save: (body: object) => Promise<boolean> }>();
 const emit = defineEmits<{ close: [] }>();
 const DAYS = [["*", "Every day"], ["1-5", "Weekdays"], ["0,6", "Weekends"], ["1", "Mondays"], ["2", "Tuesdays"], ["3", "Wednesdays"], ["4", "Thursdays"], ["5", "Fridays"], ["6", "Saturdays"], ["0", "Sundays"]];
@@ -20,17 +20,15 @@ const submit = async () => {
 };
 </script>
 <template>
-  <form class="grid max-w-xl gap-3 py-2" @submit.prevent="submit">
-    <Field label="Name"><input v-model="title" class="in" required maxlength="200" /></Field>
-    <Field :label="t.action === 'remind' ? 'What to remind you of' : 'What to do each time'"><textarea v-model="prompt" class="in" rows="4" required /></Field>
-    <div class="flex flex-wrap gap-3">
-      <template v-if="simple">
-        <Field label="On"><select v-model="days"><option v-for="[v, l] in DAYS" :key="v" :value="v">{{ l }}</option></select></Field>
-        <Field label="At"><input v-model="time" class="in" type="time" required /></Field>
-      </template>
-      <Field v-else-if="was" label="Schedule (minute hour day month weekday)" :hint="t.when"><input v-model="cron" class="in mono" required /></Field>
-      <Field v-else label="When"><input v-model="once" class="in" type="datetime-local" /></Field>
-    </div>
-    <div class="flex gap-2"><button class="btn pri">Save</button><button type="button" class="btn" @click="$emit('close')">Cancel</button></div>
+  <form @submit.prevent="submit">
+    <label for="r-name">Name</label><input id="r-name" v-model="title" class="in" required maxlength="200" />
+    <label for="r-what">{{ t.action === "remind" ? "Reminds you" : "What it does" }}</label><textarea id="r-what" v-model="prompt" class="in" rows="3" required />
+    <template v-if="simple">
+      <label for="r-days">When</label>
+      <div class="flex flex-wrap gap-2"><select id="r-days" v-model="days"><option v-for="[v, l] in DAYS" :key="v" :value="v">{{ l }}</option></select><input v-model="time" class="in w-auto!" type="time" aria-label="Time" required /></div>
+    </template>
+    <template v-else-if="was"><label for="r-cron">Schedule</label><div><input id="r-cron" v-model="cron" class="in mono" required /><span class="hint">Minute, hour, day, month, weekday. Now: {{ t.when }}</span></div></template>
+    <template v-else><label for="r-once">When</label><input id="r-once" v-model="once" class="in w-auto! justify-self-start" type="datetime-local" /></template>
+    <div class="act"><button class="btn s pri">Save</button><button type="button" class="btn s" @click="$emit('close')">Cancel</button></div>
   </form>
 </template>

@@ -7,10 +7,10 @@ import type { Approval, Bot, Cli, Integration, Job, Settings, Task } from "./typ
 type State = {
   online: boolean | null; // null: still connecting
   host: string;
-  jobs: Job[] | null; approvals: Approval[]; bots: Bot[] | null; tasks: Task[] | null; clis: Cli[] | null; settings: Settings | null; integrations: Integration[] | null;
+  jobs: Job[] | null; approvals: Approval[]; bots: Bot[] | null; tasks: Task[] | null; suggestions: string[] | null; clis: Cli[] | null; settings: Settings | null; integrations: Integration[] | null;
   toast: { text: string; bad?: boolean; job?: number; n: number } | null;
 };
-export const store = shallowReactive<State>({ online: null, host: "", jobs: null, approvals: [], bots: null, tasks: null, clis: null, settings: null, integrations: null, toast: null });
+export const store = shallowReactive<State>({ online: null, host: "", jobs: null, approvals: [], bots: null, tasks: null, suggestions: null, clis: null, settings: null, integrations: null, toast: null });
 
 let limit = 80;
 /** Loads one list. Calls close together become one, and one that fails leaves what's shown. */
@@ -27,6 +27,7 @@ export const load = {
   approvals: loader("approvals", () => "/approvals"),
   bots: loader("bots", () => "/bots"),
   tasks: loader("tasks", () => "/tasks"),
+  suggestions: loader("suggestions", () => "/suggestions"),
   clis: loader("clis", () => "/clis/health"),
   settings: loader("settings", () => "/settings"),
   integrations: loader("integrations", () => "/integrations"),
@@ -45,7 +46,7 @@ export const closeToast = () => void (store.toast = null);
 /** Runs an action and says so when it fails. True when it worked. */
 export const attempt = (job: Promise<unknown>) => job.then(() => true, (e: Error) => (toast(e.message, { bad: true }), false));
 
-const everything = () => void [load.jobs(), load.approvals(), load.bots(), load.tasks(), load.clis(), load.settings(), load.integrations()];
+const everything = () => void [load.jobs(), load.approvals(), load.bots(), load.tasks(), load.suggestions(), load.clis(), load.settings(), load.integrations()];
 
 /** Browser notifications, when the user turned them on and this page isn't in front. */
 function tell(title: string, body: string, job: number | null) {
@@ -75,6 +76,7 @@ export function connect(): () => void {
       case "approval_done": return void [load.approvals(), load.jobs()];
       case "chats_changed": return void load.jobs();
       case "bots_changed": return void load.bots();
+      case "suggestions_changed": return void load.suggestions();
       case "google_changed": case "integrations_changed": return void [load.integrations(), load.clis(), load.settings()];
       case "notify": return tell(e.title, e.body, e.conversation_id);
     }

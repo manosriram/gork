@@ -104,3 +104,11 @@ export function runAsk(text: string): { title: string; prompt: string } | null {
 /** How a step shows: one still "running" waits for the user, is under way, or was cut off when its reply ended. */
 export const stepState = (s: Step, last: boolean, live: boolean, waiting: boolean): Step["status"] | "waiting" =>
   s.status !== "running" ? s.status : waiting && last ? "waiting" : live ? "running" : "error";
+
+/** What a new repeat is told to Gork as, from the New repeat window: "Set up a repeat, on weekdays at 08:00: …". */
+export type RepeatKind = "run" | "watch" | "remind";
+export function repeatAsk(kind: RepeatKind, when: string, what: string): string {
+  const w = when && ` ${when}`;
+  const how = kind === "run" ? (when ? `,${w}` : "") : kind === "watch" ? `. Check quietly${w}, and tell me only when this happens` : ` that reminds me${w}`;
+  return `Set up a repeat${how}: ${what.trim()}`;
+}
