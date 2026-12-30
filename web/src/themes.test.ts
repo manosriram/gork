@@ -29,6 +29,11 @@ for (const [kind, block] of [...offered.matchAll(/^  (light|dark): (\[.*\]),$/gm
     check("ink", "canvas", 10), check("ink", "hover", 7), check("ink2", "hover", 4.5);
     for (const t of ["accent", "teal", "amber", "rose"]) check(`${t}-ink`, `${t}-bg`, 4.5);
     for (const t of ["ink", "ink2"]) check(t, "accent-bg", 4.5);
+    if (kind === "dark") { // dim text and faint edges are what makes a dark theme tiring
+      for (const b of ["canvas", "soft", "raise"]) check("ink", b, 12), check("ink2", b, 8), check("ink3", b, 6);
+      check("side-ink", "side", 15), check("side-ink2", "side", 9), check("side-ink3", "side", 7);
+      check("line2", "canvas", 3), check("line", "canvas", 1.4);
+    }
     check("on", "accent", 4.5), check("on", "teal", 4.5);
     for (const t of ["side-ink", "side-ink2", "side-ink3"]) check(t, "side", 4.5);
     check("side-ink2", "side-hover", 4.5), check("side-on-ink", "side-on", 4.5);

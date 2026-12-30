@@ -1,6 +1,8 @@
-import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/inter/opsz.css";
+import "@fontsource-variable/inter/opsz-italic.css";
 import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/400-italic.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import "./styles.css";
 import { createApp } from "vue";
 import App from "./App.vue";

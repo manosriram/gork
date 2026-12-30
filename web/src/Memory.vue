@@ -47,7 +47,7 @@ const key = (e: KeyboardEvent) => {
       <div class="cmp">
         <textarea id="fact" ref="box" v-model="text" rows="3" :maxlength="MAX" placeholder="I'm vegetarian and allergic to peanuts, so check the ingredients before you order food" @keydown="key" />
         <div class="row">
-          <span class="grow pl-1.5 text-[12.5px] text-ink3">{{ text.length > MAX - 100 ? `${MAX - text.length} characters left` : "One thing at a time works best" }}</span>
+          <span class="grow pl-1.5 text-xs text-ink3">{{ text.length > MAX - 100 ? `${MAX - text.length} characters left` : "One thing at a time works best" }}</span>
           <button v-if="fixing" type="button" class="btn s" @click="stop">Cancel</button>
           <button class="btn s pri" :disabled="!text.trim() || busy"><Spin v-if="busy" />{{ fixing ? "Save" : "Remember" }}</button>
         </div>

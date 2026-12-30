@@ -96,7 +96,7 @@ const remove = async () => { if (await attempt(api(`/conversations/${id}?ordinar
 <template>
   <template v-if="chat.gone">
     <Head title="Job" />
-    <div class="scroll"><div class="home"><Face :size="68" mood="incognito" /><h2 class="mt-5 text-xl font-bold">This job is gone</h2><p class="mb-4 text-ink2">It was deleted, or it was incognito and got erased.</p><button type="button" class="btn pri" @click="go('/')">New job</button></div></div>
+    <div class="scroll"><div class="home"><Face :size="68" mood="incognito" /><h2 class="mt-5 text-xl font-semibold">This job is gone</h2><p class="mb-4 text-ink2">It was deleted, or it was incognito and got erased.</p><button type="button" class="btn pri" @click="go('/')">New job</button></div></div>
   </template>
   <template v-else>
     <Head>

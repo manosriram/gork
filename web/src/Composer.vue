@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { api } from "./api";
 import { iconOf } from "./icons";
 import { store, toast } from "./store";
@@ -54,10 +54,13 @@ const typed = (e: Event) => {
   text.value = b.value, at.value = atWord(b.value, b.selectionStart), hot.value = 0;
 };
 
+const MOST = 10; // the server keeps no more per message
 let keys = 0;
 const without = (key: number) => void (files.value = files.value.filter((x) => x.key !== key));
 const add = (picked: Iterable<File> | null | undefined) => {
-  for (const f of [...(picked ?? [])].slice(0, 10)) {
+  const all = [...(picked ?? [])], room = Math.max(0, MOST - files.value.length);
+  if (all.length > room) toast(`A message takes ${MOST} files at most`, { bad: true });
+  for (const f of all.slice(0, room)) {
     if (f.size > 20 * 1024 * 1024) { toast(`${f.name} is over 20 MB`, { bad: true }); continue; }
     const key = ++keys, name = f.name || "picture.png", form = new FormData();
     files.value.push({ key, name });
@@ -70,7 +73,27 @@ const add = (picked: Iterable<File> | null | undefined) => {
 };
 const picked = (e: Event) => { const i = e.target as HTMLInputElement; add(i.files); i.value = ""; };
 const pasted = (e: ClipboardEvent) => { if (e.clipboardData?.files.length) e.preventDefault(), add(e.clipboardData.files); };
-const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(), (drop.value = true); };
+
+// Files can be dropped anywhere in the window, not only on the box. Dragging something of the page's own isn't that.
+let own = false;
+const carries = (e: DragEvent) => !own && !!e.dataTransfer?.types.includes("Files");
+const drags: { [K in "dragstart" | "dragend" | "dragover" | "dragleave" | "drop"]: (e: DragEvent) => void } = {
+  dragstart: () => void (own = true),
+  dragend: () => void (own = false),
+  dragover: (e) => { if (carries(e)) e.preventDefault(), (e.dataTransfer!.dropEffect = "copy"), (drop.value = true); },
+  dragleave: (e) => { if (!e.relatedTarget) drop.value = false; }, // out of the window, or called off
+  drop: (e) => {
+    drop.value = false;
+    if (!carries(e)) return;
+    e.preventDefault();
+    const items = [...e.dataTransfer!.items].filter((i) => i.kind === "file"), loose = items.filter((i) => !i.webkitGetAsEntry?.()?.isDirectory);
+    if (loose.length < items.length) toast("Folders can't be attached, only files", { bad: true });
+    add(loose.flatMap((i) => i.getAsFile() ?? []));
+    if (fine) box.value?.focus();
+  },
+};
+onMounted(() => { for (const [k, f] of Object.entries(drags)) addEventListener(k, f as EventListener); });
+onUnmounted(() => { for (const [k, f] of Object.entries(drags)) removeEventListener(k, f as EventListener); });
 
 const ready = computed(() => (!!text.value.trim() || files.value.length > 0) && files.value.every((f) => f.ref) && !sending.value);
 const submit = async () => {
@@ -92,7 +115,7 @@ const key = (e: KeyboardEvent) => {
 };
 </script>
 <template>
-  <form class="cmp" :class="{ inc: incognito || secret, drop }" @submit.prevent="submit" @dragover="over" @dragleave="drop = false" @drop.prevent="(drop = false), add($event.dataTransfer?.files)">
+  <form class="cmp" :class="{ inc: incognito || secret }" @submit.prevent="submit">
     <textarea
       ref="box" :rows="where === 'job' ? 1 : 3" :placeholder="placeholder" aria-label="Message Gork" :value="text" maxlength="20000"
       role="combobox" :aria-expanded="list.length > 0" aria-controls="skills-list" aria-autocomplete="list" :aria-activedescendant="list[hot] ? `pick-${list[hot].id}` : undefined"
@@ -116,5 +139,6 @@ const key = (e: KeyboardEvent) => {
         <Icon :n="iconOf(b)" /><span class="grow cut"><b>{{ b.name }}</b><small class="cut">{{ about(b) }}</small></span>
       </button>
     </div>
+    <div v-if="drop" class="dropping" aria-hidden="true"><div><Icon n="clip" /><b>Drop to attach</b><small>Up to {{ MOST }} files, 20 MB each</small></div></div>
   </form>
 </template>

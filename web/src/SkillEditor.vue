@@ -98,7 +98,7 @@ const state = computed(() => (master.value ? "Takes every job, does it, or hands
     <Row :label="master ? 'How Gork works' : 'What to do'" for="sk-how" top>
       <template #under><div class="seg mt-2" role="radiogroup" aria-label="Show it as"><button v-for="[v, l] in [[false, 'Write'], [true, 'Preview']] as const" :key="l" type="button" role="radio" :aria-checked="preview === v" @click="preview = v">{{ l }}</button></div></template>
       <div v-if="preview" class="in prev"><Md :text="d.persona" /></div>
-      <textarea v-else id="sk-how" v-model="d.persona" class="in mono how" spellcheck="false" maxlength="4000" />
+      <textarea v-else id="sk-how" v-model="d.persona" class="in how" spellcheck="false" maxlength="4000" />
     </Row>
 
     <Row v-if="!master" id="sk-tools" label="Tools" top>

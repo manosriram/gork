@@ -27,7 +27,7 @@ What bots can do:
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
 - **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job, a skill or a remembered fact clears the guesses, and new ones follow a few minutes later.
-- **See pictures** you attach, when the model supports images (Settings → Agent CLIs → Pictures).
+- **See pictures** you attach (drop files anywhere on a chat), when the model supports images (Settings → Agent CLIs → Pictures).
 
 ## Parts
 
