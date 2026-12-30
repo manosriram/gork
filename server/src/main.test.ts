@@ -184,23 +184,7 @@ test("bot create / update / delete with validation", async () => {
   expect((await call("/bots/trip-buddy")).status).toBe(404);
 });
 
-// ---- Finishing the job: an empty answer, survives disconnects ----
-import { runTurn } from "./agent";
-
-const turn = async (chat: ChatFn, botId = "gork") => {
-  const tdb = openDb(":memory:", { starters: true });
-  const convo = tdb.createConversation(botId);
-  tdb.addMessage(convo.id, "user", "do the thing");
-  const events: any[] = [];
-  const r = await runTurn({
-    db: tdb,
-    engine: scripted(chat),
-    bot: tdb.bot(botId)!,
-    conversationId: convo.id,
-    send: (e) => events.push(e),
-  });
-  return { ...r, events };
-};
+// ---- Finishing the job: survives disconnects ----
 
 test("the bot keeps working and saves its reply after the app disconnects", async () => {
   const tdb = openDb(":memory:", { starters: true });

@@ -85,7 +85,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
     const child = Bun.spawn([bin, ...args], { cwd: t.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: cleanEnv({ CLAUDE_CODE_ENTRYPOINT: "sdk-ts", MCP_TOOL_TIMEOUT: `${TOOL_WAIT_MS}`, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: `${TOOL_WAIT_MS}` }) });
     const p: Proc = { child, sig, session: resume, ready: Promise.resolve(), used: Date.now(), dead: false, stderr: tail(child.stderr), pending: new Map() };
     procs.set(key, p);
-    void read(key, p);
+    void read(p);
     void child.exited.then(() => {
       p.dead = true;
       if (procs.get(key) === p) procs.delete(key);
@@ -138,7 +138,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
     turn.done({ resume: p.session, ...r });
   }
 
-  async function read(key: string, p: Proc) {
+  async function read(p: Proc) {
     try {
       for await (const line of lines(p.child.stdout)) {
         let m: any;

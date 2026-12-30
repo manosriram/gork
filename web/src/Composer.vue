@@ -128,7 +128,7 @@ const key = (e: KeyboardEvent) => {
       <span v-for="f in files" :key="f.key"><Icon v-if="f.ref" n="clip" /><Spin v-else /><span class="cut max-w-48">{{ f.name }}</span><button type="button" :aria-label="`Remove ${f.name}`" @click="without(f.key)"><Icon n="x" /></button></span>
     </div>
     <div class="row">
-      <button type="button" class="tb" @mousedown.prevent @click="mention"><Icon n="at" /><span class="tx">Skill</span></button>
+      <button type="button" class="tb" aria-label="Pick a skill" @mousedown.prevent @click="mention"><Icon n="at" /><span class="tx">Skill</span></button>
       <button type="button" class="tb" aria-label="Attach files" @click="pick!.click()"><Icon n="clip" /><span class="tx">Attach</span></button>
       <input ref="pick" type="file" multiple hidden @change="picked" />
       <button v-if="where === 'home'" type="button" class="tb" :aria-pressed="secret" aria-label="Incognito" @click="secret = !secret"><Icon n="ghost" /><span class="tx">Incognito</span></button>

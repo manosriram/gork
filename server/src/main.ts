@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { BUILD, VERSION } from "./version";
 import { handle, seal, validateCard } from "./payments";
 import { homedir, hostname } from "node:os";
@@ -20,7 +20,7 @@ import { hasDrive } from "./drive";
 import { driveStorage } from "./gdrive";
 import { finishGoogleSignIn, googleAccounts, googleClient, removeGoogleAccount, setGoogleClient, startGoogleSignIn } from "./google";
 import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMail } from "./mail";
-import { browserConfig, browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
+import { browserConfig, browserFresh, browserInput, browserShot, browserTabs, closeBrowser } from "./browser";
 import { approvals, running } from "./shell";
 import { forgetSuggestions, learnSuggestions, suggestions } from "./suggest";
 import { addMemory, memories, removeMemory, SECRET as isSecret, updateMemory, webHttp, webSecrets } from "./web";

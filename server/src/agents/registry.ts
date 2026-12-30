@@ -54,7 +54,6 @@ export function parseModel(model: string): { cli?: EngineId; id: string } {
   const cli = i > 0 ? PREFIX[model.slice(0, i)] : undefined;
   return cli ? { cli, id: model.slice(i + 1) } : { id: model };
 }
-export const isAgentModel = (model: string) => !!parseModel(model).cli;
 
 /** The engine that runs `model`, and the CLI's own id for it. */
 export function engineFor(model: string): { engine: Engine; id: string } {
