@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type Db } from "../db";
+import { hasRawToolMarkup } from "../agent";
 import { acpEngine } from "./acp";
 import { claudeEngine } from "./claude";
 import { attach, dropToken, handleMcp, setMcpBase, tokenFor } from "./mcpserve";
@@ -195,5 +196,25 @@ describe("replies on agent CLIs", () => {
     expect(r.error).toBeUndefined();
     expect(Date.now() - at).toBeLessThan(4000); // the CLI took the interrupt (killing it is the 8 s fallback)
     expect((await ask(c, "still there?")).text).toBe(`turn 2 of ${db.agentSession(c)!.id}: still there?`);
+  }, 20_000);
+
+  test("opencode waits for Gork's MCP tools before prompting, and raw tool-call markup fails the reply", async () => {
+    expect(hasRawToolMarkup('<｜DSML｜invoke name="web_fetch">')).toBe(true);
+    expect(hasRawToolMarkup('<|tool_calls_section_begin|>call')).toBe(true);
+    expect(hasRawToolMarkup('<tool_call>{"name":"web_fetch"}</tool_call>')).toBe(true);
+    expect(hasRawToolMarkup("Here is an example:\n```\n<｜DSML｜invoke name=\"web_fetch\">\n```")).toBe(false);
+    expect(hasRawToolMarkup("Use `<｜DSML｜invoke name=\"web_fetch\">` in tests.")).toBe(false);
+    expect(hasRawToolMarkup("Top headlines from BBC and The Hindu.")).toBe(false);
+
+    bot({ model: "fake-1", native_tools: false, auto_mode: false });
+    const c = chat();
+    const r = await ask(c, "raw-tool");
+    expect(r.error).toContain("raw tool-call text");
+    // Raw tool-call markup is not saved as an assistant reply.
+    expect(db.messages(c).filter((m) => m.role === "assistant")).toEqual([]);
+    // Every OpenCode prompt sent in this test waited until MCP reported connected.
+    const prompts = logged().filter((l) => l.opencodePrompt);
+    expect(prompts.length).toBeGreaterThan(0);
+    expect(prompts.every((l) => l.mcpReady === true)).toBe(true);
   }, 20_000);
 });

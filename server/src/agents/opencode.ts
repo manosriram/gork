@@ -12,10 +12,11 @@ import { TOOL_WAIT_MS, type AgentResult, type AgentTurn, type Engine, type Engin
 
 export const OPENCODE_GO = "opencode-go";
 const IDLE_MS = 30 * 60_000;
+const MCP_READY_MS = 15_000;
 
 type Server = { child: Subprocess<"ignore", "pipe", "pipe">; url: string; auth: string; key: string | null; dead: boolean; stderr: () => string };
 
-export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<string | null>; provider?: string; extraConfig?: object } = { apiKey: async () => null }): Engine {
+export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<string | null>; provider?: string; extraConfig?: object; mcpTimeoutMs?: number } = { apiKey: async () => null }): Engine {
   const path = () => opts.bin ?? findCli("opencode", "GORK_OPENCODE_PATH");
   const providerID = opts.provider ?? OPENCODE_GO;
   let server: Promise<Server> | undefined;
@@ -183,6 +184,10 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
     t.mark?.("agent.session", { engine: "opencode", fresh });
     const sid = id;
 
+    const mcpErr = await waitForMcp(s, t.cwd, t.signal);
+    if (t.signal.aborted) return { resume: sid, stopped: true };
+    if (mcpErr) return { resume: sid, error: mcpErr };
+
     // Events first, then the prompt, so nothing is missed.
     const events = new AbortController();
     const res = await api(s, "GET", "/api/event", t.cwd, undefined, events.signal).catch((e) => e as Error);
@@ -276,7 +281,59 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
     t.signal.removeEventListener("abort", onAbort);
     return r;
   }
+
+  /** Waits until OpenCode's location has connected Gork's MCP server (and listed its tools). */
+  async function waitForMcp(s: Server, dir: string, signal: AbortSignal): Promise<string | null> {
+    const deadline = Date.now() + (opts.mcpTimeoutMs ?? MCP_READY_MS);
+    let retried = false;
+    while (!signal.aborted) {
+      const r = await api(s, "GET", "/api/mcp", dir, undefined, signal).catch(() => null);
+      if (signal.aborted) return null;
+      if (r?.status === 404) return null; // older or custom build without /api/mcp
+      if (r?.ok) {
+        const m = mcpState(await r.json().catch(() => null));
+        if (m?.state === "connected") return null;
+        if (m && (m.state === "failed" || m.state === "disabled" || m.state === "needs_auth")) {
+          if (m.state === "failed" && !retried) {
+            retried = true;
+            await api(s, "POST", "/api/experimental/mcp/gork/connect", dir, undefined, signal).catch(() => {});
+          } else {
+            return `OpenCode couldn't connect to Gork's tools${m.error ? `: ${m.error}` : ` (${m.state})`}`;
+          }
+        }
+      }
+      if (Date.now() >= deadline) return "OpenCode didn't connect to Gork's tools in time.";
+      await sleep(50, signal);
+    }
+    return null;
+  }
 }
+
+function mcpState(body: any): { state: string; error?: string } | null {
+  const data = body?.data ?? body;
+  if (Array.isArray(data)) {
+    const gork = data.find((x: any) => x?.name === "gork");
+    if (!gork) return null;
+    const st = gork.status;
+    if (typeof st === "string") return { state: st };
+    if (st && typeof st.status === "string") return { state: st.status, error: typeof st.error === "string" ? st.error : undefined };
+    return null;
+  }
+  if (data && typeof data === "object" && "gork" in data) {
+    const gork = data.gork;
+    if (typeof gork === "string") return { state: gork };
+    if (gork && typeof gork.status === "string") return { state: gork.status, error: typeof gork.error === "string" ? gork.error : undefined };
+  }
+  return null;
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const onAbort = () => (clearTimeout(t), resolve());
+    const t = setTimeout(() => (signal.removeEventListener("abort", onAbort), resolve()), ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 
 function todos(input: any): PlanStep[] | null {
   const list = Array.isArray(input?.todos) ? input.todos : null;

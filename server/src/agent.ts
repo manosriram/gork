@@ -495,6 +495,11 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
       else if (r.error) {
         error = r.error;
         o.send({ error });
+      } else if (hasRawToolMarkup(text)) {
+        text = "";
+        o.send({ rewind: "" });
+        error = `${engine.name} returned raw tool-call text instead of running tools. Try again.`;
+        o.send({ error });
       } else if (!text.trim() && !acted()) o.send({ error: (error = `${engine.name} sent nothing back. Try again.`) });
     }
   } catch (e) {
@@ -516,6 +521,12 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   mark("turn.end", { tools: records.map((r) => r.name), delegated: delegations.map((d) => d.bot) });
   o.send({ done: message });
   return { message, error };
+}
+
+/** True when the model emitted wire-level tool-call markup as plain text (outside code blocks) instead of running tools. */
+export function hasRawToolMarkup(text: string): boolean {
+  const plain = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
+  return /<[|｜]DSML[|｜]\s*(?:function_calls|invoke|parameter)\b|<[|｜]tool[_▁]calls?(?:_section)?[_▁]begin[|｜]>|<tool_call>\s*\{/i.test(plain);
 }
 
 /** The bot named first as "@Name" in the message, as a list of one (or none): the longest name when two fit. Later tags are just text. */

@@ -36,6 +36,7 @@ async function act(prompt: string, a: Act) {
     return a.text(`tool said: ${j.result?.content?.[0]?.text ?? JSON.stringify(j.error ?? j)}`);
   }
   if (last.includes("native")) return a.text((await a.ask("echo hi")) ? "native allowed" : "native denied");
+  if (last.includes("raw-tool")) return a.text('<｜DSML｜function_calls>\n<｜DSML｜invoke name="web_fetch">\n<｜DSML｜parameter name="url">https://bbc.co.uk</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>');
   if (last.includes("slow")) {
     await new Promise<void>((resolve) => (a.signal.aborted ? resolve() : a.signal.addEventListener("abort", () => resolve())));
     return a.text("stopped");
@@ -175,6 +176,7 @@ function acp() {
 function serve() {
   const auth = `Basic ${btoa(`opencode:${process.env.OPENCODE_SERVER_PASSWORD}`)}`;
   const sessions = new Map<string, { dir: string; model: any; n: number; stop?: AbortController }>();
+  const mcpChecks = new Map<string, number>(); // dir → GET /api/mcp count (simulates async boot: [] → pending → connected)
   const listeners = new Set<ReadableStreamDefaultController>();
   const asks = new Map<string, (reply: string) => void>();
   const emit = (type: string, data: object) => {
@@ -197,7 +199,17 @@ function serve() {
         return new Response(new ReadableStream({ start: (c) => void (listeners.add((ctl = c)), c.enqueue(new TextEncoder().encode(`data: {"type":"server.connected","data":{}}\n\n`))), cancel: () => void listeners.delete(ctl) }), { headers: { "content-type": "text/event-stream" } });
       }
       if (path === "/api/model") return Response.json({ data: [{ id: "fake-1", providerID: "opencode-go", name: "Fake One", capabilities: { tools: true, input: ["text", "image"] } }, { id: "other", providerID: "elsewhere", name: "Other" }] });
-      if (path === "/api/location/reload") return Response.json({ data: true });
+      if (path === "/api/location/reload") {
+        mcpChecks.delete(dir);
+        return Response.json({ data: true });
+      }
+      if (path === "/api/mcp" && req.method === "GET") {
+        const seen = (mcpChecks.get(dir) ?? 0) + 1;
+        mcpChecks.set(dir, seen);
+        if (seen === 1) return Response.json({ data: [] });
+        if (seen === 2) return Response.json({ data: [{ name: "gork", status: { status: "pending" } }] });
+        return Response.json({ data: [{ name: "gork", status: { status: "connected" } }] });
+      }
       if (path === "/api/session" && req.method === "POST") {
         const id = `ses_${crypto.randomUUID().slice(0, 8)}`;
         sessions.set(id, { dir: body.location?.directory ?? dir, model: body.model, n: 0 });
@@ -227,6 +239,7 @@ function serve() {
         if (typeof body.text !== "string") return Response.json({ message: "Missing key text" }, { status: 400 });
         s.stop = new AbortController();
         const config = JSON.parse(readFileSync(join(s.dir, "opencode.json"), "utf8"));
+        log({ opencodePrompt: true, mcpReady: (mcpChecks.get(s.dir) ?? 0) >= 3 });
         const prompt = body.text + (body.files?.length ? " [image]" : "");
         void (async () => {
           await act(prompt, {
