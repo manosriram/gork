@@ -142,6 +142,7 @@ const key = (e: KeyboardEvent) => {
         <Icon :n="iconOf(b)" /><span class="grow cut"><b>{{ b.name }}</b><small class="cut">{{ about(b) }}</small></span>
       </button>
     </div>
-    <div v-if="drop" class="dropping" aria-hidden="true"><div><Icon n="clip" /><b>Drop to attach</b><small>Up to {{ MOST }} files, 20 MB each</small></div></div>
   </form>
+  <!-- Outside .cmp so a theme's filter (e.g. drop-shadow) doesn't trap this fixed overlay inside the box. -->
+  <div v-if="drop" class="dropping" aria-hidden="true"><div><Icon n="clip" /><b>Drop to attach</b><small>Up to {{ MOST }} files, 20 MB each</small></div></div>
 </template>

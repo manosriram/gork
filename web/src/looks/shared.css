@@ -8,17 +8,20 @@
   .side [aria-current] .g-teal{color:inherit} /* a pale dot on a pale pick is no mark */
   .cmp:focus-within{box-shadow:none;outline:2px solid var(--focus,var(--accent));outline-offset:3px}
   .cmp.inc{outline:1.5px dashed var(--ink3);outline-offset:4px}
+  .in:focus,select:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:1px}
 
   /* home: the scene always comes after what's on the page, never under its words */
   .scroll:has(>.home){display:flex;flex-direction:column}
   .home{width:100%;position:relative;z-index:1;flex:none}
+  .home:has(.dropping){z-index:40}
   .scroll:has(>.home)::after{content:"";flex:1 0 220px;pointer-events:none;background:var(--scene) var(--sx,50%) bottom/var(--sw,1200px) auto no-repeat}
   .hello{gap:16px}
 
   /* the other pages */
   .crow,.st,.frow .rl,.in,select,.seg button,.tool,.lab,.hint,.cardh p,.desc,.rep .t b,.rep .t small,.hist,.opt b,.opt p,.acct,.acct small,.con small,.note,.facts,.looks button,.tell>label,.bare,.toast,.banner,.sched,.oops,.inside,.step,.ask .warn,.ask .act small,.ask .res,.ask .rest,.qr,.conform,.md-out table,.files.out a,.text-\[13px\]{font-size:var(--fs)}
   .mono,.in.mono,.md-out code,.md-out pre,pre.code,.cmd code,.log2,.step time,.runsum,.legend,.ski small,.pick small,.incnote,.files span,.text-xs{font-size:var(--fs2)}
-  .ib,.sib,.in,select,.seg,.tool,.cmd,.pick,.pick button,.sched,.banner,.oops,.files span,.files.out a,.ski,.log2,.find,.toast,.md-out pre,.md-out code,pre.code,.lk,.shot,.pics img{border-radius:var(--rc)}
+  .ib,.sib,.in,select,.seg,.tool,.cmd,.pick,.pick button,.sched,.banner,.oops,.files span,.files.out a,.ski,.log2,.find,.toast,.md-out pre,.md-out code,pre.code,.shot,.pics img{border-radius:var(--rc)}
+  .looks{--lk-rc:var(--rc)}.lk{border-radius:var(--lk-rc)}
   .card,.win{background:var(--raise)}
   .cardh,.win .cardh,.cardh:last-child{background:none;border-radius:0}.cardh h2{font-size:var(--h2);line-height:1.2}
   .card>*+*,.winb{border-top:var(--sep)}.hist,.rep:last-child .hist{border-radius:0}

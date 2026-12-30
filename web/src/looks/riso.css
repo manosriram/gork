@@ -23,13 +23,13 @@
   .main:has(.home) .head{background:radial-gradient(circle at 11px 26px,var(--moss) 10px,transparent 10.5px) right 52px top/22px 52px no-repeat,radial-gradient(circle at 11px 26px,var(--blush) 10px,transparent 10.5px) right 36px top/22px 52px no-repeat,radial-gradient(circle at 11px 26px,var(--blue) 10px,transparent 10.5px) right 20px top/22px 52px no-repeat;background-blend-mode:var(--blend)}
   .hello h1{font-size:42px;line-height:1;text-shadow:3px 2px 0 var(--moss2);margin-bottom:4px}.hello p{font-size:17px}
   .cmp{border:2px solid var(--edge);border-radius:0}.home .cmp::before{content:"";position:absolute;inset:10px -12px -12px 10px;background:var(--dots);z-index:-1}
-  .send{border-radius:0;background:var(--blush)}.send:disabled{background:var(--blush);color:#36423b}
+  .send:not(.halt){border-radius:0;background:var(--blush)}.send:disabled{background:var(--blush);color:#36423b}
   .tb,.chip,.ib,.btn,.st.pill,.at,.me,.steps{border-radius:0}.chip svg{color:var(--leaf)}.chips{margin-top:20px}.tb,.chip{font-weight:600}
   .sech h2{font-size:22px;text-shadow:2px 1.5px 0 var(--blush2)}.link{color:var(--blue-ink);font-weight:800}.up{border-top:2px solid var(--edge)}.up .when{color:var(--blue-ink);font-weight:700}
   .btn{border:2px solid var(--edge);font-weight:700}.btn.ok{background:var(--blue);color:#f4f4ec;border-color:var(--blue);box-shadow:4px 4px 0 var(--moss)}.btn.no{color:var(--brick)}.btn[aria-pressed=true]{background:var(--blush);color:#36423b;border-color:#36423b}
-  .ask{border:2px solid var(--edge);border-radius:0;box-shadow:6px 6px 0 var(--blush)}.ask .hd{color:var(--brick)}.ask h2{font-size:25px}
+  .ask{border:2px solid var(--edge);border-radius:0;box-shadow:6px 6px 0 var(--blush)}.ask:not(.approved):not(.denied) .hd{color:var(--brick)}.ask h2{font-size:25px}
   .steps{border:2px solid var(--edge)}.me{background:var(--blue);color:#f4f4ec}.pill.amber{background:var(--blush);color:#36423b}.det{border-left:2px solid var(--edge)}.pend{border:2px solid var(--edge);border-radius:0}.at{background:var(--blush);color:#36423b}
-  .send{color:#36423b!important}
+  .send:not(.halt){color:#36423b!important}
   @media(max-width:760px){.main:has(.home) .head{background:none}}
   .card,.win{border:2px solid var(--edge);border-radius:0}.card{box-shadow:6px 6px 0 var(--moss3)}.win{box-shadow:8px 8px 0 var(--moss)}.cardh{background:var(--soft)}
   .ski.on{background:var(--blush);color:#36423b}.ski.on svg.i,.ski.on small{color:#36423b}.seg button[aria-checked=true],.tool[aria-pressed=true]{background:var(--blush);color:#36423b}.sw,.sw:after{border-radius:0}

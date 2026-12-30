@@ -14,16 +14,18 @@
   --scene:url("./art/banknote/dark/scene.webp");--thumb:url("./art/banknote/dark/thumb.webp");--pic-badge:url("./art/banknote/dark/badge.webp");--pic-paper:url("./art/banknote/dark/paper.webp");--pic-side:url("./art/banknote/dark/side.webp");--pic-trim:url("./art/banknote/dark/trim.webp")}
 :root[data-look=banknote]{
   body{font-size:14px}.main{background:var(--pic-paper) 0 0/100% 100%}
-  .side{background:var(--pic-trim) right 0/28px 48px repeat-y,var(--pic-side) 0 0/264px auto;box-shadow:1px 0 0 #42574b;padding-right:28px;width:268px}
+  .side{background:var(--pic-trim) right 0/28px 48px repeat-y,var(--pic-side) 0 0/264px auto;box-shadow:1px 0 0 #42574b;padding-right:28px}
   .ws b,.hello h1,.head h1,.sech h2{font-family:"Diplomata SC"!important;font-weight:400!important;letter-spacing:0!important}.ws b{font-size:15px}.head h1{font-size:15px}.hello h1{font-size:29px;line-height:1.15;text-shadow:var(--emboss)}.hello p{font-size:16px;font-family:"Libre Caslon Text"}.sech h2{font-size:15px}
   .side a,.nav button{border-radius:0;font-size:12.8px}.nav h3 .fold{letter-spacing:.06em;font-weight:700;font-size:11.5px;text-transform:uppercase}.side a[aria-current=page]{box-shadow:inset 0 0 0 1px var(--side-on),inset 0 0 0 2.5px var(--side)}.tag{border-radius:0;background:#e6e8dc;color:#744640;font-weight:700}
   .head{border-bottom:4px double var(--line2)}.ws,.foot{border-width:0 0 4px;border-style:double;border-color:#8ba294}.foot{border-width:4px 0 0}
   .cmp,.ask{border:1.5px solid var(--line2);border-radius:0;background:var(--raise);box-shadow:inset 0 0 0 3px var(--raise),inset 0 0 0 4px var(--line2),inset 0 0 0 6px var(--raise),inset 0 0 0 6.7px #b39189}.cmp:focus-within{box-shadow:inset 0 0 0 3px var(--raise),inset 0 0 0 4px var(--line2),inset 0 0 0 6px var(--raise),inset 0 0 0 6.7px #b39189}.cmp textarea{padding:17px 20px 2px}.cmp .row{padding:4px 13px 13px}
-  .tb,.chip,.ib,.btn,.send,.steps,.pend,.st.pill,.at,.me{border-radius:0}.send:disabled{background:#56725f;color:#fff}.chip svg{color:#b39189}.up{border-top:1px solid var(--line2)}.up .when{color:var(--wine);width:150px}.up small,.link{font-size:13px}
+  .tb,.chip,.ib,.btn,.send,.steps,.pend,.st.pill,.at,.me{border-radius:0}.send:disabled{background:#56725f;color:#fff}.chip svg{color:#b39189}.up{border-top:1px solid var(--line2)}.up .when{color:var(--wine)}.up small,.link{font-size:13px}
   .btn{font-weight:700;font-size:12.8px;border-color:var(--line2)}.btn.ok{background:#56725f;color:#fff;border-color:var(--line2);box-shadow:inset 0 0 0 1.5px var(--line2),inset 0 0 0 2.5px #d3dfd4;height:34px;padding:0 18px}.btn.no{color:var(--wine);height:34px}
-  .ask{padding:20px 26px 22px;background:var(--pic-badge) right -46px top -46px/190px no-repeat,var(--raise)}.ask h2{font-size:24px;font-weight:700}.ask .hd{color:var(--wine)}.steps{border-color:var(--line2)}.me{background:#56725f;color:#fff}.pill.amber{background:#e6d8d0;color:#744640;box-shadow:inset 0 0 0 1px #b39189}.pend{border:1px solid var(--line2);border-left:4px double var(--wine);background:var(--raise)}.det{border-left:4px double var(--line2)}
+  .ask{padding:20px 26px 22px;background:var(--pic-badge) right -46px top -46px/190px no-repeat,var(--raise)}.ask h2{font-size:24px;font-weight:700}.ask:not(.approved):not(.denied) .hd{color:var(--wine)}.steps{border-color:var(--line2)}.me{background:#56725f;color:#fff}.pill.amber{background:#e6d8d0;color:#744640;box-shadow:inset 0 0 0 1px #b39189}.pend{border:1px solid var(--line2);border-left:4px double var(--wine);background:var(--raise)}.det{border-left:4px double var(--line2)}
   .ws{gap:8px;padding-right:4px}.ws b{font-size:13.5px}
   .card,.win{padding:7px;border:1.5px solid var(--line2);border-radius:0;box-shadow:inset 0 0 0 3px var(--raise),inset 0 0 0 4px var(--line2),inset 0 0 0 6px var(--raise),inset 0 0 0 6.7px #b39189;background:var(--raise)}.cardh h2{font-family:"Diplomata SC";font-weight:400}.ski b{font-size:13.5px}
   .seg button[aria-checked=true],.tool[aria-pressed=true]{background:#56725f;color:#fff}.sw,.sw:after{border-radius:0}
+  @media(min-width:961px){.side{width:268px}}
+  @media(min-width:761px){.up .when{width:150px}}
   @media(max-width:760px){.ask{background:var(--raise)}} /* no room for the seal beside the words */
 }
