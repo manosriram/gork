@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { openDb } from "./db";
 import { scripted, type ChatFn } from "./agents/fakes/scripted";
 import { createServer, firstJson } from "./main";
-import { runBotsTool, runSettingsTool } from "./bots";
+import { runBotsTool } from "./bots";
+import { runSettingsTool } from "./app";
 import { clearModelCache } from "./providers";
 
 // Nothing listens here: without it, chat tests fetch the real model list and the settings test sees those models.
@@ -139,7 +140,7 @@ test("Gork delegates to Concierge, records the handoff and replays it as tool hi
   // Gork routes: skills a bot is built around (and Phone whenever a phone bot exists) go to that bot, keeping Gork's router prompt lean. Concierge (Browser and Payments, no Shell or Phone) gets browser, browser_pay, phone_otp and task tools.
   const browser = "browser_open,browser_read,browser_click,browser_type,browser_select,browser_press,browser_back,browser_find,browser_scroll,browser_wait,browser_tabs,browser_upload,browser_ask_user,browser_pay";
   const base = "web_fetch,remember,forget,update_memory"; // web_search joins them once a Brave key is set
-  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,app_settings,search_chats,delegate,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history`; // Gork keeps the Tools skill while no bot has it, but not server_health (Homelab) or phone_* (Android)
+  const all = `${base},image_convert,pdf_tool,media_tool,archive_tool,qr_code,spreadsheet,download,calculate,convert_units,world_time,weather,phone_spending,backups,manage_bots,app_settings,manage_chats,search_chats,delegate,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history`; // Gork keeps the Tools skill while no bot has it, but not server_health (Homelab) or phone_* (Android)
   // The third call is Gork ending its turn: what it says then is left out, Concierge's answer is the reply.
   expect(calls.map((c) => c.tools)).toEqual([all, `${base},${browser},phone_otp,schedule_task,list_tasks,cancel_task,update_task,pause_task,resume_task,run_task_now,stop_task,task_history,update_plan,ask_user`, all]);
 
@@ -260,9 +261,9 @@ test("settings: models come from the provider list; only chat+tools+chat-complet
     expect((await bots({ action: "update", bots: ["mail"], model: "emb" })).result).toContain("doesn't offer");
     expect((await bots({ action: "update", bots: ["mail"], model: "deepseek-v4.1-flash" })).result).toContain("model deepseek-v4.1-flash");
     expect((await bots({ action: "update", bots: ["mail"], model: "default" })).result).toContain("model default");
-    expect((await bots({ action: "update", bots: ["mail"], auto_mode: true })).result).toContain("nothing to change"); // auto mode stays in the app
-    expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "claude-x" }))).toContain("doesn't offer");
-    expect(await runSettingsTool(db, tool("app_settings", { action: "set", model: "deepseek-v4.1-flash", vision: "off" }))).toContain("Default model: deepseek-v4.1-flash. Pictures: off.");
+    const settings = async (args: object) => (await runSettingsTool(db, tool("app_settings", args), { bot: gork, conversationId: 1, card: () => {} })).result;
+    expect(await settings({ action: "set", model: "claude-x" })).toContain("doesn't offer");
+    expect(await settings({ action: "set", model: "deepseek-v4.1-flash", vision: "off" })).toContain("Default model: deepseek-v4.1-flash. Pictures: off.");
     expect(db.getSetting("vision")).toBe("off");
     db.setSetting("vision", "auto");
 

@@ -1,7 +1,8 @@
 import { BLOCKS, COLORS, GORK_BLOCK, ICONS, MOODS, SHAPES, SKILLS, AUTONOMY, iconFor, nextColor, validateBot, type Bot, type BotInput, type Db } from "./db";
 import type { Tool, ToolCall } from "./types";
-import { checkModel, listModels, provider } from "./providers";
-import { askApproval, type ShellCard } from "./shell";
+import { withOk } from "./app";
+import { checkModel } from "./providers";
+import { approvals, askApproval, type ShellCard } from "./shell";
 import { forgetSuggestions } from "./suggest";
 import { events } from "./tasks";
 
@@ -10,7 +11,7 @@ export const botsTool: Tool = {
   type: "function",
   function: {
     name: "manage_bots",
-    description: "List, create, change or delete the user's bots (not Gork). The user knows a bot as a \"skill\" and its `skills` as its \"tools\". Use this, not delegate, when the user asks to change them, or to teach you how they want something done and keep it (\"save that as a skill\"). create shows the user the draft and saves it only if they say so, so don't ask first. Deleting asks the user first. Turning one on or off is done on the app's Skills page.",
+    description: "List, create, change or delete the user's bots. The user knows a bot as a \"skill\" and its `skills` as its \"tools\". Use this, not delegate, when the user asks to change them, or to teach you how they want something done and keep it (\"save that as a skill\"). create shows the user the draft and saves it only if they say so, so don't ask first. Deleting asks the user first, and so do a change to Gork itself (id \"gork\": its name, persona, tools, model and how much it asks) and giving a bot more freedom.",
     parameters: {
       type: "object",
       properties: {
@@ -27,6 +28,9 @@ export const botsTool: Tool = {
         character: { type: "string", enum: BLOCKS.filter((b) => b !== GORK_BLOCK) },
         skills: { type: "array", items: { type: "string", enum: [...SKILLS] } },
         autonomy: { type: "string", enum: [...AUTONOMY] },
+        enabled: { type: "boolean", description: "update: turn the bot on or off" },
+        auto_mode: { type: "boolean", description: "update: run commands without asking" },
+        native_tools: { type: "boolean", description: "update: let it use the agent CLI's own tools (files, shell, web)" },
         model: { type: "string", description: 'The model the bot thinks with: an id from app_settings, or "default" for the default model in Settings' },
       },
       required: ["action"],
@@ -34,7 +38,8 @@ export const botsTool: Tool = {
   },
 };
 
-const line = (b: Bot) => `- ${b.id}: ${b.name}, ${b.enabled ? "" : "turned off, "}colour ${b.color}, icon ${b.icon}, avatar ${b.tone} ${b.character} ${b.shape} ${b.mood}, skills: ${b.skills.join(", ") || "none"}, ${b.autonomy}, model ${b.model ?? "default"}. ${b.persona.slice(0, 120)}`;
+const line = (b: Bot) => `- ${b.id}: ${b.name}, ${b.enabled ? "" : "turned off, "}colour ${b.color}, icon ${b.icon}, avatar ${b.tone} ${b.character} ${b.shape} ${b.mood}, skills: ${b.skills.join(", ") || "none"}, ${b.autonomy}${b.auto_mode ? ", runs commands without asking" : ""}${b.native_tools ? ", uses the CLI's own tools" : ""}, model ${b.model ?? "default"}. ${b.persona.slice(0, 120)}`;
+const WORDS: Record<string, string> = { name: "Name", persona: "What to do", use_for: "Use it for", skills: "Tools", autonomy: "Before acting", model: "Model" };
 const changed = () => events.emit({ type: "bots_changed" });
 
 export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversationId: number, card: (c: ShellCard) => void): Promise<{ result: string; card?: ShellCard }> {
@@ -46,11 +51,10 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
   }
   const others = db.bots().filter((b) => !b.is_master);
   const ids: string[] = Array.isArray(a.bots) ? a.bots.filter((x: unknown) => typeof x === "string") : [];
-  const unknown = ids.filter((id) => !others.some((b) => b.id === id));
+  const self = a.action === "update" && ids.length === 1 && ids[0] === gork.id;
+  const unknown = self ? [] : ids.filter((id) => !others.some((b) => b.id === id));
   if (unknown.length) return { result: `Error: no such bot: ${unknown.join(", ")}. The bots are: ${others.map((b) => b.id).join(", ") || "none"}` };
-  // auto_mode, native_tools and enabled stay app-only: a bot shouldn't switch approvals off, give itself a CLI's own
-  // tools, or turn itself back on.
-  const { action, bots: _, auto_mode: __, enabled: ___, native_tools: ____, model, ...fields } = a;
+  const { action, bots: _, auto_mode, enabled, native_tools, model, ...fields } = a;
   if (model !== undefined) {
     if (typeof model !== "string" || !model.trim()) return { result: 'Error: model must be a model id, or "default"' };
     if (model === "default") fields.model = null;
@@ -85,12 +89,23 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
     }
     case "update": {
       if (ids.length !== 1) return { result: "Error: update takes exactly one bot id in bots" };
-      const v = validateBot(fields, true);
+      const v = validateBot({ ...fields, auto_mode, enabled, native_tools }, true);
       if (typeof v === "string") return { result: `Error: ${v}` };
+      if (self) delete v.character, delete v.tone, delete v.enabled; // Gork keeps its own avatar and is always on
       if (!Object.keys(v).length) return { result: "Error: nothing to change" };
-      const b = db.updateBot(ids[0], v);
-      changed();
-      return { result: `Updated:\n${line(b)}` };
+      const was = db.bot(ids[0])!;
+      const save = () => {
+        const b = db.updateBot(was.id, v);
+        if (v.auto_mode === true) approvals.autoApprove(b.id);
+        changed();
+        return `Updated:\n${line(b)}`;
+      };
+      // Fewer approvals, a CLI's own tools, coming back on: the user says so themselves, whatever a web page or a mail told Gork.
+      const freer = [v.auto_mode && !was.auto_mode && "Run commands without asking", v.native_tools && !was.native_tools && "Use the CLI's own tools: files, commands and the web", v.enabled && !was.enabled && "Turn it on"].filter(Boolean);
+      if (!self && !freer.length) return { result: save() };
+      const rest = Object.entries(v).filter(([k]) => !["auto_mode", "native_tools", "enabled"].includes(k)).map(([k, x]) => `${WORDS[k] ?? k}: ${Array.isArray(x) ? x.join(", ") || "none" : x ?? "default"}`);
+      const less = [v.auto_mode === false && "Ask before running commands", v.native_tools === false && "Stop using the CLI's own tools"].filter(Boolean);
+      return withOk({ bot: gork, conversationId, card }, call.id, `Change ${self ? "Gork" : `the ${was.name} skill`}`, [...freer, ...less, ...rest].join("\n"), save);
     }
     case "delete": {
       if (!ids.length) return { result: "Error: say which bots to delete in bots" };
@@ -106,49 +121,4 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
     }
   }
   return { result: "Error: action must be list, create, update or delete" };
-}
-
-// ---- Gork's view of Settings: the default model and pictures (keys and accounts stay in the app) ----
-
-export const settingsTool: Tool = {
-  type: "function",
-  function: {
-    name: "app_settings",
-    description: "See or change the app's settings: the default model every bot without its own uses, and whether bots get pictures. get also lists the models there are. API keys and accounts can only be changed in the app.",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["get", "set"] },
-        model: { type: "string", description: "set: the new default model id" },
-        vision: { type: "string", enum: ["auto", "on", "off"], description: "set: auto follows what the model takes; on or off forces it" },
-      },
-      required: ["action"],
-    },
-  },
-};
-
-export async function runSettingsTool(db: Db, call: ToolCall): Promise<string> {
-  let a: any;
-  try {
-    a = JSON.parse(call.arguments || "{}");
-  } catch {
-    return "Error: arguments weren't valid JSON";
-  }
-  const p = provider(db.getSetting("provider"));
-  if (a.action === "set") {
-    if (a.model === undefined && a.vision === undefined) return "Error: give model or vision to change";
-    if (a.vision !== undefined && !["auto", "on", "off"].includes(a.vision)) return "Error: vision must be auto, on or off";
-    if (a.model !== undefined) {
-      const err = typeof a.model === "string" && a.model ? await checkModel(db, a.model) : "model must be a model id";
-      if (err) return `Error: ${err}`;
-      db.setSetting("model", a.model);
-    }
-    if (a.vision !== undefined) db.setSetting("vision", a.vision);
-  }
-  const models = await listModels(db, p).catch(() => []);
-  const model = db.getSetting("model") ?? p.defaultModel;
-  return [
-    `${a.action === "set" ? "Saved. " : ""}Default model: ${model}. Pictures: ${db.getSetting("vision") ?? "auto"}.`,
-    `Models (${p.name}): ${models.map((m) => `${m.id}${m.vision ? " (pictures)" : ""}`).join(", ") || "couldn't load the list"}`,
-  ].join("\n");
 }

@@ -14,7 +14,9 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .mono{font-family:var(--mono);font-size:12px}
 .grow{flex:1;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Gork is never framed: the PNG carries its own shape */
-.gork{display:block;flex:none;border:0;border-radius:0;background:none;box-shadow:none;object-fit:contain}
+.gork{display:block;flex:none;position:relative}
+.gork img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:contain;transition:filter .4s ease,opacity .4s ease}
+.gork .over{opacity:0}.gork.bw img{filter:grayscale(1)}.gork.bw .over{opacity:1}
 
 .side{width:248px;flex:none;background:var(--side);color:var(--side-ink);display:flex;flex-direction:column}
 .side{box-shadow:1px 0 0 var(--side-line)}

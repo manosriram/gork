@@ -183,7 +183,7 @@ export function acpEngine(opts: { bin?: string; args?: string[] } = {}): Engine 
       return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Antigravity isn't signed in on the server." } : error ? { flaky: true, error } : {}) } }).s;
     },
     async models() {
-      if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
+      if (modelList && Date.now() - modelList.at < 10_000) return modelList.list; // a check just asked
       const bin = path();
       if (!bin) return [];
       return (await fetchModels(bin)).list;

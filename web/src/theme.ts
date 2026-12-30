@@ -22,3 +22,8 @@ export function applyTheme(change: Partial<typeof look> = {}) {
   document.querySelector("meta[name=theme-color]")?.setAttribute("content", getComputedStyle(root).getPropertyValue("--side").trim()); // the browser's own bar
 }
 system.addEventListener("change", () => applyTheme());
+// Picked in a chat ("make it dark").
+addEventListener("gork:look", (e) => {
+  const d = (e as CustomEvent<{ mode?: string; light?: string; dark?: string }>).detail, known = (k: Kind) => (d[k] && ids(k).includes(d[k]) ? { [k]: d[k] } : {});
+  applyTheme({ ...(d.mode === "auto" || d.mode === "light" || d.mode === "dark" ? { mode: d.mode } : {}), ...known("light"), ...known("dark") });
+});

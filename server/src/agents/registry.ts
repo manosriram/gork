@@ -18,12 +18,14 @@ let apiKey: () => Promise<string | null> = async () => null;
 let list: Engine[] | undefined;
 
 /** Called once at startup with how to read OpenCode Go's key. Tests pass their own engines. */
-export function setupEngines(o: { apiKey?: () => Promise<string | null>; engines?: Engine[] }) {
+export function setupEngines(o: { apiKey?: () => Promise<string | null>; engines?: Engine[]; models?: ModelStore }) {
   if (o.apiKey) apiKey = o.apiKey;
+  if (o.models) (store = o.models), known.clear();
   if ("engines" in o) {
     // engines: undefined goes back to the real CLIs.
     list = o.engines;
-    for (const m of [lastStatus, lastModels]) for (const k of Object.keys(m)) delete m[k];
+    for (const k of Object.keys(lastStatus)) delete lastStatus[k], delete statusAt[k];
+    known.clear(), triedAt.clear();
   }
 }
 export function engines(): Engine[] {
@@ -65,46 +67,96 @@ export function engineFor(model: string): { engine: Engine; id: string } {
 export async function engineProblem(e: Engine): Promise<string | null> {
   const bad = (s?: EngineStatus) => !s || !s.installed || (!!s.error && !s.flaky);
   let s: EngineStatus | undefined = lastStatus[e.id];
-  if (bad(s)) lastStatus[e.id] = s = await e.probe(true).catch((x) => ({ installed: true, flaky: true, error: (x as Error).message }));
+  if (bad(s)) noteStatus(e.id, (s = await e.probe(true).catch((x) => ({ installed: true, flaky: true, error: (x as Error).message }))));
   else void engineStatus().catch(() => {});
   return bad(s) ? s!.error ?? `${e.name} can't be used on the server.` : null;
 }
 
-/** Each CLI's status, for the apps. A CLI that's slow to answer shows what it said last time (or "checking"). */
+/** Each CLI's status, for the apps. One that was fine isn't asked again for ten minutes. A CLI that's slow to answer shows what it said last time (or "checking"). */
 export async function engineStatus(): Promise<({ id: EngineId; name: string } & EngineStatus)[]> {
   return Promise.all(
     engines().map(async (e) => {
+      const had = lastStatus[e.id];
+      if (had && !had.error && Date.now() - (statusAt[e.id] ?? 0) < 10 * 60_000) return { id: e.id, name: e.name, ...had };
       const job = (statusJobs[e.id] ??= e.probe().catch((x) => ({ installed: false, error: (x as Error).message })).finally(() => delete statusJobs[e.id]));
-      const s = await soon(job.then((v) => (lastStatus[e.id] = v)), 2500, lastStatus[e.id] ?? { installed: false, flaky: true, error: "Still checking…" });
+      const s = await soon(job.then((v) => (noteStatus(e.id, v), v)), 2500, lastStatus[e.id] ?? { installed: false, flaky: true, error: "Still checking…" });
       return { id: e.id, name: e.name, ...s };
     }),
   );
 }
-export const noteStatus = (id: EngineId, s: EngineStatus) => void (lastStatus[id] = s);
+export function noteStatus(id: EngineId, s: EngineStatus) {
+  (lastStatus[id] = s), (statusAt[id] = Date.now());
+  // An updated CLI may have other models.
+  const e = engine(id), had = e && saved(e);
+  if (had?.version && s.version && !s.error && had.version !== s.version) void refreshModels(e!).catch(() => {});
+}
+const statusAt: Record<string, number> = {};
 const statusJobs: Record<string, Promise<EngineStatus>> = {};
 const lastStatus: Record<string, EngineStatus> = {};
 
-/** Models of the CLIs that are installed, with their namespaced ids ("claude-code:opus"). OpenCode's are OpenCode Go's
- *  own list, which providers.ts already has. Answers within a few seconds: a slow list comes from the last good one. */
+// ---- Each CLI's models ----
+// A CLI takes seconds to say what it offers, so its answer is kept in the database, and opening Settings, checking a
+// model or answering a message never asks it. It's asked when there's no list yet, when its version changed, and when
+// the user wants it: Check in Settings, or "refresh the Claude models" in a chat.
+
+type Saved = { version?: string; at: number; list: EngineModel[] };
+export type ModelStore = { get: (id: EngineId) => string | null; set: (id: EngineId, json: string) => void; changed: () => void };
+let store: ModelStore | undefined;
+const known = new Map<EngineId, Saved>(), asking = new Map<EngineId, Promise<EngineModel[] | null>>(), triedAt = new Map<EngineId, number>();
+
+function saved(e: Engine): Saved | undefined {
+  if (!known.has(e.id))
+    try {
+      const s = JSON.parse(store?.get(e.id) ?? "null");
+      if (Array.isArray(s?.list) && s.list.length) known.set(e.id, s);
+    } catch {}
+  return known.get(e.id);
+}
+/** When a CLI's list was last read. */
+export const modelsReadAt = (e: Engine) => saved(e)?.at;
+
+/** Asks a CLI for its models and keeps the answer. Null when it didn't give any: the list from before stays. */
+export function refreshModels(e: Engine): Promise<EngineModel[] | null> {
+  const going = asking.get(e.id);
+  if (going) return going;
+  triedAt.set(e.id, Date.now());
+  const job = (async () => {
+    const list = await e.models().catch(() => []);
+    if (!list.length || engine(e.id) !== e) return null;
+    const before = saved(e), now: Saved = { version: lastStatus[e.id]?.version, at: Date.now(), list };
+    known.set(e.id, now);
+    store?.set(e.id, JSON.stringify(now));
+    if (JSON.stringify(before?.list) !== JSON.stringify(list)) store?.changed();
+    return list;
+  })().finally(() => asking.delete(e.id));
+  asking.set(e.id, job);
+  return job;
+}
+
+/** A CLI's models from the kept list; only without one is the CLI asked (once a minute at most). */
+export async function modelsOf(e: Engine): Promise<EngineModel[]> {
+  if (engine(e.id) !== e) return e.models(); // a test's own engine
+  const had = saved(e);
+  if (had) return had.list;
+  const list = asking.has(e.id) || Date.now() - (triedAt.get(e.id) ?? 0) > 60_000 ? await refreshModels(e) : null;
+  return list ?? e.fallback ?? [];
+}
+
+/** Models of the CLIs that can be used, with their namespaced ids ("claude-code:opus"). OpenCode's are OpenCode Go's own
+ *  list, which providers.ts already has. A first list that takes longer than a few seconds comes with store.changed(). */
 export async function agentModels(): Promise<(EngineModel & { provider: EngineId })[]> {
   const out = await Promise.all(
     engines()
       .filter((e) => e.id !== "opencode")
-      .map(async (e) => {
-        const job = (modelJobs[e.id] ??= (async () => {
-          const s = await e.probe();
-          if (!s.installed || s.error) return [];
-          return (await e.models()).map((m) => ({ ...m, id: `${e.id}:${m.id}`, provider: e.id }));
-        })()
-          .catch(() => lastModels[e.id] ?? [])
-          .finally(() => delete modelJobs[e.id]));
-        return soon(job.then((v) => (lastModels[e.id] = v)), 3000, lastModels[e.id] ?? []);
-      }),
+      .map((e) => soon((async () => {
+        if (!lastStatus[e.id] && !saved(e)) await e.probe().then((v) => noteStatus(e.id, v), () => {});
+        const s = lastStatus[e.id];
+        if (s && (!s.installed || (s.error && !s.flaky))) return [];
+        return (await modelsOf(e)).map((m) => ({ ...m, id: `${e.id}:${m.id}`, provider: e.id }));
+      })(), 3000, [])),
   );
   return out.flat();
 }
-const modelJobs: Record<string, Promise<(EngineModel & { provider: EngineId })[]>> = {};
-const lastModels: Record<string, (EngineModel & { provider: EngineId })[]> = {};
 
 /** `p`'s value, or `fallback` if it takes longer than `ms` (p keeps going). */
 function soon<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {

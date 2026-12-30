@@ -59,7 +59,10 @@ export interface Engine {
   toolLimitMs?: number;
   /** Finds the CLI and whether it's signed in. Kept for a minute; `force` asks again. */
   probe(force?: boolean): Promise<EngineStatus>;
+  /** Asks the CLI for its models; empty when it can't say. The registry keeps the answer (see modelsOf). */
   models(): Promise<EngineModel[]>;
+  /** What to offer until the CLI has said. */
+  fallback?: EngineModel[];
   run(t: AgentTurn): Promise<AgentResult>;
   /** Drops what the engine holds for a Gork session (its process or CLI session). */
   forget(key: string): void;

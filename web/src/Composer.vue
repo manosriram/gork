@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, useTemplateRef, watch, watchEffect } from "vue";
 import { api } from "./api";
 import { iconOf } from "./icons";
 import { store, toast } from "./store";
 import type { Bot, Draft, FileRef } from "./types";
+import { unseen } from "./ui/Face.vue";
 import Icon from "./ui/Icon.vue";
 import Spin from "./ui/Spin.vue";
 import { about, atWord } from "./util";
@@ -19,6 +20,8 @@ type Up = { key: number; name: string; ref?: FileRef };
 const text = ref(""), files = ref<Up[]>([]), secret = ref(false), sending = ref(false), drop = ref(false);
 const at = ref<{ from: number; word: string } | null>(null), hot = ref(0);
 const box = useTemplateRef("box"), pick = useTemplateRef("pick");
+watchEffect(() => void (unseen.value = !!p.incognito || secret.value));
+onBeforeUnmount(() => void (unseen.value = false)); // before the next page's box says its own
 const fine = matchMedia("(pointer:fine)").matches;
 
 let cursor: number | null = null; // where it goes once the new text is in the box

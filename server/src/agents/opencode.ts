@@ -24,7 +24,6 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
   const sessions = new Map<string, string>(); // Gork session key → OpenCode session id
   const written = new Map<string, string>(); // folder → the opencode.json last written there
   let status: { at: number; s: EngineStatus } | undefined;
-  let modelList: { at: number; list: EngineModel[] } | undefined;
 
   async function start(): Promise<Server> {
     const bin = path();
@@ -118,15 +117,12 @@ export function opencodeEngine(opts: { bin?: string; apiKey: () => Promise<strin
       return (status = { at: Date.now(), s: { installed: true, version, path: bin, signedIn, ...(signedIn ? {} : { error: "OpenCode needs your OpenCode Go key. Add it in Settings." }) } }).s;
     },
     async models() {
-      if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
       try {
         const s = await get();
         const r = await api(s, "GET", "/api/model", undefined);
         if (!r.ok) return [];
         const data = ((await r.json()) as any).data ?? [];
-        const list = data.filter((m: any) => m.providerID === providerID && m.enabled !== false && m.capabilities?.tools !== false).map((m: any): EngineModel => ({ id: String(m.id), name: String(m.name ?? m.id), vision: (m.capabilities?.input ?? []).includes("image") }));
-        if (list.length) modelList = { at: Date.now(), list };
-        return list;
+        return data.filter((m: any) => m.providerID === providerID && m.enabled !== false && m.capabilities?.tools !== false).map((m: any): EngineModel => ({ id: String(m.id), name: String(m.name ?? m.id), vision: (m.capabilities?.input ?? []).includes("image") }));
       } catch {
         return [];
       }

@@ -8,8 +8,9 @@ import { runTurn } from "./agent";
 import { startTrace } from "./trace";
 import { AUTONOMY, GORK_BLOCK, iconFor, ICONS, openDb, SKILLS, validateBot, type BotInput, type Conversation, type Db } from "./db";
 import { checkModel, listModels, modelFor, provider, PROVIDERS } from "./providers";
-import { agentModels, chatKey, engine, engineFor, engineProblem, engineStatus, eraseSession, setupEngines, shutdownEngines } from "./agents/registry";
+import { agentModels, chatKey, engine, engineFor, engineProblem, engineStatus, eraseSession, refreshModels, setupEngines, shutdownEngines } from "./agents/registry";
 import { check, clisHealth } from "./agents/health";
+import { eraseChat } from "./app";
 import { install, installing, INSTALLERS } from "./agents/install";
 import { complete } from "./agents/turn";
 import type { Engine } from "./agents/types";
@@ -96,23 +97,8 @@ async function pastedReturn(req: Request): Promise<{ state: string; code: string
 
 const factProblem = (text: string) => (!text || text.length > 500 ? "text must be 1–500 characters" : isSecret(text) ? "Gork doesn't keep card numbers, passwords or PINs as memories." : null);
 
-/** Erases a chat and everything it left: replies still going, its hand-offs, attached and fetched files, and its
- *  browser tabs. False when there's no such chat; an ordinary one only goes with `ordinary`. */
-export function eraseChat(db: Db, id: number, ordinary = false) {
-  const sessions = new Map(db.chatFamily(id).map((c) => [c, db.agentSession(c)])); // read before their rows go
-  const gone = db.eraseChat(id, ordinary);
-  if (!gone) return false;
-  if (ordinary) forgetSuggestions(db);
-  for (const url of gone.files) {
-    const f = fileAt(url);
-    if (f) for (const path of [f.path, f.path + ".gork.txt", f.path + ".gork.jpg"]) rmSync(path, { force: true });
-  }
-  for (const c of gone.ids) { running.get(c)?.abort(); void closeTabs(c); void eraseSession(chatKey(c), sessions.get(c)); }
-  return true;
-}
-
 export function createServer(db: Db, opts: { hostname: string; port: number; engine?: Engine /* runs every model (tests) */; scheduler?: boolean; guard?: Guard }) {
-  setupEngines({ apiKey: getApiKey });
+  setupEngines({ apiKey: getApiKey, models: { get: (id) => db.getSetting(`models:cli:${id}`), set: (id, json) => db.setSetting(`models:cli:${id}`, json), changed: () => events.emit({ type: "integrations_changed" }) } });
   if (!opts.guard) approvals.restore(db); // what was waiting for the user when the server stopped
   const own = opts.engine;
   /** One question to the default model: drafts for the editors. Throws with a reason for the user. */
@@ -964,7 +950,9 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
           const q = new URL(req.url).searchParams, force = q.get("force") === "1", id = q.get("id");
           const one = id ? engine(id) : undefined;
           if (id && !one) return bad("Unknown CLI", 404);
-          return json((one ? [await check(one, force)] : await clisHealth(force)).map((h) => ({ ...h, installing: installing(h.id) })));
+          const now = one ? [await check(one, force)] : await clisHealth(force);
+          if (force) for (const h of now) if (h.installed && h.signedIn !== false) void refreshModels(engine(h.id)!).catch(() => {}); // the page hears of it if the list changed
+          return json(now.map((h) => ({ ...h, installing: installing(h.id) })));
         },
       },
       "/api/clis/:id/install": {
@@ -1014,7 +1002,7 @@ export function warmUp(db: Db) {
   void getApiKey();
   void webSecrets.get();
   void listModels(db, provider(db.getSetting("provider"))).catch(() => {});
-  void clisHealth(true).catch(() => {}); // finds the agent CLIs once, so the first turn doesn't wait for it
+  void clisHealth(true).then(agentModels).catch(() => {}); // finds the agent CLIs once, so the first turn doesn't wait for it
   void namedPeople().catch(() => {});
   void hasDrive().catch(() => {});
   void swiggyTools().catch(() => {});

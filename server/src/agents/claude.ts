@@ -39,7 +39,6 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
   const procs = new Map<string, Proc>();
   const path = () => opts.bin ?? findCli("claude", "GORK_CLAUDE_PATH");
   let status: { at: number; s: EngineStatus } | undefined;
-  let modelList: { at: number; list: EngineModel[] } | undefined;
 
   const send = (p: Proc, o: object) => {
     if (p.dead) return;
@@ -94,10 +93,7 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       p.pending.clear();
       if (p.turn) finish(p, { error: signInHint(p.stderr()) ?? `Claude Code stopped unexpectedly${p.stderr() ? `: ${p.stderr().split("\n").slice(-3).join(" ").slice(0, 300)}` : ""}` });
     });
-    p.ready = control(p, { subtype: "initialize" }).then((r) => {
-      const list = parseClaudeModels(r?.models);
-      if (list.length) modelList = { at: Date.now(), list };
-    });
+    p.ready = control(p, { subtype: "initialize" }).then(() => {});
     return p;
   }
 
@@ -243,16 +239,10 @@ export function claudeEngine(opts: { bin?: string } = {}): Engine {
       } catch {}
       return (status = { at: Date.now(), s: { installed: true, version, signedIn, path: bin, ...(signedIn === false ? { error: "Claude Code isn't signed in on the server." } : signedIn === undefined ? { flaky: true, error: "Couldn't check whether Claude Code is signed in." } : {}) } }).s;
     },
+    fallback: CLAUDE_MODELS,
     async models() {
-      if (modelList && Date.now() - modelList.at < 60 * 60_000) return modelList.list;
       const bin = path();
-      if (!bin) return CLAUDE_MODELS;
-      const list = await fetchModels(bin);
-      if (list.length) {
-        modelList = { at: Date.now(), list };
-        return list;
-      }
-      return CLAUDE_MODELS;
+      return bin ? fetchModels(bin) : [];
     },
     async run(t) {
       const bin = path();

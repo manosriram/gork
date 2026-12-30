@@ -6,7 +6,7 @@ import { runSearchChats, searchChatsTool } from "./history";
 import { ASK_GUIDE, askTool, runAskUser } from "./ask";
 import { manyMemories, MEMORY_TOOL_NAMES, memoryGuide, memoryTools, recallTool, runMemoryTool, runWebTool, WEB_GUIDE, WEB_TOOL_NAMES, webSecrets, webTools, type WebCache } from "./web";
 import { listModels, modelFor, provider } from "./providers";
-import { chatKey, engineFor, eraseSession } from "./agents/registry";
+import { chatKey, engineFor, eraseSession, modelsOf } from "./agents/registry";
 import type { Toolbox } from "./agents/mcpserve";
 import { runAgent, seedText } from "./agents/turn";
 import type { Engine, PermissionAsk } from "./agents/types";
@@ -19,7 +19,8 @@ import { FILE_TOOL_LABELS, FILE_TOOL_NAMES, fileTools, runFileTool } from "./fil
 import { backupsTool, runBackups } from "./backups";
 import { driveTool, hasDrive, runDriveTool } from "./drive";
 import { GDRIVE_LABELS, gdriveGuide, gdriveTools, isGdriveTool, runGdriveTool } from "./gdrive";
-import { botsTool, runBotsTool, runSettingsTool, settingsTool } from "./bots";
+import { chatsTool, runChatsTool, runSettingsTool, settingsTool } from "./app";
+import { botsTool, runBotsTool } from "./bots";
 import { EVERYDAY_TOOL_LABELS, EVERYDAY_TOOL_NAMES, everydayTools, runEverydayTool } from "./everyday";
 import { fileAt, fileForModel, hasPhone, isPicture, PHONE_GUIDE, PHONE_TOOL_NAMES, pictureForModel, pictureGuide, phoneTools, runPhoneTool, spendingTool } from "./phone";
 import { isSwiggyTool, runSwiggyTool, SWIGGY_GUIDE, swiggyProblem, swiggyTools } from "./swiggy";
@@ -42,7 +43,7 @@ Having the tools yourself doesn't make a request yours: when a bot's name or des
 Do it yourself when no listed bot's description fits the request (you have the tools for that), or the request needs no skill and no bot owns its subject (answering, web search, time-based reminders). A reminder tied to a place ("when I reach X", "when I leave home") needs the phone: delegate it to the bot with the phone skill.
 News, scores, prices and other current facts are a web search, not a website job: look them up yourself, and don't hand them to a browser bot because a page wouldn't load. Weather goes to whoever has the weather tool (the tools skill), else web search.
 Those are the only bots there are: never delegate to one that isn't listed, and don't create or suggest new bots unless the user asks.
-When the user asks to change the bots themselves (add, remove, rename, recolour, change skills or model), use manage_bots, not delegate. The default model and pictures are in app_settings.
+When the user asks to change the bots themselves (add, remove, rename, recolour, change skills or model), use manage_bots, not delegate. Everything about the app itself is yours to change, never a bot's: app_settings for the default model, a CLI's model list, status or installation, the theme and what's connected; manage_chats for chats; the task tools for repeats; remember, update_memory and forget for saved facts. Do it when asked instead of saying where the setting is.
 To the user there is only you: they know the bots as your skills, and a bot's skills as its tools. In replies say "the Homelab skill", never "bot".
 When a saved fact says which skill to use for questions like this one, use that skill.
 When the whole message went to one bot, its answer goes to the user as your reply: end there, without repeating it.`;
@@ -126,7 +127,7 @@ async function agentVision(db: Db, e: Engine, id: string): Promise<boolean> {
   const pick = db.getSetting("vision");
   if (pick === "on" || pick === "off") return pick === "on";
   if (e.id === "opencode") return !!(await listModels(db, provider(db.getSetting("provider"))).catch(() => [])).find((m) => m.id === id)?.vision;
-  return !!(await e.models().catch(() => [])).find((m) => m.id === id)?.vision;
+  return !!(await modelsOf(e).catch(() => [])).find((m) => m.id === id)?.vision;
 }
 
 /** What one tool call gave: the model's result, and what goes with the saved reply (`saved: false`: not a record). */
@@ -268,7 +269,7 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
   // Server health is the machines bot's job when there is one: with both, Gork checked and also handed off.
   const utility = own("machines") || !skillBots.some((b) => TOOL_SKILLS.machines(b) && canDo(b).length === 1) ? UTILITY_TOOLS : UTILITY_TOOLS.filter((t) => t !== healthTool);
   const incognito = !!db.conversation(o.conversationId)?.incognito;
-  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(driveReady ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots.filter((b) => b.enabled))];
+  const tools = [...webTools(searchKey), ...(incognito ? [] : memoryTools), ...(manyMemories(db) ? [recallTool] : []), ...(own("tools") ? utility : []), ...(bot.is_master ? [backupsTool, botsTool, settingsTool, chatsTool, searchChatsTool] : []), ...(photos ? [photosTool(photos)] : []), ...(driveReady ? [driveTool] : []), ...(own("google") ? gdriveTools(db) : []), ...(skillBots.length ? [delegateTool(skillBots)] : []), ...(own("machines") ? [shellTool] : []), ...(own("email") ? mailTools(db) : []), ...(own("calendar") ? calendarTools(db) : []), ...(own("browser") ? browserTools : []), ...(own("browser") && hasPayments(bot) ? [payTool] : []), ...phoneTools(own("phone"), own("browser")), ...food, ...taskTools(bot, allBots.filter((b) => b.enabled))];
   // A checklist for bots that do long jobs themselves: with browser, mail, calendar or phone tools.
   // …and a way to ask them to choose, for decisions that cost money or can't be undone.
   const longJobs = tools.some((t) => /^(browser|email|calendar|swiggy|instamart|dineout)_|^phone_(?!otp|spending)/.test(t.function.name));
@@ -374,7 +375,8 @@ async function reply(o: TurnOpts, job: Job): Promise<{ message: Message | null; 
     }
     if (call.name === "backups" && bot.is_master) return { result: await runBackups() };
     if (call.name === "manage_bots" && bot.is_master) return runBotsTool(db, bot, call, o.conversationId, card);
-    if (call.name === "app_settings" && bot.is_master) return { result: await runSettingsTool(db, call) };
+    if (call.name === "app_settings" && bot.is_master) return runSettingsTool(db, call, { bot, conversationId: o.conversationId, card });
+    if (call.name === "manage_chats" && bot.is_master) return runChatsTool(db, call, { bot, conversationId: o.conversationId, card });
     if (call.name === "server_health" && tools.includes(healthTool)) return short(await runHealth());
     if (WEB_TOOL_NAMES.has(call.name)) return short(await runWebTool(call, { browser: own("browser"), cache: webCache })); // page text is big: the saved reply keeps a short version
     if (MEMORY_TOOL_NAMES.has(call.name)) return { result: runMemoryTool(db, call) };
@@ -785,8 +787,12 @@ export function stepLabel(call: ToolCall, bots: Bot[], result?: string): { label
     }
     case "manage_bots":
       return r({ list: result ? "Looked at your skills" : "Looking at your skills", create: `${result ? "Drafted" : "Drafting"} ${short(a.name ?? "a skill", 30)}`, delete: result ? "Deleted skills" : "Deleting skills" }[a.action as string] ?? (result ? "Changed a bot" : "Changing a bot"));
-    case "app_settings":
-      return r(a.action === "set" ? (result ? "Changed the settings" : "Changing the settings") : result ? "Looked at the settings" : "Looking at the settings");
+    case "app_settings": {
+      const words: Record<string, [string, string]> = { set: ["Changed the settings", "Changing the settings"], refresh_models: ["Read the model list again", "Reading the model list"], check_cli: ["Checked the agent CLIs", "Checking the agent CLIs"], install_cli: ["Installed an agent CLI", "Installing an agent CLI"], appearance: ["Changed the theme", "Changing the theme"], disconnect: ["Disconnected an account", "Disconnecting an account"], refresh_suggestions: ["Cleared the suggestions", "Clearing the suggestions"] };
+      return r((words[a.action as string] ?? ["Looked at the settings", "Looking at the settings"])[result ? 0 : 1]);
+    }
+    case "manage_chats":
+      return r(({ rename: ["Renamed a job", "Renaming a job"], stop: ["Stopped a job", "Stopping a job"], delete: ["Deleted jobs", "Deleting jobs"] }[a.action as string] ?? ["Looked at your jobs", "Looking at your jobs"])[result ? 0 : 1]);
     case "server_health":
       return r(result ? "Checked the server's health" : "Checking the server's health");
     case "phone_spending":

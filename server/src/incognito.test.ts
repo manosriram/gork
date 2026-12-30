@@ -44,7 +44,7 @@ test("incognito chats answer with Grok, whatever model the bot is set to", async
 test("erasing an incognito chat deletes its files and zeroes the rows on disk", async () => {
   process.env.GORK_DATA = mkdtempSync(join(tmpdir(), "gork-incognito-"));
   const { saveUpload, fileAt } = await import("./phone");
-  const { eraseChat } = await import("./main");
+  const { eraseChat } = await import("./app");
   const path = join(process.env.GORK_DATA, "gork.db");
   const db = openDb(path, { starters: true });
   const up = saveUpload("notes.txt", new TextEncoder().encode("secret pineapple plans"), "text/plain") as { url: string; name: string; size: number };

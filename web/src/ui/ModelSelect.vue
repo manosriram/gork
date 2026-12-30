@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { store } from "../store";
+import { load, store } from "../store";
 import type { Model } from "../types";
 import { cliOf, cliState, plainModel } from "../ui";
 // Every model, under the CLI that runs it. `dflt` adds a first choice for "whatever new jobs use".
 const model = defineModel<string | null>({ required: true });
 const p = defineProps<{ id: string; dflt?: boolean }>();
 const models = computed(() => store.settings?.models ?? []);
+void load.settings(); // the CLIs get new models while a page stays open
 const groups = computed(() => {
   const by = new Map<string, Model[]>();
   for (const m of models.value) by.set(cliOf(m.id), [...(by.get(cliOf(m.id)) ?? []), m]);

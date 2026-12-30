@@ -1,5 +1,5 @@
 import type { Bot, Db } from "./db";
-import { engine, parseModel } from "./agents/registry";
+import { engine, modelsOf, parseModel, refreshModels } from "./agents/registry";
 
 /** `vision`: it takes pictures as input. */
 export type ModelInfo = { id: string; name: string; vision?: boolean };
@@ -43,6 +43,9 @@ export async function listModels(db: Db, p: Provider): Promise<ModelInfo[]> {
   return fetchModels(db, p);
 }
 
+/** Reads the provider's list again now. */
+export const refreshProvider = (db: Db, p: Provider) => fetchModels(db, p);
+
 const inflight = new Map<string, Promise<ModelInfo[]>>();
 function fetchModels(db: Db, p: Provider): Promise<ModelInfo[]> {
   const running = inflight.get(p.id);
@@ -84,8 +87,8 @@ export async function checkModel(db: Db, model: string): Promise<string | null> 
     const e = engine(cli)!;
     const s = await e.probe();
     if (!s.installed || (s.error && !s.flaky)) return s.error ?? `${e.name} isn't installed on the server.`;
-    const list = await e.models().catch(() => []);
-    return !list.length || list.some((m) => m.id === id) ? null : `${e.name} doesn't offer "${id}". Pick one from the list.`;
+    const has = (l: { id: string }[] | null) => !l?.length || l.some((m) => m.id === id);
+    return has(await modelsOf(e).catch(() => [])) || ((await refreshModels(e)) ?? []).some((m) => m.id === id) ? null : `${e.name} doesn't offer "${id}". Pick one from the list.`;
   }
   const p = provider(db.getSetting("provider"));
   try {
