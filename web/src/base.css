@@ -113,7 +113,7 @@ select{appearance:none;height:30px;border:1px solid var(--line2);border-radius:7
 .link{color:var(--accent-ink);font-weight:600;font-size:13px}.link:hover{text-decoration:underline}
 .up{display:flex;align-items:center;gap:12px;width:100%;padding:8px 2px;border-top:1px solid var(--line)}
 .up:hover b{color:var(--accent-ink)}
-.up .when{width:132px;color:var(--ink2);flex:none;font-variant-numeric:tabular-nums}
+.up .when{min-width:152px;white-space:nowrap;color:var(--ink2);flex:none;font-variant-numeric:tabular-nums}
 .up small{color:var(--ink2);font-size:13px}
 
 /* chat */
@@ -247,7 +247,7 @@ select{appearance:none;height:30px;border:1px solid var(--line2);border-radius:7
   .navopen .side{transform:none;visibility:visible}.navopen .scrim{display:block;position:absolute;inset:0;background:rgba(10,12,18,.5);z-index:25}
   .head{padding:0 12px 0 16px}.head .hide{display:none}
   .home{padding:28px 16px}.log,.dock{padding-left:14px;padding-right:14px}.page,.ske{padding:12px}
-  .up{flex-wrap:wrap;gap:0 12px}.up .when{width:auto}.step .d{display:none}.step time{margin-left:auto}
+  .up{flex-wrap:wrap;gap:0 12px}.up .when{min-width:0}.step .d{display:none}.step time{margin-left:auto}
   .skw{flex-direction:column;overflow-y:auto}.skl{width:auto;border-right:0;overflow:visible}.ske{overflow:visible}
   .rrow{grid-template-columns:34px minmax(0,1fr) auto;gap:4px 12px}.rrow .t,.rrow .rb{grid-column:2/4;padding-left:22px;grid-row:auto}.rrow .go{grid-column:3;grid-row:1}
   .hist{grid-template-columns:minmax(0,1fr);gap:2px;padding-left:14px}.hist .act{grid-column:1;margin-top:6px}.hist dd+dt{margin-top:6px}

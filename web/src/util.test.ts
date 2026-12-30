@@ -15,6 +15,9 @@ test("jobs are listed by what they need, then by day", () => {
 test("days read as words", () => {
   const at = (n: number) => day(new Date(now.getTime() + n * 86_400_000), now);
   expect([at(0), at(-1), at(1)]).toEqual(["Today", "Yesterday", "Tomorrow"]);
+  const eve = new Date(2026, 11, 30, 16); // a weekday next year is just the weekday; a date there says its year
+  expect(day(new Date(2027, 0, 5, 12), eve)).toBe(new Date(2027, 0, 5).toLocaleDateString(undefined, { weekday: "long" }));
+  expect(day(new Date(2027, 0, 30, 12), eve)).toContain("2027");
   expect(utc("2026-12-29 10:00:00").toISOString()).toBe("2026-12-29T10:00:00.000Z");
 });
 

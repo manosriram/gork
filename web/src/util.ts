@@ -13,7 +13,8 @@ export function day(d: Date, now = new Date()): string {
   if (n === 0) return "Today";
   if (n === 1) return "Yesterday";
   if (n === -1) return "Tomorrow";
-  return d.toLocaleDateString(undefined, { weekday: Math.abs(n) < 7 ? "long" : undefined, day: Math.abs(n) < 7 ? undefined : "numeric", month: Math.abs(n) < 7 ? undefined : "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  if (Math.abs(n) < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 export const dayTime = (d: Date, now = new Date()) => `${day(d, now)}, ${clock(d)}`;
 
