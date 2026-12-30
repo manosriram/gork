@@ -1,4 +1,5 @@
 import type { Db } from "./db";
+import { events } from "./tasks";
 import { SECRET, memories } from "./web";
 
 // ---- What the user is likely to ask next, for the home page ----
@@ -12,7 +13,9 @@ type Saved = { at: number; upto: number; sets: Record<Part, string[]> };
 const PARTS: Part[] = ["morning", "afternoon", "evening"];
 const SHOWN = 4, LONGEST = 80, ENOUGH = 3; // prompts needed before the model is asked
 const HOUR = 3_600_000, DAY = 24 * HOUR;
-const EVERY = 6 * HOUR, RETRY = HOUR;
+const EVERY = 6 * HOUR, RETRY = HOUR, SOON = HOUR / 12; // soon: after a deletion took the guesses away
+/** Cards, passwords, codes, keys and tokens: never learned from, sent along or shown. */
+const isPrivate = (s: string) => SECRET(s) || /\b(api|access|secret|private)[ _-]?keys?\b|\btokens?\b|\bsecrets?\b|\bbearer\b|\botp\b|one[- ]time code|\b(sk|pk|gh[pousr]|xox[a-z])[-_]\w|\bAIza|-----BEGIN|\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{24,}/i.test(s);
 const partOf = (d: Date): Part => (d.getHours() >= 4 && d.getHours() < 12 ? "morning" : d.getHours() >= 12 && d.getHours() < 17 ? "afternoon" : "evening");
 
 export const SUGGEST_PROMPT = `You guess what someone will ask their personal assistant next. You get what they asked before (with when), facts they saved, the skills they can tag, and what already repeats by itself. Answer with one JSON object and nothing else:
@@ -29,7 +32,7 @@ export function pastPrompts(db: Db, now = Date.now()): Prompt[] {
        AND m.content NOT LIKE 'Scheduled task "%' AND m.content NOT LIKE 'Watch task "%' AND m.content NOT LIKE 'Set up a repeat%'
      ORDER BY m.id DESC LIMIT 150`,
   ).all((now - 90 * DAY) / 1000) as { id: number; text: string; at: number; first: number }[];
-  return rows.map((r) => ({ ...r, text: r.text.replace(/\s+/g, " ").trim(), first: !!r.first })).filter((r) => r.text && !SECRET(r.text));
+  return rows.map((r) => ({ ...r, text: r.text.replace(/\s+/g, " ").trim(), first: !!r.first })).filter((r) => r.text && !isPrivate(r.text));
 }
 
 const keyOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}@ ]/gu, "").replace(/\s+/g, " ").trim();
@@ -40,7 +43,7 @@ function fit(db: Db, list: unknown): string[] {
   return (Array.isArray(list) ? list : []).flatMap((x) => {
     if (typeof x !== "string") return [];
     const s = x.replace(/\s+/g, " ").trim(), k = keyOf(s), tag = /^@(\S+(?: \S+)*)/.exec(s)?.[1].toLowerCase();
-    if (!k || s.length > LONGEST || seen.has(k) || SECRET(s) || (tag && ![...names].some((n) => tag === n || tag.startsWith(`${n} `)))) return [];
+    if (!k || s.length > LONGEST || seen.has(k) || isPrivate(s) || (s.startsWith("@") && ![...names].some((n) => tag?.startsWith(`${n} `)))) return [];
     seen.add(k);
     return [s];
   });
@@ -66,10 +69,12 @@ const saved = (db: Db): Saved | null => {
   try { const s = JSON.parse(db.getSetting("suggestions") || "null"); return s?.sets ? s : null; } catch { return null; }
 };
 
-/** A chat was deleted: nothing learned from it may stay. */
+/** A chat, a skill with its chats, or a saved fact went: nothing learned from it may stay, here or on an open page. */
 export function forgetSuggestions(db: Db) {
-  stateOf(db).era++;
-  if (db.getSetting("suggestions")) db.setSetting("suggestions", "");
+  const s = stateOf(db);
+  s.era++;
+  if (db.getSetting("suggestions")) db.setSetting("suggestions", ""), (s.tried = Math.min(s.tried, Date.now() - RETRY + SOON));
+  events.emit({ type: "suggestions_changed" });
 }
 
 export function suggestions(db: Db, now = new Date()): string[] {
@@ -88,7 +93,7 @@ export async function learnSuggestions(db: Db, write: (system: string, prompt: s
     const repeats = (db.raw.query("SELECT title FROM tasks WHERE enabled = 1 LIMIT 30").all() as { title: string }[]).map((t) => t.title);
     const out = await write(SUGGEST_PROMPT, [
       `Asked before, newest first:\n${past.slice(0, 80).map((p) => `- ${when(p)}: ${p.text.slice(0, 160)}`).join("\n")}`,
-      `Saved facts:\n${memories(db).slice(-40).map((m) => `- ${m.text}`).join("\n") || "(none)"}`,
+      `Saved facts:\n${memories(db).filter((m) => !isPrivate(m.text)).slice(-40).map((m) => `- ${m.text}`).join("\n") || "(none)"}`,
       `Skills: ${skills.join(", ") || "(none)"}`,
       `Already repeats: ${repeats.join(", ") || "(nothing)"}`,
     ].join("\n\n"));

@@ -22,7 +22,7 @@ import { addMailAccount, MAIL_PROVIDERS, mailAccounts, removeMailAccount, warmMa
 import { browserConfig, browserFresh, browserInput, browserShot, browserTabs, closeBrowser, closeTabs } from "./browser";
 import { approvals, running } from "./shell";
 import { forgetSuggestions, learnSuggestions, suggestions } from "./suggest";
-import { addMemory, memories, removeMemory, webHttp, webSecrets } from "./web";
+import { addMemory, memories, removeMemory, SECRET as isSecret, updateMemory, webHttp, webSecrets } from "./web";
 import { checkSchedule, createScheduler, events, liveSnapshot, taskStore, type GorkEvent } from "./tasks";
 import { allowed, tailnet } from "./remote";
 import { proxied, refusal } from "./gate";
@@ -93,6 +93,8 @@ async function pastedReturn(req: Request): Promise<{ state: string; code: string
   } catch {}
   return "That isn't the address the sign-in ended on. Copy the whole address from the browser's address bar: it starts with http://127.0.0.1 or http://localhost.";
 }
+
+const factProblem = (text: string) => (!text || text.length > 500 ? "text must be 1–500 characters" : isSecret(text) ? "Gork doesn't keep card numbers, passwords or PINs as memories." : null);
 
 /** Erases a chat and everything it left: replies still going, its hand-offs, attached and fetched files, and its
  *  browser tabs. False when there's no such chat; an ordinary one only goes with `ordinary`. */
@@ -349,6 +351,7 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
           if (!bot) return bad("Unknown bot", 404);
           if (bot.is_master) return bad("Gork can't be deleted");
           db.deleteBot(bot.id);
+          forgetSuggestions(db); // its chats went with it
           events.emit({ type: "bots_changed" });
           return json({ ok: true });
         },
@@ -520,12 +523,20 @@ export function createServer(db: Db, opts: { hostname: string; port: number; eng
         POST: async (req) => {
           const b = (await req.json().catch(() => null)) as { text?: unknown } | null;
           const text = typeof b?.text === "string" ? b.text.trim() : "";
-          return text && text.length <= 500 ? json(addMemory(db, text), 201) : bad("text must be 1–500 characters");
+          const no = factProblem(text);
+          return no ? bad(no) : json(addMemory(db, text), 201);
         },
       },
 
       "/api/memory/:id": {
-        DELETE: (req) => (removeMemory(db, Number(req.params.id)) ? (forgetSuggestions(db), json({ ok: true })) : bad("No such fact", 404)), // guesses may lean on it
+        PUT: async (req) => {
+          const b = (await req.json().catch(() => null)) as { text?: unknown } | null;
+          const text = typeof b?.text === "string" ? b.text.trim() : "", no = factProblem(text);
+          if (no) return bad(no);
+          const m = updateMemory(db, Number(req.params.id), text);
+          return m ? json(m) : bad("No such fact", 404);
+        },
+        DELETE: (req) => (removeMemory(db, Number(req.params.id)) ? json({ ok: true }) : bad("No such fact", 404)),
       },
 
       // What the user is likely to ask now, learned from what they asked before. Guessing again goes on behind the answer.

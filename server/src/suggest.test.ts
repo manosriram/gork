@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { scripted } from "./agents/fakes/scripted";
 import { openDb } from "./db";
 import { createServer } from "./main";
+import { events } from "./tasks";
+import { addMemory, memories, runMemoryTool } from "./web";
 import { forgetSuggestions, learnSuggestions, likely, pastPrompts, suggestions } from "./suggest";
 
 const HOUR = 3_600_000;
@@ -78,4 +80,48 @@ test("GET /api/suggestions answers at once, learns behind it, and deleting a cha
   } finally {
     srv.stop(true);
   }
+});
+
+test("keys, codes and tokens are never learned from, sent along or shown", async () => {
+  const db = fresh();
+  for (const s of ["Use API key sk-proj-abc123456789xyz for billing", "The OTP is 482913, enter it", "Log in with ghp_abcdefghij0123456789", "Try token abc for the NAS"]) say(db, s);
+  expect(pastPrompts(db)).toEqual([]);
+  for (const s of ["How full is the disk?", "Is the NAS awake?", "Compare flights to Goa and Kochi"]) say(db, s);
+  db.setSetting("memories", JSON.stringify([{ id: 1, text: "The wifi password is hunter2", at: 1 }, { id: 2, text: "Lives in Bengaluru", at: 1 }])); // from before they were refused
+  let sent = "";
+  await learnSuggestions(db, async (_, prompt) => ((sent = prompt), "{}"));
+  expect(sent).toContain("Lives in Bengaluru");
+  expect(sent).not.toContain("hunter2");
+});
+
+test("whatever deletes what was learned from takes the guesses with it, and open pages hear of it", async () => {
+  const db = fresh(), srv = createServer(db, { hostname: "127.0.0.1", port: 0, scheduler: false, engine: scripted(async function* () { yield { text: "{}" }; }) });
+  let told = 0;
+  const off = events.on((e) => void (e.type === "suggestions_changed" && told++));
+  const cached = () => (db.setSetting("suggestions", JSON.stringify({ at: 1, upto: 1, sets: { morning: ["A guess"], afternoon: [], evening: [] } })), (told = 0));
+  const gone = () => (expect(db.getSetting("suggestions")).toBeFalsy(), expect(told).toBe(1));
+  const call = (path: string, method: string, body?: object) => fetch(new URL(path, srv.url), { method, body: body && JSON.stringify(body) });
+  const tool = (name: string, args: object) => runMemoryTool(db, { id: "1", type: "function", name, arguments: JSON.stringify(args) } as any);
+  try {
+    const a = addMemory(db, "keep replies short"), b = addMemory(db, "Lives in Pune"), c = addMemory(db, "Likes tea");
+    cached(), tool("update_memory", { id: b.id, fact: "Lives in Goa" }), gone();
+    cached(), tool("forget", { id: b.id }), gone();
+    cached(), await call(`/api/memory/${c.id}`, "DELETE"), gone();
+    cached(), expect((await call(`/api/memory/${a.id}`, "PUT", { text: "Keep replies short" })).status).toBe(200), gone();
+    expect(memories(db).map((m) => m.text)).toEqual(["Keep replies short"]);
+    cached(), await call("/api/bots/mail", "DELETE"), gone();
+    expect((await call("/api/memory/99", "PUT", { text: "x" })).status).toBe(404);
+    expect((await call("/api/memory", "POST", { text: "My PIN is 4821" })).status).toBe(400);
+  } finally {
+    off(), srv.stop(true);
+  }
+});
+
+test("after a deletion the model is asked again soon, not at once", async () => {
+  const db = fresh(), now = Date.now(), write = async () => '{"morning":["Is the NAS awake?"]}';
+  for (const t of ["One thing to do", "Two things to do", "Three things to do"]) say(db, t);
+  expect(await learnSuggestions(db, write, now)).toBe(true);
+  forgetSuggestions(db);
+  expect(await learnSuggestions(db, write, now + 60_000)).toBe(false);
+  expect(await learnSuggestions(db, write, now + 6 * 60_000)).toBe(true);
 });

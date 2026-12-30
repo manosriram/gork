@@ -23,7 +23,7 @@ const timed = computed(() => kind.value.id !== "watch" && often.value !== own);
 const send = (d: Draft) => startJob({ ...d, content: repeatAsk(kind.value.id, timed.value ? `${often.value} at ${time.value || "08:00"}` : often.value, d.content) });
 
 const win = useTemplateRef("win"), box = useTemplateRef("box");
-onMounted(() => { win.value!.showModal(); box.value!.write(""); });
+onMounted(() => { win.value!.showModal(); if (matchMedia("(pointer:fine)").matches) box.value!.write(""); }); // on a phone the keyboard would hide the first two parts
 </script>
 <template>
   <dialog ref="win" class="win" aria-labelledby="rn" @close="emit('close')">

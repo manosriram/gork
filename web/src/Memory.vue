@@ -26,8 +26,7 @@ const save = async () => {
   if (!said || busy.value) return;
   busy.value = true;
   await attempt((async () => {
-    const now = await api<Fact>("/memory", "POST", { text: said }), had = m.value?.some((x) => x.id === now.id);
-    if (old && old.id !== now.id) await api(`/memory/${old.id}`, "DELETE");
+    const now = await api<Fact>(old ? `/memory/${old.id}` : "/memory", old ? "PUT" : "POST", { text: said }), had = m.value?.some((x) => x.id === now.id);
     toast(old ? "Changed" : had ? "Gork already knows that" : "Gork will remember that");
     stop();
   })());

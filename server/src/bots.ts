@@ -2,6 +2,7 @@ import { BLOCKS, COLORS, GORK_BLOCK, ICONS, MOODS, SHAPES, SKILLS, AUTONOMY, ico
 import type { Tool, ToolCall } from "./types";
 import { checkModel, listModels, provider } from "./providers";
 import { askApproval, type ShellCard } from "./shell";
+import { forgetSuggestions } from "./suggest";
 import { events } from "./tasks";
 
 /** Gork's own tool for the user's bots (the apps call them skills, and a bot's `skills` its tools): list, create, change and delete them from chat. Deleting always asks. */
@@ -97,6 +98,7 @@ export async function runBotsTool(db: Db, gork: Bot, call: ToolCall, conversatio
       const c: ShellCard = { id: call.id, kind: "bots", command: `Delete ${names.join(", ")}`, reason: ids.length > 1 ? `Delete ${ids.length} skills and their chats` : "Delete a skill and its chats", status: "running" };
       if (!(await askApproval(gork, c, conversationId, card))) return { result: "The user did not approve, so nothing was deleted.", card: { ...c, status: "denied" } };
       for (const id of ids) db.deleteBot(id);
+      forgetSuggestions(db); // its chats went with it
       changed();
       const done = { ...c, status: "done" as const };
       card(done);

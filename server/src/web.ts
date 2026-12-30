@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pdfText } from "./filetools";
+import { forgetSuggestions } from "./suggest";
 
 // ---- Web search (Brave Search API) and plain page reads ----
 
@@ -213,7 +214,17 @@ export function removeMemory(db: Db, id: number): boolean {
   const m = memories(db);
   if (!m.some((x) => x.id === id)) return false;
   saveMemories(db, m.filter((x) => x.id !== id));
+  forgetSuggestions(db);
   return true;
+}
+/** Changes a fact where it stands. Null when there's none with that number. */
+export function updateMemory(db: Db, id: number, text: string): Memory | null {
+  const m = memories(db), old = m.find((x) => x.id === id);
+  if (!old) return null;
+  const now = { ...old, text: text.replace(/\s+/g, " ").trim().slice(0, 500), used: Date.now() };
+  saveMemories(db, m.map((x) => (x.id === id ? now : x)));
+  forgetSuggestions(db);
+  return now;
 }
 
 /** Saved facts matching a query, best first; marks them used so they come back into the prompt. */
@@ -302,10 +313,7 @@ export function runMemoryTool(db: Db, call: ToolCall): string {
     const fact = String(a.fact ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
     if (!fact) return "Error: fact is required; to delete a fact use forget";
     if (SECRET(fact)) return "Error: don't save card numbers, passwords or PINs.";
-    const m = memories(db);
-    if (!m.some((x) => x.id === Number(a.id))) return `Error: no saved fact #${a.id}; save it with remember instead`;
-    saveMemories(db, m.map((x) => (x.id === Number(a.id) ? { ...x, text: fact, used: Date.now() } : x)));
-    return `Updated #${a.id}.`;
+    return updateMemory(db, Number(a.id), fact) ? `Updated #${a.id}.` : `Error: no saved fact #${a.id}; save it with remember instead`;
   }
   if (call.name === "recall") {
     const hits = recallMemories(db, String(a.query ?? ""));

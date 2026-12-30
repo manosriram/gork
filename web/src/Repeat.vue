@@ -37,7 +37,7 @@ const remove = async () => { if (await attempt(api(`/tasks/${p.t.id}`, "DELETE")
     <div class="rrow">
       <Switch :on="!!t.enabled" :aria-label="`${t.title} on`" @set="save({ enabled: $event })" />
       <div class="min-w-0">
-        <h3><button type="button" :aria-expanded="open" @click="go(open ? '/repeats' : `/repeats/${t.id}`, { replace: true })"><Icon n="chev" class="chev" :class="{ o: open }" /><span class="cut">{{ t.title }}</span></button></h3>
+        <h3><button type="button" :aria-expanded="open" @click="go(open ? '/repeats' : `/repeats/${t.id}`, { replace: true })"><Icon n="chev" class="chev" /><span class="cut">{{ t.title }}</span></button></h3>
         <div class="desc cut">{{ about }}</div>
       </div>
       <div class="t"><b>{{ when }}</b><small>{{ next }}</small></div>

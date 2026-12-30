@@ -87,7 +87,7 @@ const key = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") return e.preventDefault(), void (hot.value = (hot.value + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
     if (e.key === "Enter" || e.key === "Tab") return e.preventDefault(), choose(list.value[hot.value]);
   }
-  if (e.key === "Escape") at.value = null;
+  if (e.key === "Escape" && at.value) e.preventDefault(), (at.value = null); // only the list closes, not a window around it
   else if (e.key === "Enter" && !e.shiftKey && fine) e.preventDefault(), void submit(); // on a phone, Enter is a new line
 };
 </script>

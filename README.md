@@ -26,7 +26,7 @@ What bots can do:
 - **Google Workspace** (Drive, Docs and Sheets in one skill). Find, read, save, copy, move and rename files, and move them to the trash (always asks first), and see how much storage is used and left. Write a plan or notes straight into a Google Doc, make, read and fill in Google Sheets, and make public links (always asks first). It works through Google's Drive MCP server: in Google Cloud, enable the Drive, Drive MCP, Docs and Sheets APIs, add the `drive` scope, and select "Use this client for an AI-powered agent" on the OAuth client, then connect Google in Settings.
 - **Tasks.** Change, pause, resume, run now and see past runs; **watch tasks** that keep checking and tell you only when something comes true or changes; mid-run notifications, with urgent ones breaking through.
 - **Remember and find.** Edit saved facts, recall older ones, and search every past chat, including what tools found.
-- **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job or a remembered fact clears the guesses.
+- **Suggestions.** The home page guesses what you'll ask next from what you've asked before, at that time of day. Your default model makes the guesses, at most every six hours and only after new asks; until it has, your own frequent asks show. Incognito jobs are never read, and deleting a job, a skill or a remembered fact clears the guesses, and new ones follow a few minutes later.
 - **See pictures** you attach, when the model supports images (Settings → Agent CLIs → Pictures).
 
 ## Parts

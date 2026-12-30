@@ -17,7 +17,7 @@ const FEW = 3;
 
 const ideas = computed(() => {
   if (!store.suggestions || !store.bots) return [];
-  const bots = store.bots.filter((b) => !b.is_master && b.enabled);
+  const bots = store.bots.filter((b) => !b.is_master && b.enabled).sort((a, b) => b.name.length - a.name.length); // "@Mail Helper" before "@Mail"
   // What the server learned from your own prompts comes first.
   const out = store.suggestions.map((t): [IconName, string] => {
     const b = bots.find((x) => t.toLowerCase().startsWith(`@${x.name.toLowerCase()} `));
