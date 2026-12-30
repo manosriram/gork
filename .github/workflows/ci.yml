@@ -1,4 +1,4 @@
-# Tests for the server and its web page. A v* tag (`make release`) also builds gork.apk and the page, and publishes the release.
+# Tests for the server and its web page. A v* tag (`make release`) also builds gork.apk and publishes it with gork.tar.gz: the server, one Linux binary with the page inside.
 name: ci
 on:
   push:
@@ -26,24 +26,37 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libvips-tools >/dev/null
       - run: cd server && bun test
 
-  web:
+  # The web page's tests, and the server as one binary.
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
       - uses: oven-sh/setup-bun@v2
       - run: cd web && bun install --frozen-lockfile
       - run: cd web && bun test src
-      - run: cd web && bun run build
-      # install.sh gets the page from the release, so servers need no build tools.
-      - run: tar -czf gork-web.tar.gz -C web/dist .
+      - run: make build TARGET=bun-linux-x64-baseline
+      - run: tar -czf gork.tar.gz -C server/dist gork
+      - name: It runs on its own, page included
+        shell: bash # with pipefail
+        run: |
+          mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && tar -xzf "$GITHUB_WORKSPACE/gork.tar.gz"
+          mv "$GITHUB_WORKSPACE" "$RUNNER_TEMP/gork" # the binary must need nothing from where it was built
+          trap 'mv "$RUNNER_TEMP/gork" "$GITHUB_WORKSPACE"' EXIT
+          env -i HOME="$PWD" PATH=/usr/bin:/bin GORK_DATA="$PWD/data" GORK_REMOTE=0 GORK_PORT=7799 ./gork &
+          for i in $(seq 20); do curl -fs localhost:7799/api/health && break; sleep 1; done
+          curl -fs localhost:7799/api/health | grep -q "\"version\":\"$(cat "$RUNNER_TEMP/gork/VERSION")\""
+          curl -fs localhost:7799/ | grep -o '/assets/[^"]*' | while read -r f; do curl -fs -o /dev/null "localhost:7799$f"; done
+          kill %1
       - uses: actions/upload-artifact@v4
         with:
-          name: gork-web
-          path: gork-web.tar.gz
+          name: gork
+          path: gork.tar.gz
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server, web]
+    needs: [server, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,12 +77,12 @@ jobs:
           printf 'storeFile=%s\npassword=%s\n' ~/.gork/android-release.jks "$KEY_PASSWORD" > ~/.gork/android-release.properties
           make apk
       - uses: actions/download-artifact@v4
-        with: { name: gork-web }
+        with: { name: gork }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         # Safe to run again: it fills in what's missing.
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" android/build/gork.apk gork-web.tar.gz --clobber
+          gh release upload "$GITHUB_REF_NAME" android/build/gork.apk gork.tar.gz --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

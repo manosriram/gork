@@ -33,8 +33,11 @@ evals:
 clean:
 	rm -rf web/dist server/dist android/build android/app/build android/.gradle
 
+# Gork as one file, with its web page inside: server/dist/gork. TARGET picks another machine than this one.
+# The release's is for any 64-bit Intel or AMD Linux ("baseline": CPUs without AVX2 too).
+LINUX := bun-linux-x64-baseline
 build: web
-	cd server && bun run build
+	cd server && bun install --silent --frozen-lockfile && bun build.ts $(TARGET)
 
 # Android app: a signed, minified release APK at android/build/gork.apk (send it to the phone with Taildrop).
 KEY := $(HOME)/.gork/android-release.jks
@@ -77,16 +80,14 @@ s25-via-lab: $(KEYPROPS)
 
 # Gork on the homelab as the `gork` systemd service (its own user, code in /opt/gork, data in /var/lib/gork). Needs root over ssh.
 # The gork user gets passwordless root (sudoers.d/gork), so bots can manage the box; Auto mode runs sudo without asking.
-# ponytail: runs the source with bun, not `bun build --compile`: playwright-core can't be bundled into a binary.
 # Gork listens on 7790 there: agenthq already has 7777, and 7778 is taken.
 HOST ?= homelab
-deploy: web
-	ssh $(HOST) 'command -v bun >/dev/null || (curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null)'
-	rsync -a --delete --exclude '*.test.ts' server/src server/package.json server/bun.lock VERSION $(HOST):/opt/gork/
-	rsync -a --delete web/dist/ $(HOST):/opt/gork/web/
-	echo $(BUILD) | ssh $(HOST) 'cat > /opt/gork/BUILD'
+deploy:
+	$(MAKE) build TARGET=$(LINUX)
+	ssh $(HOST) mkdir -p /opt/gork
+	rsync -a --no-o --no-g --chmod=755 server/dist/gork $(HOST):/opt/gork/gork
 	scp -q deploy/gork.service $(HOST):/etc/systemd/system/gork.service
-	ssh $(HOST) 'set -e; cd /opt/gork && bun install --silent --production --frozen-lockfile; \
+	ssh $(HOST) 'set -e; \
 	  id gork >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gork --create-home --shell /usr/sbin/nologin gork; \
 	  echo "gork ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gork.new && chmod 440 /etc/sudoers.d/gork.new && visudo -cqf /etc/sudoers.d/gork.new && mv /etc/sudoers.d/gork.new /etc/sudoers.d/gork; \
 	  command -v chromium >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium >/dev/null); \
@@ -94,9 +95,9 @@ deploy: web
 	  [ -z "$$missing" ] || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvips-tools ghostscript img2pdf ffmpeg qrencode zbar-tools yt-dlp python3 >/dev/null); \
 	  systemctl daemon-reload; systemctl enable -q gork; systemctl restart gork; \
 	  for i in $$(seq 30); do curl -sf localhost:7790/api/health >/dev/null && break; sleep 1; done; \
-	  systemctl is-active gork; journalctl -u gork -n 2 --no-pager -o cat'
+	  systemctl is-active gork; cd /opt/gork && rm -rf src node_modules web package.json bun.lock VERSION BUILD; journalctl -u gork -n 2 --no-pager -o cat'
 
-# Release HEAD as v<VERSION>; bump VERSION first. The tag has CI build gork.apk and the web page and publish the release.
+# Release HEAD as v<VERSION>; bump VERSION first. The tag has CI build gork.apk and gork.tar.gz (the server) and publish the release.
 release:
 	@[ -z "$$(git status --porcelain)" ] || { echo "Commit or stash your changes first:"; git status --short; exit 1; }
 	@git fetch -q --tags origin

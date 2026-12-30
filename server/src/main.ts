@@ -1009,7 +1009,8 @@ export function warmUp(db: Db) {
   warmMail(db);
 }
 
-if (import.meta.main) {
+/** Runs Gork: from source here, or from the entry build.ts makes for the binary. */
+export function start() {
   const dataDir = process.env.GORK_DATA ?? join(homedir(), ".gork");
   mkdirSync(dataDir, { recursive: true });
   const db = openDb(join(dataDir, "gork.db"));
@@ -1044,3 +1045,4 @@ if (import.meta.main) {
   const quit = () => Promise.all([closeBrowser(), shutdownEngines()]).finally(() => process.exit(0));
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, quit);
 }
+if (import.meta.main) start();

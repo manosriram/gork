@@ -54,7 +54,7 @@ On a Mac (a launchd service, for your user):
 curl -fsSL https://raw.githubusercontent.com/manosriram/gork/main/install.sh | sh
 ```
 
-It installs Bun and the server with its web page, and adds the service if there isn't one. Bots browse with Chrome, Chromium or Brave, if one is installed.
+Gork is one file, with its web page inside; the script puts it in place and adds the service if there isn't one. Releases have it for 64-bit Intel and AMD Linux (`gork.tar.gz`); on a Mac or an ARM box the script builds it there, which takes a few minutes. Bots browse with Chrome, Chromium or Brave, if one is installed.
 
 **Open it** at `http://localhost:7777` on the server. With [Tailscale](https://tailscale.com) on, your other devices reach it at `http://<server>:7777`; only devices of your own Tailscale account get in. For HTTPS (browser notifications need it), put `tailscale serve` in front. If you give Gork a name of your own, add it to `GORK_HOSTS`.
 
@@ -88,7 +88,8 @@ Needs [Bun](https://bun.sh).
 make run        # build the web page and start the server, on http://localhost:7777
 make daemon     # the server alone, restarted on changes; `cd web && bun run dev` beside it reloads the page live
 make apk        # signed Android APK at android/build/gork.apk
-make deploy     # run the server and its web page on the homelab as a systemd service
+make build      # Gork as one file with its web page inside, at server/dist/gork
+make deploy     # run that file on the homelab as a systemd service
 make test       # the server's and the web page's tests
 make evals      # behaviour evals against the live model (MODEL=gpt-6-luna), report in server/bench/results/
 ```
