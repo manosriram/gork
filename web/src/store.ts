@@ -64,6 +64,7 @@ export async function runNow(t: Task) {
 function tell(title: string, body: string, job: number | null) {
   if (document.visibilityState === "visible") return toast(body ? `${title}: ${body}` : title, { job: job ?? undefined });
   if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try { if (localStorage.getItem("notify") === "off") return; } catch {}
   const n = new Notification(title, { body, icon: "/avatars/idle.png", tag: `gork-${job ?? title}` });
   n.onclick = () => (window.focus(), job && window.dispatchEvent(new CustomEvent("gork:open", { detail: job })), n.close());
 }

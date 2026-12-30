@@ -17,10 +17,10 @@
         "@fontsource/grenze-gotisch": "^6.0.1",
         "@fontsource/ibm-plex-mono": "^5.2.7",
         "@fontsource/jersey-10": "^6.0.0",
-        "@fontsource/jersey-15": "^6.0.0",
         "@fontsource/libre-caslon-text": "^6.0.0",
         "@fontsource/londrina-solid": "^6.0.0",
         "@fontsource/nunito": "^6.0.1",
+        "@fontsource/pixelify-sans": "^6.0.0",
         "@fontsource/saira-semi-condensed": "^6.0.1",
         "@fontsource/yellowtail": "^6.0.0",
         "@fontsource/zilla-slab": "^6.0.0",
@@ -72,13 +72,13 @@
 
     "@fontsource/jersey-10": ["@fontsource/jersey-10@6.0.0", "", {}, "sha512-sIXYDsjuZK6TGO6BvnAWdwU9l7CoE0okADkQ0mgxzFgHRXO8IACy0HJ3bcDGmRER0E0G+iLSTjoW1YbHJVQbBQ=="],
 
-    "@fontsource/jersey-15": ["@fontsource/jersey-15@6.0.0", "", {}, "sha512-sFf2hukl0rj6rprWrRnIDfDOr4S5US+lXHGPcb7H2XBFEGakaFS4TQfDB0PSiEkrvkXcnl7nXENvTqI/k6j+qg=="],
-
     "@fontsource/libre-caslon-text": ["@fontsource/libre-caslon-text@6.0.0", "", {}, "sha512-3bXdicA1WnzTEJDydlB6RjCJW8yJZZk7JxVXBes9YozjOZOGbyZ5Fe8DaP2YdPIUfaIPnNrKvjHjs3MsaQ+DBA=="],
 
     "@fontsource/londrina-solid": ["@fontsource/londrina-solid@6.0.0", "", {}, "sha512-l2sjwg6xqpS6UlbrU4LVLP0YEahEiaBrV/Ncle93aJ51UudM5a2NFgW6t5HLlODb1AATSulIv5uqbqFef/LMPQ=="],
 
     "@fontsource/nunito": ["@fontsource/nunito@6.0.1", "", {}, "sha512-5D4RC7q7+OjaExrKQX+QHCONxd/clJL95Cn24QywTG/QoR2AHO47dMFqRVSjPOt2O0qvCxM/kByemwqiKgyJpg=="],
+
+    "@fontsource/pixelify-sans": ["@fontsource/pixelify-sans@6.0.0", "", {}, "sha512-S/RBjutc/BphF1RreSKTKEVsaXadVdfmXqcyqiz6Z8+poy9X1dZfF57NkBMvu0JucjM9ItG6cnCObQcATNc1iQ=="],
 
     "@fontsource/saira-semi-condensed": ["@fontsource/saira-semi-condensed@6.0.1", "", {}, "sha512-LWPR/SNIfC11tVOQQnHreBcCbvxYMb0RFc87owdBto6eZduzD6dW87fGPBe866QrSNUFamBmRT12g52wtPE8Cw=="],
 
