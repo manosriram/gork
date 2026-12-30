@@ -1,0 +1,20 @@
+/* Banknote: fine engraved lines and double frames. */
+[data-look=banknote]{
+  --sans:"Libre Caslon Text",serif;--canvas:#e6e9e0;--soft:#dde2d7;--raise:#f0f1ea;--hover:#d5ddd0;--line:#c0cbbd;--line2:#7d9385;--ink:#35443b;--ink2:#4f5e54;--ink3:#536258;--accent:#56725f;--accent-ink:#48634f;--accent-bg:#d2ddd0;--on:#ffffff;
+  --side:#4e6558;--side-line:#71887a;--side-ink:#f5f6ef;--side-ink2:#eef3ec;--side-ink3:#e8efe6;--side-hover:#587062;--side-on:#e6e8dc;--side-on-ink:#35443b;--side-focus:#f0f1e8;--s-teal:#b9dcc8;--s-amber:#e2cf9f;--s-rose:#ecc6be;--scene:url("./art/banknote/scene.webp");--teal:#4a7a63;--teal-ink:#3a5f4d;--amber:#a9824a;--amber-ink:#6b4e26;--rose:#a8645c;--rose-ink:#824239;
+  --thumb:url("./art/banknote/thumb.webp");--h1:21px;--fs:12.8px;--h2:15px;--rc:0px;--rule:4px double #7d9385}
+:root[data-look=banknote]{
+  body{font-size:14px}.main{background:url("./art/banknote/paper.webp") 0 0/100% 100%}
+  .side{background:url("./art/banknote/trim.webp") right 0/28px 48px repeat-y,url("./art/banknote/side.webp") 0 0/264px auto;box-shadow:1px 0 0 #42574b;padding-right:28px;width:268px}
+  .ws b,.hello h1,.head h1,.sech h2{font-family:"Diplomata SC"!important;font-weight:400!important;letter-spacing:0!important}.ws b{font-size:15px}.head h1{font-size:15px}.hello h1{font-size:29px;line-height:1.15;text-shadow:1px 1px 0 #e6e9e0,2px 2px 0 #b9c8bb}.hello p{font-size:16px;font-family:"Libre Caslon Text"}.sech h2{font-size:15px}
+  .side a,.nav button{border-radius:0;font-size:12.8px}.nav h3 .fold{letter-spacing:.06em;font-weight:700;font-size:11.5px;text-transform:uppercase}.side a[aria-current=page]{box-shadow:inset 0 0 0 1px #e6e8dc,inset 0 0 0 2.5px #4e6558}.tag{border-radius:0;background:#e6e8dc;color:#744640;font-weight:700}
+  .head{border-bottom:4px double #7d9385}.ws,.foot{border-width:0 0 4px;border-style:double;border-color:#8ba294}.foot{border-width:4px 0 0}
+  .cmp,.ask{border:1.5px solid #7d9385;border-radius:0;background:#f0f1ea;box-shadow:inset 0 0 0 3px #f0f1ea,inset 0 0 0 4px #7d9385,inset 0 0 0 6px #f0f1ea,inset 0 0 0 6.7px #b39189}.cmp:focus-within{box-shadow:inset 0 0 0 3px #f0f1ea,inset 0 0 0 4px #7d9385,inset 0 0 0 6px #f0f1ea,inset 0 0 0 6.7px #b39189}.cmp textarea{padding:17px 20px 2px}.cmp .row{padding:4px 13px 13px}
+  .tb,.chip,.ib,.btn,.send,.steps,.pend,.st.pill,.at,.me{border-radius:0}.send:disabled{background:#56725f;color:#fff}.chip svg{color:#b39189}.up{border-top:1px solid #7d9385}.up .when{color:#7a4d45;width:150px}.up small,.link{font-size:13px}
+  .btn{font-weight:700;font-size:12.8px;border-color:#7d9385}.btn.ok{background:#56725f;border-color:#7d9385;box-shadow:inset 0 0 0 1.5px #7d9385,inset 0 0 0 2.5px #d3dfd4;height:34px;padding:0 18px}.btn.no{color:#7a4d45;height:34px}
+  .ask{padding:20px 26px 22px;background:url("./art/banknote/badge.webp") right -46px top -46px/190px no-repeat,#f0f1ea}.ask h2{font-size:24px;font-weight:700}.ask .hd{color:#7a4d45}.steps{border-color:#7d9385}.me{background:#56725f;color:#fff}.pill.amber{background:#e6d8d0;color:#744640;box-shadow:inset 0 0 0 1px #b39189}.pend{border:1px solid #7d9385;border-left:4px double #7a4d45;background:#f0f1ea}.det{border-left:4px double #7d9385}
+  .ws{gap:8px;padding-right:4px}.ws b{font-size:13.5px}
+  .card,.win{padding:7px;border:1.5px solid #7d9385;border-radius:0;box-shadow:inset 0 0 0 3px #f0f1ea,inset 0 0 0 4px #7d9385,inset 0 0 0 6px #f0f1ea,inset 0 0 0 6.7px #b39189;background:#f0f1ea}.cardh h2{font-family:"Diplomata SC";font-weight:400}.ski b{font-size:13.5px}
+  .seg button[aria-checked=true],.tool[aria-pressed=true]{background:#56725f;color:#fff}.sw,.sw:after{border-radius:0}
+  @media(max-width:760px){.ask{background:#f0f1ea}} /* no room for the seal beside the words */
+}

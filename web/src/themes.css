@@ -1,4 +1,4 @@
-/* The themes: five light, five dark. A data-look sets its colours on any element, so Settings shows each one in itself.
+/* The plain themes: five light, five dark (the painted ones are in looks/). A data-look sets its colours on any element, so Settings shows each one in itself.
    themes.test.ts keeps them readable. `s-` colours sit on the sidebar. */
 [data-look=cloud]{
   --canvas:#ffffff;--soft:#f6f7f9;--raise:#ffffff;--hover:#f1f3f6;--line:#e5e8ee;--line2:#d3d8e1;--ink:#1d2230;--ink2:#565e70;--ink3:#656d7e;--accent:#2f5d8a;--accent-ink:#2f5d8a;--accent-bg:#e9f0f7;--on:#ffffff;

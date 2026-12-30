@@ -1,0 +1,26 @@
+/* Clay: everything pressed from one soft slab. */
+[data-look=clay]{
+  --sans:"Nunito",sans-serif;--canvas:#dee2d6;--soft:#e6e9df;--raise:#eff0e9;--hover:#d2d9ca;--line:#c3ccbd;--line2:#a9b6a5;--ink:#37433c;--ink2:#455149;--ink3:#47534b;--accent:#566f5f;--accent-ink:#3f5847;--accent-bg:#cfdbc9;--on:#ffffff;--teal:#4a7a63;
+  --side:#b8c6b6;--side-line:#a3b3a2;--side-ink:#2c3831;--side-ink2:#303c34;--side-ink3:#36423a;--side-hover:#c6d2c3;--side-on:#eff0e9;--side-on-ink:#37433c;--side-focus:#2c3831;--s-teal:#2d5442;--s-amber:#66481f;--s-rose:#7c3c34;--scene:url("./art/clay/scene.webp");
+  --puff:inset 0 2px 2px rgba(255,255,255,.75),inset 0 -5px 7px rgba(60,78,66,.17),0 5px 9px rgba(58,74,64,.24),0 1px 2px rgba(58,74,64,.3);--teal-ink:#3a5f4d;--amber:#a9824a;--amber-ink:#6b4e26;--rose:#a8645c;--rose-ink:#824239;
+  --thumb:url("./art/clay/thumb.webp");--fs:14px;--fs2:13px;--h2:21px;--rc:12px;--rule:0}
+:root[data-look=clay]{
+  body{font-weight:600}.main{background:url("./art/clay/slab.webp") 0 0/512px}
+  .side{background:url("./art/clay/side.webp") 0 0/512px;box-shadow:inset -7px 0 10px -4px rgba(58,74,64,.3),inset 3px 0 4px rgba(255,255,255,.5),6px 0 14px rgba(58,74,64,.28)}
+  .ws,.foot,.head{border:0}.ws b,h1,h2,.nav h3,.btn{font-family:"Baloo 2"!important;font-weight:700!important;letter-spacing:-.01em!important}.ws b{font-size:22px}
+  .side a,.nav button{border-radius:14px;height:30px;font-weight:700}.side a[aria-current=page]{box-shadow:var(--puff)}.nav h3 .fold{font-size:14px;height:24px}
+  .tag{border-radius:10px;background:#dfcb9c;box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -2px 3px rgba(110,88,40,.3),0 2px 3px rgba(58,74,64,.3)}
+  .head h1{font-size:20px}.hello h1{font-size:42px;line-height:1;color:#37433c;text-shadow:0 1px 0 #f2f4ec,0 2px 1px rgba(255,255,255,.6),0 -1px 1px rgba(50,64,56,.35)}.hello p{font-size:17px}
+  .cmp{border:0;border-radius:24px;box-shadow:var(--puff),inset 0 -8px 14px rgba(70,90,76,.08)}.cmp textarea{padding:15px 18px 2px}.cmp .row{padding:4px 10px 10px}
+  .tb,.chip,.ib{border-radius:14px;font-weight:700}.send{border-radius:50%;width:34px;height:34px;box-shadow:var(--puff)}.send:disabled{background:#dfcb9c;color:#463b22}
+  .chips{gap:8px;margin-top:14px}.chip{height:32px;padding:0 13px;background:#e7eae0;box-shadow:inset 0 2px 2px rgba(255,255,255,.7),inset 0 -3px 5px rgba(60,78,66,.12),0 2px 4px rgba(58,74,64,.18)}
+  .sech h2{font-size:21px}.link{font-weight:800}.up{border-top:3px solid transparent;border-radius:3px;background:linear-gradient(rgba(60,78,66,.2),rgba(255,255,255,.75)) top/100% 3px no-repeat;padding:9px 4px}
+  .btn{border:0;border-radius:16px;height:33px;padding:0 15px;font-size:14.5px;box-shadow:var(--puff)}.btn[aria-pressed=true]{background:#cbd8da;color:#37433c}
+  .ask{border:0;border-radius:24px;box-shadow:var(--puff);padding:16px 22px 20px}.ask h2{font-size:25px}.steps{border:0;border-radius:18px;box-shadow:var(--puff)}.steps>button{background:#eff0e9;padding:9px 15px}
+  .me{border-radius:14px;background:#bccfbd;color:#2f473a;box-shadow:var(--puff)}.st.pill{border-radius:12px;padding:3px 12px}.pill.amber{background:#e3d2a6;color:#4c3c1c}.at{border-radius:9px;background:#cbd8da;color:#37433c;padding:1px 8px}
+  .det{border:0}.det section{border-bottom:3px solid transparent;background:linear-gradient(rgba(60,78,66,.18),rgba(255,255,255,.7)) bottom/100% 3px no-repeat}.pend{border:0;border-radius:16px;background:#eff0e9;box-shadow:var(--puff);padding:10px 15px}
+  .day:before,.day:after{height:3px;border-radius:3px;background:linear-gradient(rgba(60,78,66,.2),rgba(255,255,255,.75))}
+  .card,.win,.pick,.toast{border:0;border-radius:24px;box-shadow:var(--puff)}.pick,.toast{border-radius:16px}.win{background:#e6e9df}.cardh{padding:14px 20px 8px}.crow,.frow,.con,.cli,.rrow,.winb,.tell{padding-inline:20px}
+  .in,select,.seg,.tool,.cmd,.find{border:0;background-color:#e2e6da;box-shadow:inset 0 2px 4px rgba(58,74,64,.3),inset 0 -1px 1px rgba(255,255,255,.8)}.seg button+button{border-left:0}.tool{padding:3px 11px;background:#e7eae0;box-shadow:inset 0 2px 2px rgba(255,255,255,.7),inset 0 -3px 5px rgba(60,78,66,.12),0 2px 4px rgba(58,74,64,.18)}
+  .ski.on{background:#eff0e9;box-shadow:var(--puff)}.seg button[aria-checked=true],.tool[aria-pressed=true]{background:#bccfbd;color:#2f473a}.sw{box-shadow:inset 0 2px 4px rgba(58,74,64,.35)}.sw:after{box-shadow:0 1px 3px rgba(40,52,46,.5)}
+}

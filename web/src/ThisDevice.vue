@@ -16,8 +16,8 @@ const allow = async () => { can.value = await Notification.requestPermission(); 
     <Row id="mode" label="Appearance"><div class="seg" role="radiogroup" aria-labelledby="mode"><button v-for="[m, l] in MODES" :key="m" type="button" role="radio" :aria-checked="look.mode === m" @click="applyTheme({ mode: m })">{{ l }}</button></div></Row>
     <Row v-for="[k, l] in kinds" :id="`look-${k}`" :key="k" :label="l" top>
       <div class="looks" role="radiogroup" :aria-labelledby="`look-${k}`">
-        <button v-for="[id, name] in LOOKS[k]" :key="id" type="button" role="radio" :aria-checked="look[k] === id" @click="applyTheme({ [k]: id })">
-          <span class="lk" :data-look="id" aria-hidden="true"><i /><span><b /><em /><u /></span></span>{{ name }}
+        <button v-for="[id, name, painted] in LOOKS[k]" :key="id" type="button" role="radio" :aria-checked="look[k] === id" @click="applyTheme({ [k]: id })">
+          <span class="lk" :class="{ painted }" :data-look="id" aria-hidden="true"><template v-if="!painted"><i /><span><b /><em /><u /></span></template></span>{{ name }}
         </button>
       </div>
     </Row>

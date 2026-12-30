@@ -1,0 +1,28 @@
+/* Risograph: soy ink on rough paper, two plates a little out of line. */
+[data-look=riso]{
+  --sans:"Bricolage Grotesque",sans-serif;--canvas:#e9e8de;--soft:#e1e1d5;--raise:#f1f0e8;--hover:#dbe0d2;--line:#c9cdbf;--line2:#7c8a7f;--ink:#36423b;--ink2:#505d54;--ink3:#56635a;--accent:#9eb296;--accent-ink:#45604f;--accent-bg:#d5dfcd;--on:#26302a;
+  --side:#a9bba1;--side-line:#7c8a7f;--side-ink:#26302a;--side-ink2:#28332c;--side-ink3:#2a352e;--side-hover:#b9c8b1;--side-on:#ead5c6;--side-on-ink:#2f3a33;--side-focus:#2a352e;--s-teal:#2b5140;--s-amber:#5f421b;--s-rose:#74352e;--scene:url("./art/riso/scene.webp");--focus:#4a626c;
+  --dots:radial-gradient(circle,#a9bba1 1.9px,transparent 2.3px) 0 0/6px 6px;--teal:#4a7a63;--teal-ink:#3a5f4d;--amber:#a9824a;--amber-ink:#6b4e26;--rose:#a8645c;--rose-ink:#824239;
+  --thumb:url("./art/riso/thumb.webp");--fs:13.5px;--h2:20px;--rc:0px;--rule:2px solid #84928a}
+:root[data-look=riso]{
+  body{font-weight:500}.main{background:url("./art/riso/paper.webp") 0 0/256px}
+  .side{background:url("./art/riso/side.webp") 0 0/264px auto;box-shadow:none;border-right:2px solid #84928a}
+  .ws,.foot{border-color:#36423b;border-width:0 0 2px}.foot{border-width:2px 0 0}
+  .ws b,h1,h2,.hello h1{font-weight:800!important;letter-spacing:-.035em}.ws b{font-size:20px}
+  .side a[aria-current=page]{border-radius:0;box-shadow:3px 3px 0 #4a626c;font-weight:700}.side a:hover:not([aria-current]){background:rgba(241,240,232,.4)}
+  .nav h3,.nav .fold{font-weight:800}.tag{background:#36423b;color:#f1ebe0;border-radius:0}
+  .head{border-bottom:2px solid #84928a}.head h1{font-size:18px}
+  .main:has(.home) .head{background:radial-gradient(circle at 11px 26px,#a9bba1 10px,transparent 10.5px) right 52px top/22px 52px no-repeat,radial-gradient(circle at 11px 26px,#e6cdbc 10px,transparent 10.5px) right 36px top/22px 52px no-repeat,radial-gradient(circle at 11px 26px,#4a626c 10px,transparent 10.5px) right 20px top/22px 52px no-repeat;background-blend-mode:multiply}
+  .hello h1{font-size:42px;line-height:1;text-shadow:3px 2px 0 #a9bba1;margin-bottom:4px}.hello p{font-size:17px}
+  .cmp{border:2px solid #84928a;border-radius:0}.home .cmp::before{content:"";position:absolute;inset:10px -12px -12px 10px;background:var(--dots);z-index:-1}
+  .send{border-radius:0;background:#e6cdbc}.send:disabled{background:#e6cdbc;color:#36423b}
+  .tb,.chip,.ib,.btn,.st.pill,.at,.me,.steps{border-radius:0}.chip svg{color:#7a9080}.chips{margin-top:20px}.tb,.chip{font-weight:600}
+  .sech h2{font-size:22px;text-shadow:2px 1.5px 0 #e6cdbc}.link{color:#4a626c;font-weight:800}.up{border-top:2px solid #84928a}.up .when{color:#4a626c;font-weight:700}
+  .btn{border:2px solid #84928a;font-weight:700}.btn.ok{background:#4a626c;color:#f4f4ec;border-color:#4a626c;box-shadow:4px 4px 0 #a9bba1}.btn.no{color:#7a4f43}.btn[aria-pressed=true]{background:#e6cdbc;color:#36423b;border-color:#36423b}
+  .ask{border:2px solid #84928a;border-radius:0;box-shadow:6px 6px 0 #e6cdbc}.ask .hd{color:#7a4f43}.ask h2{font-size:25px}
+  .steps{border:2px solid #84928a}.me{background:#4a626c;color:#f4f4ec}.pill.amber{background:#e6cdbc;color:#36423b}.det{border-left:2px solid #84928a}.pend{border:2px solid #84928a;border-radius:0}.at{background:#e6cdbc;color:#36423b}
+  .send{color:#36423b!important}
+  @media(max-width:760px){.main:has(.home) .head{background:none}}
+  .card,.win{border:2px solid #84928a;border-radius:0}.card{box-shadow:6px 6px 0 #cfdac6}.win{box-shadow:8px 8px 0 #a9bba1}.cardh{background:var(--soft)}
+  .ski.on{background:#e6cdbc}.ski.on svg.i,.ski.on small{color:#36423b}.seg button[aria-checked=true],.tool[aria-pressed=true]{background:#e6cdbc;color:#36423b}.sw,.sw:after{border-radius:0}
+}
